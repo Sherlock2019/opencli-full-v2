@@ -71,10 +71,15 @@ global.window = { CSS: null, location: {} };
 // looking at the server for a fault that was in this file.
 
 (async () => {
+  // The page's own fetch is replaced further down so the real catalogue can
+  // be served to it. Keep a handle on the genuine one first, or every request
+  // made after that point silently returns an empty body.
+  const realFetch = global.fetch;
+
   // Fetched as text and parsed here, so a failure says what actually came
   // back rather than only that JSON.parse was unhappy.
   const get = async (path) => {
-    const response = await fetch(BASE + path);
+    const response = await realFetch(BASE + path);
     const body = await response.text();
     return { status: response.status, body };
   };
@@ -189,6 +194,32 @@ global.window = { CSS: null, location: {} };
   const runButtons = countRunButtons(byId("commands"));
   if (runButtons >= 70) ok(runButtons + " Run buttons rendered");
   else fail("only " + runButtons + " Run buttons", "every command needs one");
+
+  // The cluster the deploy and day-two commands need must be buildable from
+  // the page, not only from a terminal.
+  const cluster = await get("/api/kind");
+  if (cluster.status === 200) {
+    let state;
+    try { state = JSON.parse(cluster.body); } catch (error) { state = null; }
+    if (!state) {
+      fail("/api/kind did not return JSON", cluster.body.slice(0, 120));
+    } else if (!state.cluster) {
+      fail("/api/kind names no cluster", cluster.body.slice(0, 120));
+    } else if (!state.available) {
+      ok("/api/kind answers (kind is not installed here, which it reports)");
+    } else if (state.running) {
+      ok("the cluster " + state.cluster + " is up with " + state.nodes +
+        " node(s)" + (state.nodes === 1 ? "" : " — one was expected"));
+      if (state.nodes !== 1) {
+        fail("the cluster has " + state.nodes + " nodes",
+          "one node is deliberate: three fail on this host, see docs/kind-node-count.md");
+      }
+    } else {
+      ok("/api/kind answers, no cluster built yet");
+    }
+  } else {
+    fail("/api/kind did not answer", "HTTP " + cluster.status);
+  }
 
   console.log();
   if (failures === 0) console.log("  the served page renders the live catalogue");

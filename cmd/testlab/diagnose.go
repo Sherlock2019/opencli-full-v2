@@ -91,6 +91,20 @@ var rules = []rule{
 		},
 	},
 	{
+		// The CLI handles this one well and prints its own Fix block. The
+		// diagnosis should agree with it rather than invent a third opinion.
+		name: "no active cluster", category: "usage",
+		match: regexp.MustCompile(`(?i)no active cluster is set`),
+		causes: []Cause{
+			{Why: "The command works on whichever cluster is active, and none has been selected yet.",
+				Check: "opencenter cluster use <org/cluster>"},
+			{Why: "Or name the cluster on the command line instead of selecting one.",
+				Check: "append <org/cluster> to the command above"},
+			{Why: "There may be no clusters at all yet — the fixture creates one.",
+				Check: "opencenter cluster list"},
+		},
+	},
+	{
 		name: "cluster not found", category: "usage",
 		match: regexp.MustCompile(`cluster (\S+) not found|configuration not found`),
 		causes: []Cause{

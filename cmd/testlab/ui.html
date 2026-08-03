@@ -335,6 +335,13 @@ details.fold.creds-fold>summary{color:var(--ios-teal)}
   <div class="inner">
     <span id="envtabs" style="display:flex;gap:6px;flex-wrap:wrap"></span>
     <button class="primary" id="fixture-btn">Create fixture</button>
+    <!-- Everything past "generate" needs a cluster that exists. Building one
+         by hand before half the table can be pressed is a reason not to
+         press it. -->
+    <span id="kind-controls" class="hidden">
+      <button id="kind-btn">Create cluster</button>
+      <span class="pill" id="kind-state"></span>
+    </span>
     <span class="fix" id="fixture"></span>
     <span class="spacer"></span>
     <input type="text" id="filter" placeholder="Filter…" style="max-width:200px">
@@ -346,6 +353,7 @@ details.fold.creds-fold>summary{color:var(--ios-teal)}
      are in this order, but a person starting from nothing was left to infer
      that, and to guess how they would know a step had worked. -->
 <div class="wrap">
+  <div id="cluster-output" class="hidden" style="margin-bottom:12px"></div>
   <div class="flow" id="flow"></div>
 
   <details class="fold creds-fold" id="cred-fold">
@@ -428,6 +436,8 @@ async function start() {
   renderCredentials();
   renderCommands();
   wire();
+  // Asked for after the page is up, so a slow docker cannot delay it.
+  refreshCluster();
 }
 
 function renderStrip() {
@@ -456,9 +466,11 @@ function renderTabs() {
     tab.setAttribute("aria-selected", String(env.id === app.env));
     tab.append(document.createTextNode(env.name), el("span", "n", String(env.commands.length)));
     tab.title = env.detail;
-    // The flow is per-environment too: Kind has stages the others do not.
+    // The flow is per-environment too: Kind has stages the others do not,
+    // and only Kind offers a cluster this bench can build.
     tab.addEventListener("click", () => {
       app.env = env.id; renderTabs(); renderFlow(); renderCommands();
+      refreshCluster();
     });
     tabs.append(tab);
   }
@@ -497,6 +509,100 @@ const STAGE_HELP = {
     known: "destroy exits 0 and the provider lists nothing left behind.",
   },
 };
+
+// --- the Kind cluster the deploy and day-two commands need ----------------
+//
+// Only shown for the Kind environment. The others reach a provider that this
+// bench does not create.
+
+async function refreshCluster() {
+  const controls = $("kind-controls");
+  const isKind = (app.env || "").includes("kind");
+  controls.classList.toggle("hidden", !isKind);
+  if (!isKind) return;
+
+  let state;
+  try {
+    state = await (await fetch("/api/kind")).json();
+  } catch (error) {
+    $("kind-state").textContent = "cluster state unknown";
+    return;
+  }
+  app.cluster = state;
+
+  const pill = $("kind-state");
+  const button = $("kind-btn");
+
+  if (!state.available) {
+    pill.className = "pill warn";
+    pill.textContent = "kind not installed";
+    button.disabled = true;
+    button.title = "Install kind and docker to build a cluster here";
+    return;
+  }
+  button.disabled = app.running;
+  if (state.running) {
+    pill.className = "pill ok";
+    pill.textContent = state.cluster + " · " + state.nodes +
+      (state.nodes === 1 ? " node" : " nodes");
+    button.textContent = "Remove cluster";
+    button.title = "Delete " + state.cluster + ". No other cluster is touched.";
+  } else {
+    pill.className = "pill";
+    pill.textContent = "no cluster";
+    button.textContent = "Create cluster";
+    // One node is deliberate and worth saying: three fail on this machine.
+    button.title = "Build a single-node kind cluster named " + state.cluster;
+  }
+}
+
+async function toggleCluster() {
+  const button = $("kind-btn");
+  const running = app.cluster && app.cluster.running;
+  const action = running ? "down" : "up";
+
+  if (running && !confirm("Remove the cluster " + app.cluster.cluster +
+      "?\n\nNo other cluster on this machine is touched.")) {
+    return;
+  }
+
+  app.running = true;
+  button.disabled = true;
+  button.textContent = running ? "Removing…" : "Creating…";
+
+  // Progress goes to the same place command output goes, so there is one
+  // place to look when it fails.
+  const key = app.env + "|cluster";
+  app.output[key] = "";
+  app.open["__cluster__"] = true;
+
+  try {
+    const response = await fetch("/api/kind", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    app.output[key] = await response.text();
+  } catch (error) {
+    app.output[key] = "could not reach the server: " + error;
+  } finally {
+    app.running = false;
+    await refreshCluster();
+    renderCommands();
+    showClusterOutput(app.output[key]);
+  }
+}
+
+// The cluster's output has no row of its own, so it goes in the fixture line
+// and, in full, into a panel under the environment bar.
+function showClusterOutput(text) {
+  let panel = $("cluster-output");
+  if (!panel) return;
+  panel.classList.toggle("hidden", !text);
+  clear(panel);
+  if (!text) return;
+  const pre = el("pre", "term", text);
+  panel.append(pre);
+}
 
 // The order of work, stated at the top of the page. Clicking a step opens
 // that stage and scrolls to it.
@@ -837,6 +943,7 @@ function collectCredentials() {
 function wire() {
   $("filter").addEventListener("input", renderCommands);
   $("fixture-btn").addEventListener("click", makeFixture);
+  $("kind-btn").addEventListener("click", toggleCluster);
   $("csv").addEventListener("click", () => { window.location.href = "/api/results.csv"; });
   $("reset").addEventListener("click", async () => {
     await fetch("/api/reset", { method: "POST" });

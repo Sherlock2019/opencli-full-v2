@@ -7,6 +7,8 @@
 #   ./start.sh --no-open        do not open a browser
 #   ./start.sh --allow-mutate   permit deploy, destroy and bootstrap
 #   ./start.sh --refresh        re-read the command list from the binary first
+#   ./start.sh --kind           build the Kind cluster first, so the deploy and
+#                               day-two commands have something to talk to
 #
 # Point it at the binary to test:
 #   export OPENCLI_BIN=/path/to/openCenter-cli/bin/opencenter
@@ -17,12 +19,15 @@ cd "$(dirname "$0")"
 PORT=7700
 OPEN=1
 REFRESH=0
+KIND=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --port)         PORT="${2:?--port needs a number}"; shift 2 ;;
     --no-open)      OPEN=0; shift ;;
     --allow-mutate) export OPENCLI_ALLOW_MUTATE=1; shift ;;
     --refresh)      REFRESH=1; shift ;;
+    --kind)         KIND=1; shift ;;
+    # 3..15 is the comment block above; anything past it is code.
     -h|--help)      sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option $1 (try --help)" >&2; exit 1 ;;
   esac
@@ -52,6 +57,20 @@ fi
 
 mkdir -p bin
 go build -o bin/testlab ./cmd/testlab
+
+# The cluster is built before the server starts rather than in the background,
+# so a failure is seen here rather than discovered later by pressing Run on a
+# command that had nothing to talk to. It is not fatal: everything up to
+# "generate" works against files and is still worth running without a cluster.
+if [[ $KIND -eq 1 ]]; then
+  echo
+  if ! ./scripts/kind-cluster.sh up; then
+    echo
+    echo "The cluster could not be built. Starting anyway — the commands that" >&2
+    echo "do not need one still work, and the page has a button to retry." >&2
+  fi
+  echo
+fi
 
 ARGS=(--addr "127.0.0.1:$PORT")
 [[ $OPEN -eq 0 ]] && ARGS+=(--no-open)

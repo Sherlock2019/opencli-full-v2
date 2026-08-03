@@ -159,6 +159,7 @@ func main() {
 	mux.HandleFunc("/api/reset", c.handleReset)
 	mux.HandleFunc("/api/credentials", c.handleCredentials)
 	mux.HandleFunc("/api/results.csv", c.handleCSV)
+	mux.HandleFunc("/api/kind", c.handleKind)
 
 	listener, err := net.Listen("tcp", *address)
 	if err != nil {
@@ -358,39 +359,8 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 	// When it failed, say what went wrong, where, and what usually causes it.
 	// A wall of output and a number is not a diagnosis.
 	if finding := diagnose(result.Stdout, result.Stderr, result.ExitCode, result.TimedOut); finding != nil {
-		write("")
-		write("CAUSE")
-		write("  " + finding.Cause)
-
-		if !finding.Location.Empty() {
-			write("")
-			write("LOCATION")
-			if finding.Location.Config != "" {
-				write("  configuration  " + finding.Location.Config)
-			} else if finding.Location.File != "" {
-				write("  file           " + finding.Location.File)
-			}
-			if finding.Location.Line > 0 {
-				write("  line           " + strconv.Itoa(finding.Location.Line))
-			}
-			if finding.Location.Field != "" {
-				write("  field          " + finding.Location.Field)
-			}
-			if finding.Location.Step != "" {
-				write("  failed step    " + finding.Location.Step)
-			}
-			if finding.Location.Log != "" {
-				write("  log            " + finding.Location.Log)
-			}
-		}
-
-		write("")
-		write("POSSIBLE CAUSES  (" + finding.Category + ")")
-		for index, cause := range finding.Possible {
-			write("  " + strconv.Itoa(index+1) + ". " + cause.Why)
-			if cause.Check != "" {
-				write("     check:  " + cause.Check)
-			}
+		for _, line := range diagnosisLines(finding) {
+			write(line)
 		}
 	}
 
@@ -488,8 +458,34 @@ func (c *console) sandboxFor(env string) (*sandbox.Sandbox, error) {
 	box.Set("VISUAL", "true")
 	box.Set("PAGER", "cat")
 
+	// A command that talks to a cluster needs a kubeconfig, and the sandbox
+	// builds its environment from an allowlist, so nothing reaches it unless
+	// it is put there. Only the test bench's own cluster is offered: the
+	// ambient KUBECONFIG could point at anything, including production.
+	if path := c.kindKubeconfig(); path != "" {
+		box.Set("KUBECONFIG", path)
+		// kind and kubectl live in ~/.local/bin here, which is not on PATH in
+		// a non-login shell, so a deploy would report "kind: not found".
+		// PathValue keeps the sandbox's fake bin at the front; setting PATH
+		// outright would discard it.
+		if home := os.Getenv("HOME"); home != "" {
+			box.Set("PATH", box.PathValue()+string(os.PathListSeparator)+home+"/.local/bin")
+		}
+	}
+
 	c.boxes[env] = box
 	return box, nil
+}
+
+// kindKubeconfig returns the test bench cluster's kubeconfig if it exists,
+// and "" otherwise. Checked per sandbox rather than cached, so creating the
+// cluster is picked up without restarting the server.
+func (c *console) kindKubeconfig() string {
+	path := filepath.Join(os.Getenv("HOME"), ".cache", "opencli-testbench", "kubeconfig")
+	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
+		return path
+	}
+	return ""
 }
 
 func (c *console) cleanup() {
@@ -740,6 +736,43 @@ func oneLine(value string) string {
 		value = value[:2000] + "…"
 	}
 	return strings.TrimSpace(value)
+}
+
+// diagnosisLines renders a diagnosis for a terminal. It is shared so that
+// every failure looks the same wherever it came from — a command, or building
+// the Kind cluster the commands need.
+func diagnosisLines(finding *Diagnosis) []string {
+	lines := []string{"", "CAUSE", "  " + finding.Cause}
+
+	if !finding.Location.Empty() {
+		lines = append(lines, "", "LOCATION")
+		if finding.Location.Config != "" {
+			lines = append(lines, "  configuration  "+finding.Location.Config)
+		} else if finding.Location.File != "" {
+			lines = append(lines, "  file           "+finding.Location.File)
+		}
+		if finding.Location.Line > 0 {
+			lines = append(lines, "  line           "+strconv.Itoa(finding.Location.Line))
+		}
+		if finding.Location.Field != "" {
+			lines = append(lines, "  field          "+finding.Location.Field)
+		}
+		if finding.Location.Step != "" {
+			lines = append(lines, "  failed step    "+finding.Location.Step)
+		}
+		if finding.Location.Log != "" {
+			lines = append(lines, "  log            "+finding.Location.Log)
+		}
+	}
+
+	lines = append(lines, "", "POSSIBLE CAUSES  ("+finding.Category+")")
+	for index, cause := range finding.Possible {
+		lines = append(lines, "  "+strconv.Itoa(index+1)+". "+cause.Why)
+		if cause.Check != "" {
+			lines = append(lines, "     check:  "+cause.Check)
+		}
+	}
+	return lines
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

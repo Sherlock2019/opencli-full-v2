@@ -66,6 +66,35 @@ If it then builds, the chain above is complete. Until someone runs it, the
 inotify budget is a strongly-evidenced cause rather than a proven one — the
 node count is proven, the mechanism is not.
 
+## What the test bench does with this
+
+`scripts/kind-cluster.sh` builds the cluster the bench tests against, and the
+console has a button for it in the Kind environment. Both follow the table
+above rather than openCenter's defaults:
+
+- **One node.** It builds in about 32 seconds here, every time.
+- **A free port between 6450 and 6520**, never 6443, so an existing cluster is
+  not disturbed.
+- **Its own name**, `opencli-testbench`, and `kind delete cluster` is only
+  ever called with `--name`. Every other cluster on the machine belongs to
+  someone else. This was tested: removing it left `mockbank` running with all
+  three of its containers up.
+- **A preflight** that reads `fs.inotify.max_user_instances` and counts
+  running kind nodes, and says what to do — rather than letting a build hang
+  for four minutes and report a kubelet timeout.
+
+```
+./start.sh --kind                # build it, then serve
+scripts/kind-cluster.sh up       # or on its own
+scripts/kind-cluster.sh status
+scripts/kind-cluster.sh down
+```
+
+The kubeconfig is passed into the sandbox, so commands reach the cluster:
+`opencenter cluster doctor testbench/tb-kind` reports `kubectl: OK` and exits
+0. Only this cluster's kubeconfig is offered — the ambient `KUBECONFIG` could
+point anywhere, including production.
+
 ## What openCenter could do about it
 
 Two things, independent of this machine:
