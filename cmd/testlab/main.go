@@ -589,17 +589,43 @@ func credentialFields(loaded *spec.Spec) []map[string]any {
 	if loaded == nil {
 		return out
 	}
-	seen := map[string]bool{}
+	// A variable can appear in several methods — OS_AUTH_URL is in three of
+	// them — so it is emitted once, carrying the union of the environments
+	// those methods apply to. Emitting it per method would render the same
+	// input several times, each overwriting the last.
+	index := map[string]int{}
 	for _, method := range loaded.Credentials {
 		for _, field := range method.Fields {
-			if field.Env == "" || seen[field.Env] {
+			if field.Env == "" {
 				continue
 			}
-			seen[field.Env] = true
+			if at, ok := index[field.Env]; ok {
+				out[at]["envs"] = union(out[at]["envs"].([]string), method.Envs)
+				continue
+			}
+			index[field.Env] = len(out)
 			out = append(out, map[string]any{
 				"env": field.Env, "label": field.Name, "group": method.Name,
 				"placeholder": field.Placeholder, "help": field.Help, "secret": field.Secret,
+				// Which console tabs this belongs under. Empty means every
+				// tab, which is right for git and sops.
+				"envs": append([]string{}, method.Envs...),
 			})
+		}
+	}
+	return out
+}
+
+func union(a, b []string) []string {
+	seen := map[string]bool{}
+	for _, value := range a {
+		seen[value] = true
+	}
+	out := append([]string{}, a...)
+	for _, value := range b {
+		if !seen[value] {
+			seen[value] = true
+			out = append(out, value)
 		}
 	}
 	return out

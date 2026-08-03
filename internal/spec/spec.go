@@ -81,9 +81,17 @@ type CredentialField struct {
 
 // CredentialMethod is one way of authenticating.
 type CredentialMethod struct {
-	ID          string            `yaml:"id" json:"id"`
-	Name        string            `yaml:"name" json:"name"`
-	For         []string          `yaml:"for" json:"for"`
+	ID   string `yaml:"id" json:"id"`
+	Name string `yaml:"name" json:"name"`
+	// For names the spec's own environments (sim, flex, kind, local), which
+	// the workflow engine uses.
+	For []string `yaml:"for" json:"for"`
+	// Envs names the console's environments (openstack, vmware, baremetal,
+	// kind), which are a different set: the console has one tab per
+	// infrastructure type, the spec has one per way of running. Without this
+	// the panel showed all twenty fields whatever tab was selected, so
+	// picking VMware offered OpenStack's credentials and none of vSphere's.
+	Envs        []string          `yaml:"envs" json:"envs"`
 	Order       int               `yaml:"order" json:"order"`
 	Recommended bool              `yaml:"recommended" json:"recommended"`
 	Summary     string            `yaml:"summary" json:"summary"`

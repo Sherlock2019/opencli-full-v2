@@ -180,14 +180,41 @@ global.window = { CSS: null, location: {} };
   else fail(tasksShown + " of " + tasks.length + " task groups shown",
     "missing: " + tasks.filter((t) => !body.includes(t)).join(", "));
 
-  // Credentials have to be reachable, not merely present in the JSON.
+  // Credentials have to be reachable, and they have to belong to the tab you
+  // are on. Showing all twenty everywhere meant the VMware tab offered
+  // OpenStack's credentials and none of vSphere's.
   const credentials = byId("creds").textContent;
-  const fields = (catalogue.credentials || []).map((f) => f.env);
-  if (fields.length === 0) fail("the server offers no credential fields at all");
-  else {
-    const missing = fields.filter((name) => !credentials.includes(name));
-    if (missing.length === 0) ok("all " + fields.length + " credential fields are rendered");
-    else fail(missing.length + " credential fields are not rendered", missing.slice(0, 5).join(", "));
+  const all = catalogue.credentials || [];
+  if (all.length === 0) {
+    fail("the server offers no credential fields at all");
+  } else {
+    const selected = catalogue.catalogue.environments[0].id;
+    const belongs = (f) => !f.envs || f.envs.length === 0 || f.envs.includes(selected);
+
+    const missing = all.filter(belongs).filter((f) => !credentials.includes(f.env));
+    if (missing.length === 0) {
+      ok(all.filter(belongs).length + " credential fields rendered for " + selected);
+    } else {
+      fail(missing.length + " credential fields for " + selected + " are missing",
+        missing.slice(0, 5).map((f) => f.env).join(", "));
+    }
+
+    const foreign = all.filter((f) => !belongs(f)).filter((f) => credentials.includes(f.env));
+    if (foreign.length === 0) {
+      ok("no credentials from other environments are shown");
+    } else {
+      fail(foreign.length + " credentials belong to another environment",
+        foreign.slice(0, 5).map((f) => f.env).join(", "));
+    }
+
+    // Every environment must offer something usable, or its provider
+    // commands can never authenticate.
+    for (const env of catalogue.catalogue.environments) {
+      const own = all.filter((f) => f.envs && f.envs.includes(env.id));
+      if (own.length > 0) ok(env.name + " has " + own.length + " credential field(s) of its own");
+      else fail(env.name + " has no credentials of its own",
+        "its provider commands cannot authenticate");
+    }
   }
 
   // Every command needs a way to run it.

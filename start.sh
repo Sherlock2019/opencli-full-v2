@@ -64,7 +64,10 @@ go build -o bin/testlab ./cmd/testlab
 # "generate" works against files and is still worth running without a cluster.
 if [[ $KIND -eq 1 ]]; then
   echo
-  if ! ./scripts/kind-cluster.sh up; then
+  # Invoked through bash, not as ./script. Editing a file over the Windows
+  # share strips the execute bit, and a missing +x should not be the reason
+  # a cluster does not get built.
+  if ! bash scripts/kind-cluster.sh up; then
     echo
     echo "The cluster could not be built. Starting anyway — the commands that" >&2
     echo "do not need one still work, and the page has a button to retry." >&2

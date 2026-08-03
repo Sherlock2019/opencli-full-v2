@@ -1,6 +1,6 @@
 {
   "binary": "/home/dzoan/opencli-benchmark/openCenter-cli/bin/opencenter",
-  "version": "opencenter version: 0.0.1-b1907da",
+  "version": "opencenter version: 0.0.1-e9b465b",
   "org": "testbench",
   "stage_order": [
     "init",

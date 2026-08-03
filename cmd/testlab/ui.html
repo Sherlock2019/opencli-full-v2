@@ -469,7 +469,11 @@ function renderTabs() {
     // The flow is per-environment too: Kind has stages the others do not,
     // and only Kind offers a cluster this bench can build.
     tab.addEventListener("click", () => {
-      app.env = env.id; renderTabs(); renderFlow(); renderCommands();
+      app.env = env.id;
+      renderTabs(); renderFlow(); renderCommands();
+      // The panel is per-environment: vSphere's credentials are no use on
+      // the OpenStack tab, and vice versa.
+      renderCredentials();
       refreshCluster();
     });
     tabs.append(tab);
@@ -898,16 +902,31 @@ async function makeFixture() {
 function renderCredentials() {
   const grid = clear($("creds"));
   const saved = app.data.saved || {};
-  const fields = app.data.credentials || [];
 
-  // Say how many are set without opening the fold, so it is obvious whether
-  // the provider commands have anything to authenticate with.
+  // Only the fields the selected infrastructure can use. Showing all twenty
+  // meant the VMware tab offered OpenStack's credentials and none of
+  // vSphere's, which is worse than showing nothing: it looks answerable.
+  // A field with no environments listed belongs everywhere — git and sops.
+  const fields = (app.data.credentials || []).filter((f) =>
+    !f.envs || f.envs.length === 0 || f.envs.includes(app.env));
+
   const set = fields.filter((f) => saved[f.env]).length;
   const count = $("cred-count");
   if (count) {
-    count.textContent = set > 0
-      ? "— " + set + " of " + fields.length + " set"
-      : "— none set · " + fields.length + " available";
+    const where = environment() ? " for " + environment().name : "";
+    count.textContent = fields.length === 0
+      ? "— none needed" + where
+      : (set > 0
+        ? "— " + set + " of " + fields.length + " set" + where
+        : "— none set · " + fields.length + " available" + where);
+  }
+
+  if (fields.length === 0) {
+    const note = el("p", "muted",
+      "This environment needs no credentials. Kind uses the container runtime " +
+      "already running as you.");
+    grid.append(note);
+    return;
   }
 
   for (const field of fields) {
