@@ -47,6 +47,14 @@ class Node {
 const ids = {};
 const byId = (id) => (ids[id] ||= new Node("div"));
 
+// Walk the tree rather than trusting textContent: a button's label is the only
+// thing textContent shows, and two buttons with the same label are one string.
+function countRunButtons(node) {
+  let total = node.tagName === "BUTTON" && /^run$/i.test((node._text || "").trim()) ? 1 : 0;
+  for (const child of node.children) total += countRunButtons(child);
+  return total;
+}
+
 global.document = {
   createElement: (t) => new Node(t),
   getElementById: byId,
@@ -156,6 +164,31 @@ global.window = { CSS: null, location: {} };
   const readyLines = (body.match(/opencenter /g) || []).length;
   if (readyLines >= 70) ok(readyLines + " ready-to-run lines rendered");
   else fail("only " + readyLines + " ready-to-run lines", "every command needs one");
+
+  // Commands are asked for per env, per stage AND per task. Stage was already
+  // checked above; task was not, and a heading that is never asserted is a
+  // heading that quietly disappears.
+  const tasks = [...new Set(first.commands.map((c) => c.task).filter(Boolean))];
+  let tasksShown = 0;
+  for (const task of tasks) if (body.includes(task)) tasksShown++;
+  if (tasksShown === tasks.length) ok("all " + tasksShown + " task groups are shown");
+  else fail(tasksShown + " of " + tasks.length + " task groups shown",
+    "missing: " + tasks.filter((t) => !body.includes(t)).join(", "));
+
+  // Credentials have to be reachable, not merely present in the JSON.
+  const credentials = byId("creds").textContent;
+  const fields = (catalogue.credentials || []).map((f) => f.env);
+  if (fields.length === 0) fail("the server offers no credential fields at all");
+  else {
+    const missing = fields.filter((name) => !credentials.includes(name));
+    if (missing.length === 0) ok("all " + fields.length + " credential fields are rendered");
+    else fail(missing.length + " credential fields are not rendered", missing.slice(0, 5).join(", "));
+  }
+
+  // Every command needs a way to run it.
+  const runButtons = countRunButtons(byId("commands"));
+  if (runButtons >= 70) ok(runButtons + " Run buttons rendered");
+  else fail("only " + runButtons + " Run buttons", "every command needs one");
 
   console.log();
   if (failures === 0) console.log("  the served page renders the live catalogue");

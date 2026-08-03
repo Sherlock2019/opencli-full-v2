@@ -22,6 +22,6 @@ go build ./... 2>&1 && echo clean || status=1
 
 echo
 echo "== go test =="
-go test ./internal/... 2>&1 | grep -Ev 'no test files' || status=1
+go test ./internal/... ./cmd/... 2>&1 | grep -Ev 'no test files' || status=1
 
 exit "$status"

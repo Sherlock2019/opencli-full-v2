@@ -96,7 +96,25 @@ const state = {
   mutate_gate: "OPENCLI_ALLOW_MUTATE", mutate_allowed: false,
   credentials: [{ env: "OS_AUTH_URL", label: "Auth URL", group: "OpenStack", secret: false }],
   saved: {},
-  outcomes: { "openstack|cluster validate": { exit_code: 1, millis: 120, timed_out: false } },
+  // A failed outcome carries a diagnosis. It is in the fixture because the
+  // renderer for it only runs on failures, and a renderer that never runs
+  // during a check is a renderer that throws in front of a person instead.
+  outcomes: {
+    "openstack|cluster validate": {
+      exit_code: 1, millis: 120, timed_out: false,
+      diagnosis: {
+        cause: "cluster demo not found in any organization",
+        category: "usage",
+        confidence: "likely",
+        location: { file: "/tmp/sandbox/clusters/blueprints", line: 383, field: "etcd-backup" },
+        possible: [
+          { why: "The cluster name is wrong, or the fixture was never created.",
+            check: "opencenter cluster list" },
+          { why: "A different configuration directory is in use.", check: "echo $OPENCENTER_CONFIG_DIR" },
+        ],
+      },
+    },
+  },
   what: [
     { title: "What we test", lead: "Every command this build has.",
       points: ["Does it run?", "Does it fail clearly?"] },
@@ -169,6 +187,27 @@ global.fetch = async (url) => ({
   // Counts reflect the recorded outcome.
   if (byId("counts").textContent.includes("failed")) ok("results are counted");
   else fail("results are not counted");
+
+  // A failure has to explain itself: what, where, and what usually causes it.
+  for (const [what, wanted] of [
+    ["the cause", "cluster demo not found in any organization"],
+    ["the location", "/tmp/sandbox/clusters/blueprints"],
+    ["the offending line", "383"],
+    ["a possible cause", "The cluster name is wrong"],
+    ["how to check it", "opencenter cluster list"],
+  ]) {
+    if (body.includes(wanted)) ok("a failed command shows " + what);
+    else fail("a failed command does not show " + what, wanted);
+  }
+
+  // Credentials are a prerequisite, so they must be above the command table.
+  const at = (needle) => html.indexOf(needle);
+  if (at('id="cred-fold"') > 0 && at('id="cred-fold"') < at('id="commands"')) {
+    ok("credentials come before the command table");
+  } else {
+    fail("credentials are not above the command table",
+      "a person cannot run the provider commands without finding them first");
+  }
 
   console.log();
   if (failures === 0) console.log("  the page works");

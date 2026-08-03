@@ -12,17 +12,58 @@
    opens this — below the fold. Here the four panels are one short strip and
    the command table starts immediately under it. */
 :root{
-  --bg:#0d0f13; --panel:#14171d; --panel2:#1a1e26; --line:#242933; --line2:#1b1f27;
-  --fg:#e2e6ec; --fg2:#98a2b3; --fg3:#68717f;
-  --accent:#4c9dff; --ink:#06121f;
-  --ok:#4ec98a; --bad:#f0685f; --warn:#dcae53;
-  --mono:"Cascadia Code","SF Mono",Menlo,Consolas,monospace;
+  /* The iOS system palette, dark variant. Each stage, task and environment
+     gets its own colour from it, so the table reads as lit-up bands rather
+     than eighty identical grey rows. */
+  --ios-red:#FF453A;    --ios-orange:#FF9F0A; --ios-yellow:#FFD60A;
+  --ios-green:#30D158;  --ios-mint:#63E6E2;   --ios-teal:#40C8E0;
+  --ios-cyan:#64D2FF;   --ios-blue:#0A84FF;   --ios-indigo:#5E5CE6;
+  --ios-purple:#BF5AF2; --ios-pink:#FF375F;   --ios-brown:#AC8E68;
+
+  --bg:#000000; --panel:#1C1C1E; --panel2:#2C2C2E; --line:#38383A; --line2:#2C2C2E;
+  --fg:#FFFFFF; --fg2:#EBEBF599; --fg3:#EBEBF54D;
+  --accent:var(--ios-blue); --ink:#FFFFFF;
+  --ok:var(--ios-green); --bad:var(--ios-red); --warn:var(--ios-orange);
+  --mono:"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
   --row:26px;
 }
 @media (prefers-color-scheme:light){:root{
-  --bg:#fbfbfc; --panel:#fff; --panel2:#f4f6f8; --line:#e3e7ec; --line2:#eef1f4;
-  --fg:#14171c; --fg2:#59616e; --fg3:#8b93a1;
-  --accent:#0b62d0; --ink:#fff; --ok:#12784a; --bad:#c22f26; --warn:#8a5f06;}}
+  /* The light variants are different hex values in Apple's palette, not the
+     same colours dimmed — the dark ones wash out on white. */
+  --ios-red:#FF3B30;    --ios-orange:#FF9500; --ios-yellow:#E6B400;
+  --ios-green:#34C759;  --ios-mint:#00C7BE;   --ios-teal:#30B0C7;
+  --ios-cyan:#32ADE6;   --ios-blue:#007AFF;   --ios-indigo:#5856D6;
+  --ios-purple:#AF52DE; --ios-pink:#FF2D55;   --ios-brown:#A2845E;
+
+  --bg:#F2F2F7; --panel:#FFFFFF; --panel2:#F2F2F7; --line:#D1D1D6; --line2:#E5E5EA;
+  --fg:#000000; --fg2:#3C3C4399; --fg3:#3C3C434D;
+  --accent:var(--ios-blue); --ink:#FFFFFF;
+  --ok:var(--ios-green); --bad:var(--ios-red); --warn:var(--ios-orange);}}
+
+/* Seven stages, seven colours, in the order work actually happens: blue to
+   green as a cluster goes from nothing to running, red at teardown. */
+.stage[data-stage="init"]      {--c:var(--ios-blue)}
+.stage[data-stage="configure"] {--c:var(--ios-indigo)}
+.stage[data-stage="validate"]  {--c:var(--ios-purple)}
+.stage[data-stage="generate"]  {--c:var(--ios-teal)}
+.stage[data-stage="deploy"]    {--c:var(--ios-green)}
+.stage[data-stage="operate"]   {--c:var(--ios-orange)}
+.stage[data-stage="teardown"]  {--c:var(--ios-red)}
+.stage                         {--c:var(--ios-cyan)}
+
+/* Tasks are coloured by name so the same task keeps its colour in every
+   stage — the colour means something rather than being decoration. */
+.task[data-hue="0"]{--t:var(--ios-pink)}   .task[data-hue="1"]{--t:var(--ios-orange)}
+.task[data-hue="2"]{--t:var(--ios-yellow)} .task[data-hue="3"]{--t:var(--ios-green)}
+.task[data-hue="4"]{--t:var(--ios-mint)}   .task[data-hue="5"]{--t:var(--ios-cyan)}
+.task[data-hue="6"]{--t:var(--ios-blue)}   .task[data-hue="7"]{--t:var(--ios-indigo)}
+.task[data-hue="8"]{--t:var(--ios-purple)} .task[data-hue="9"]{--t:var(--ios-brown)}
+.task{--t:var(--ios-blue)}
+
+/* One colour per environment, carried by the tab and the fixture bar. */
+.envtab[data-hue="0"]{--e:var(--ios-blue)}   .envtab[data-hue="1"]{--e:var(--ios-purple)}
+.envtab[data-hue="2"]{--e:var(--ios-orange)} .envtab[data-hue="3"]{--e:var(--ios-green)}
+.envtab{--e:var(--ios-blue)}
 
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;height:100%}
@@ -39,40 +80,59 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 .title .ver{font-family:var(--mono);font-size:11px;color:var(--fg3)}
 .title .right{margin-left:auto;display:flex;gap:8px;align-items:center}
 
-.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
-  border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.strip section{background:var(--panel);padding:9px 12px 10px}
-.strip h2{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+  border:none;border-radius:10px;overflow:visible}
+/* What · Why · Where · How each take a colour, matching the four
+   environment tabs so the whole page uses one vocabulary. */
+.strip section{background:var(--panel);padding:9px 12px 10px;border-radius:10px;
+  border:1px solid var(--line);border-top:3px solid var(--s)}
+.strip section:nth-child(1){--s:var(--ios-blue)}
+.strip section:nth-child(2){--s:var(--ios-purple)}
+.strip section:nth-child(3){--s:var(--ios-orange)}
+.strip section:nth-child(4){--s:var(--ios-green)}
+.strip section{--s:var(--ios-blue)}
+.strip h2{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--s);
   margin:0 0 4px;font-weight:700}
+.strip li::marker{color:var(--s)}
 .strip .lead{color:var(--fg2);font-size:11.5px;margin:0 0 5px;line-height:1.35}
 .strip ul{margin:0;padding-left:14px;color:var(--fg3);font-size:11px;line-height:1.5}
 @media(max-width:1100px){.strip{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:640px){.strip{grid-template-columns:1fr}}
 
-.pill{display:inline-block;padding:1px 8px;border-radius:20px;background:var(--panel2);
+.pill{display:inline-block;padding:1px 9px;border-radius:20px;background:var(--panel2);
   color:var(--fg2);font-size:10.5px;font-weight:600;white-space:nowrap;border:1px solid var(--line)}
-.pill.ok{background:rgba(78,201,138,.14);color:var(--ok);border-color:transparent}
-.pill.bad{background:rgba(240,104,95,.14);color:var(--bad);border-color:transparent}
-.pill.warn{background:rgba(220,174,83,.14);color:var(--warn);border-color:transparent}
+.pill.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok);border-color:transparent}
+.pill.bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad);border-color:transparent}
+.pill.warn{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn);border-color:transparent}
 
-button{font:inherit;font-size:12px;font-weight:600;cursor:pointer;border-radius:5px;
-  border:1px solid var(--line);background:var(--panel2);color:var(--fg);padding:4px 11px}
-button:hover:not(:disabled){border-color:var(--fg3)}
-button:disabled{opacity:.4;cursor:not-allowed}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--ink)}
-button.primary:hover:not(:disabled){filter:brightness(1.08)}
-button.run{padding:1px 10px;font-size:11.5px;min-width:46px}
-input[type=text],input[type=password]{font:inherit;font-size:12px;width:100%;padding:4px 8px;
-  border-radius:5px;background:var(--bg);border:1px solid var(--line);color:var(--fg)}
+/* iOS controls are pill-shaped and tinted rather than outlined. */
+button{font:inherit;font-size:12px;font-weight:600;cursor:pointer;border-radius:20px;
+  border:1px solid transparent;color:var(--accent);padding:4px 13px;
+  background:color-mix(in srgb,var(--accent) 15%,transparent)}
+button:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 26%,transparent)}
+button:active:not(:disabled){transform:scale(.96)}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover:not(:disabled){filter:brightness(1.1)}
+button.run{padding:2px 12px;font-size:11.5px;min-width:48px;
+  color:var(--ios-green);background:color-mix(in srgb,var(--ios-green) 16%,transparent)}
+button.run:hover:not(:disabled){background:color-mix(in srgb,var(--ios-green) 30%,transparent)}
+input[type=text],input[type=password]{font:inherit;font-size:12px;width:100%;padding:5px 10px;
+  border-radius:9px;background:var(--panel2);border:1px solid var(--line);color:var(--fg)}
 input:focus{outline:1.5px solid var(--accent);outline-offset:-1px}
 
 /* --- environment bar ---------------------------------------------------- */
 .envbar{position:sticky;top:0;z-index:10;background:var(--bg);
   border-bottom:1px solid var(--line);padding:8px 20px}
 .envbar .inner{max-width:1720px;margin:0 auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.envtab{padding:5px 13px;border-radius:5px;border:1px solid var(--line);background:var(--panel);
-  cursor:pointer;font-weight:600;font-size:12px;display:flex;gap:7px;align-items:center}
-.envtab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--ink)}
+/* Fully rounded, the way iOS segments are. Each environment keeps its own
+   colour whether selected or not, so the tab you are on is unmistakable. */
+.envtab{padding:5px 14px;border-radius:20px;border:1px solid var(--line);background:var(--panel);
+  cursor:pointer;font-weight:600;font-size:12px;display:flex;gap:7px;align-items:center;
+  color:var(--e)}
+.envtab:hover{background:color-mix(in srgb,var(--e) 12%,var(--panel))}
+.envtab[aria-selected="true"]{background:var(--e);border-color:var(--e);color:#fff;
+  box-shadow:0 1px 6px color-mix(in srgb,var(--e) 45%,transparent)}
 .envtab .n{opacity:.65;font-weight:400;font-size:11px}
 .envbar .fix{font-family:var(--mono);font-size:11px;color:var(--fg3);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
@@ -81,20 +141,26 @@ input:focus{outline:1.5px solid var(--accent);outline-offset:-1px}
 .wrap{max-width:1720px;margin:0 auto;padding:12px 20px 60px}
 
 /* --- the command table -------------------------------------------------- */
-.stage{border:1px solid var(--line);border-radius:6px;margin-bottom:8px;overflow:hidden;
-  background:var(--panel)}
-.stage>summary{cursor:pointer;padding:6px 12px;background:var(--panel2);font-weight:650;
+/* The stage colour runs down the left edge and through its heading, so which
+   stage a row belongs to is answerable without reading anything. */
+.stage{border:1px solid var(--line);border-left:3px solid var(--c);border-radius:10px;
+  margin-bottom:8px;overflow:hidden;background:var(--panel)}
+.stage>summary{cursor:pointer;padding:6px 12px;font-weight:650;
+  background:color-mix(in srgb,var(--c) 13%,var(--panel2));
   font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;display:flex;gap:9px;
-  align-items:center;list-style:none;color:var(--fg2)}
+  align-items:center;list-style:none;color:var(--c)}
 .stage>summary::-webkit-details-marker{display:none}
-.stage>summary::before{content:"▸";font-size:9px;color:var(--fg3)}
+.stage>summary::before{content:"▸";font-size:9px;color:var(--c);opacity:.75}
 .stage[open]>summary::before{content:"▾"}
-.stage>summary .n{margin-left:auto;font-weight:400;letter-spacing:0;text-transform:none;
-  color:var(--fg3);font-size:11px}
+.stage>summary .n{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none;
+  font-size:10.5px;color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);
+  padding:1px 8px;border-radius:20px}
 
 table{width:100%;border-collapse:collapse;table-layout:fixed}
-tr.task td{padding:6px 12px 2px;font-size:10px;letter-spacing:.09em;text-transform:uppercase;
-  color:var(--fg3);font-weight:700;border:none}
+tr.task td{padding:7px 12px 3px;font-size:10px;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--t);font-weight:700;border:none}
+tr.task td::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;
+  background:var(--t);margin-right:7px;vertical-align:middle}
 tr.cmd td{padding:2px 8px;border-top:1px solid var(--line2);height:var(--row);vertical-align:middle}
 tr.cmd:hover td{background:var(--panel2)}
 td.st{width:22px;text-align:center;padding-left:12px}
@@ -102,23 +168,75 @@ td.nm{width:200px;font-family:var(--mono);font-size:11.5px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 td.rd{font-family:var(--mono);font-size:11.5px;color:var(--fg2);overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
+/* Prerequisite tags, coloured by name and reusing the task palette. */
+.need{display:inline-block;padding:0 7px;border-radius:20px;font-size:9.5px;font-weight:650;
+  margin-right:3px;white-space:nowrap;color:var(--n);
+  background:color-mix(in srgb,var(--n) 17%,transparent)}
+.need[data-hue="0"]{--n:var(--ios-pink)}   .need[data-hue="1"]{--n:var(--ios-orange)}
+.need[data-hue="2"]{--n:var(--ios-yellow)} .need[data-hue="3"]{--n:var(--ios-green)}
+.need[data-hue="4"]{--n:var(--ios-mint)}   .need[data-hue="5"]{--n:var(--ios-cyan)}
+.need[data-hue="6"]{--n:var(--ios-blue)}   .need[data-hue="7"]{--n:var(--ios-indigo)}
+.need[data-hue="8"]{--n:var(--ios-purple)} .need[data-hue="9"]{--n:var(--ios-brown)}
+.need{--n:var(--ios-blue)}
+/* The mutation gate is always red — it is the one that can touch real
+   infrastructure, and it should not blend in with the others. */
+.need.gate{--n:var(--ios-red)}
 td.nd{width:130px;color:var(--fg3);font-size:10.5px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 td.ac{width:60px;text-align:right;padding-right:12px}
-.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--line);
+/* A lit dot, so a run that passed reads as green at a glance down the column. */
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--line);
   vertical-align:middle}
-.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent)}
+.dot.bad{background:var(--bad);box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 22%,transparent)}
+.dot.warn{background:var(--warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 22%,transparent)}
 tr.out td{padding:0 12px 8px;border:none;background:var(--panel2)}
-pre.term{background:#06080b;color:#cfd6df;border:1px solid var(--line);border-radius:5px;
+pre.term{background:#000;color:#EBEBF5;border:1px solid var(--line);border-radius:9px;
   padding:9px 11px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;
   word-break:break-word;max-height:320px;overflow-y:auto;margin:0}
-@media(prefers-color-scheme:light){pre.term{background:#0d1117;color:#d5dae2}}
+@media(prefers-color-scheme:light){pre.term{background:#1C1C1E;color:#EBEBF5}}
 
-details.fold{border:1px solid var(--line);border-radius:6px;background:var(--panel);margin-top:14px}
+/* --- the diagnosis under a failed command ------------------------------- */
+.diag{margin-top:8px;border:1px solid var(--line);border-left:3px solid var(--ios-red);
+  border-radius:10px;padding:9px 12px 10px;
+  background:color-mix(in srgb,var(--ios-red) 7%,var(--panel))}
+.diag .lbl{display:block;font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--fg3);font-weight:700;margin-bottom:3px}
+.diag .lbl .cat{margin-left:7px;padding:0 7px;border-radius:9px;letter-spacing:.04em;
+  font-weight:600;color:var(--ios-orange);
+  background:color-mix(in srgb,var(--ios-orange) 18%,transparent)}
+.diag-cause .txt{color:var(--ios-red);font-size:12.5px;font-family:var(--mono);
+  word-break:break-word;display:block}
+/* What · Where · Why get three different colours, so the three answers are
+   distinguishable before any of them is read. */
+.diag-cause .lbl{color:var(--ios-red)}
+.diag-loc .lbl{color:var(--ios-yellow)}
+.diag-why .lbl{color:var(--ios-mint)}
+.diag-loc{margin-top:9px}
+.loc-grid{display:grid;grid-template-columns:max-content 1fr;gap:1px 12px;font-size:11.5px}
+.loc-grid .k{color:var(--fg3)}
+.loc-grid .v{font-family:var(--mono);color:var(--ios-yellow);word-break:break-all}
+.diag-why{margin-top:9px}
+.diag-why ol{margin:0;padding-left:17px;font-size:12px}
+.diag-why li{margin-bottom:5px}
+.diag-why li::marker{color:var(--ios-mint);font-weight:700}
+.diag-why .why{color:var(--fg)}
+.diag-why .chk{margin-top:1px}
+.diag-why .chk .c{font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--fg3);margin-right:6px}
+.diag-why .chk code{font-family:var(--mono);font-size:11px;color:var(--ios-cyan);
+  background:color-mix(in srgb,var(--ios-cyan) 12%,transparent);
+  padding:1px 6px;border-radius:6px;word-break:break-all}
+
+details.fold{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-top:14px}
 details.fold>summary{padding:8px 12px;cursor:pointer;font-weight:650;font-size:12px;color:var(--fg2)}
 details.fold .body{padding:0 12px 12px}
 .creds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
 .creds .n{display:block;font-family:var(--mono);font-size:10.5px;color:var(--fg3);margin-bottom:2px}
+/* Above the table rather than below it, so it reads as a prerequisite. */
+details.fold.creds-fold{margin-top:0;margin-bottom:12px;
+  border-left:3px solid var(--ios-teal)}
+details.fold.creds-fold>summary{color:var(--ios-teal)}
 .muted{color:var(--fg3);font-size:11.5px}
 .hidden{display:none!important}
 </style>
@@ -153,14 +271,16 @@ details.fold .body{padding:0 12px 12px}
   </div>
 </div>
 
+<!-- Credentials sit above the commands, not below eighty of them. A command
+     that needs a provider cannot run without these, so hiding them at the
+     bottom of the page hides the reason half the table fails. -->
 <div class="wrap">
-  <div id="commands"></div>
-
-  <details class="fold">
-    <summary>Credentials — all optional</summary>
+  <details class="fold creds-fold" id="cred-fold">
+    <summary>Credentials <span class="muted" id="cred-count"></span></summary>
     <div class="body">
-      <p class="muted">Only needed by commands that reach a real provider. Stored 0600 in
-        <code>config/credentials.local.yaml</code>, never echoed back, removed from all output.</p>
+      <p class="muted">Only needed by commands that reach a real provider — the badge on each
+        row says which. Stored 0600 in <code>config/credentials.local.yaml</code>,
+        never echoed back, removed from all output.</p>
       <div class="creds" id="creds"></div>
       <div style="margin-top:10px">
         <button class="primary" id="cred-save">Save</button>
@@ -168,6 +288,8 @@ details.fold .body{padding:0 12px 12px}
       </div>
     </div>
   </details>
+
+  <div id="commands"></div>
 </div>
 
 <script>
@@ -183,6 +305,15 @@ const el = (tag, cls, text) => {
   return n;
 };
 const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); return n; };
+
+// A stable colour index for a name. The same task gets the same colour in
+// every stage and after every reload, which is what makes the colour mean
+// something instead of being decoration.
+const hue = (name) => {
+  let total = 0;
+  for (let i = 0; i < name.length; i++) total = (total * 31 + name.charCodeAt(i)) % 997;
+  return total % 10;
+};
 
 async function boot() {
   try {
@@ -244,8 +375,10 @@ function environment() {
 
 function renderTabs() {
   const tabs = clear($("envtabs"));
+  let index = 0;
   for (const env of app.data.catalogue.environments) {
     const tab = el("button", "envtab");
+    tab.setAttribute("data-hue", String(index++ % 4));
     tab.setAttribute("aria-selected", String(env.id === app.env));
     tab.append(document.createTextNode(env.name), el("span", "n", String(env.commands.length)));
     tab.title = env.detail;
@@ -270,6 +403,8 @@ function renderCommands() {
     if (!inStage.length) continue;
 
     const block = el("details", "stage");
+    block.dataset.stage = stage;          // picks the stage colour
+    block.setAttribute("data-stage", stage);
     block.open = app.open[stage] !== false;
     block.addEventListener("toggle", () => { app.open[stage] = block.open; });
 
@@ -281,6 +416,9 @@ function renderCommands() {
     const table = el("table");
     for (const task of [...new Set(inStage.map((c) => c.task))].sort()) {
       const header = el("tr", "task");
+      // Hashed from the name, not from the position, so "secrets" is the same
+      // colour in every stage it appears in.
+      header.setAttribute("data-hue", String(hue(task)));
       const cell = el("td", null, task);
       cell.colSpan = 5;
       header.append(cell);
@@ -318,9 +456,17 @@ function commandRows(command, outcome) {
   ready.title = "opencenter " + command.ready;
   row.append(ready);
 
+  // Each prerequisite is its own tag: a command needing credentials should be
+  // spottable while scrolling, not only by reading a comma-separated string.
   const needs = [...(command.needs || [])];
   if (command.mutating) needs.push("gate");
-  const needsCell = el("td", "nd", needs.join(", "));
+  const needsCell = el("td", "nd");
+  for (const need of needs) {
+    const tag = el("span", "need", need);
+    tag.setAttribute("data-hue", String(hue(need)));
+    if (need === "gate") tag.classList.add("gate");
+    needsCell.append(tag);
+  }
   needsCell.title = needs.join(", ");
   row.append(needsCell);
 
@@ -338,10 +484,63 @@ function commandRows(command, outcome) {
   cell.colSpan = 5;
   const text = app.output[app.env + "|" + command.id];
   if (text) cell.append(el("pre", "term", text));
-  else detail.classList.add("hidden");
+  if (outcome && outcome.diagnosis) cell.append(renderDiagnosis(outcome.diagnosis));
+  if (!text && !(outcome && outcome.diagnosis)) detail.classList.add("hidden");
   detail.append(cell);
 
   return [row, detail];
+}
+
+// What went wrong, where, and what usually causes it — under the output, so a
+// failure does not leave someone reading a wall of text for the one line that
+// matters.
+function renderDiagnosis(diagnosis) {
+  const box = el("div", "diag");
+
+  const cause = el("div", "diag-cause");
+  cause.append(el("span", "lbl", "CAUSE"));
+  cause.append(el("span", "txt", diagnosis.cause));
+  box.append(cause);
+
+  const location = diagnosis.location || {};
+  const bits = [];
+  if (location.config) bits.push(["configuration", location.config]);
+  else if (location.file) bits.push(["file", location.file]);
+  if (location.line) bits.push(["line", String(location.line)]);
+  if (location.field) bits.push(["field", location.field]);
+  if (location.step) bits.push(["failed step", location.step]);
+  if (location.log) bits.push(["log", location.log]);
+
+  if (bits.length) {
+    const where = el("div", "diag-loc");
+    where.append(el("span", "lbl", "LOCATION"));
+    const table = el("div", "loc-grid");
+    for (const [key, value] of bits) {
+      table.append(el("span", "k", key), el("span", "v", value));
+    }
+    where.append(table);
+    box.append(where);
+  }
+
+  const possible = el("div", "diag-why");
+  const label = el("span", "lbl", "POSSIBLE CAUSES");
+  label.append(el("span", "cat", diagnosis.category));
+  possible.append(label);
+  const list = el("ol");
+  for (const entry of diagnosis.possible || []) {
+    const item = el("li");
+    item.append(el("div", "why", entry.why));
+    if (entry.check) {
+      const check = el("div", "chk");
+      check.append(el("span", "c", "check"), el("code", null, entry.check));
+      item.append(check);
+    }
+    list.append(item);
+  }
+  possible.append(list);
+  box.append(possible);
+
+  return box;
 }
 
 async function runCommand(command) {
@@ -428,7 +627,19 @@ async function makeFixture() {
 function renderCredentials() {
   const grid = clear($("creds"));
   const saved = app.data.saved || {};
-  for (const field of app.data.credentials || []) {
+  const fields = app.data.credentials || [];
+
+  // Say how many are set without opening the fold, so it is obvious whether
+  // the provider commands have anything to authenticate with.
+  const set = fields.filter((f) => saved[f.env]).length;
+  const count = $("cred-count");
+  if (count) {
+    count.textContent = set > 0
+      ? "— " + set + " of " + fields.length + " set"
+      : "— none set · " + fields.length + " available";
+  }
+
+  for (const field of fields) {
     const label = el("label");
     label.append(el("span", "n", field.env));
     const input = el("input");

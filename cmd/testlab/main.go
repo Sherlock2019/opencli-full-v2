@@ -89,6 +89,8 @@ type Outcome struct {
 	Millis   int64     `json:"millis"`
 	TimedOut bool      `json:"timed_out"`
 	At       time.Time `json:"at"`
+	// Diagnosis is nil when the command succeeded.
+	Diagnosis *Diagnosis `json:"diagnosis,omitempty"`
 }
 
 type console struct {
@@ -353,12 +355,52 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 		write(fmt.Sprintf("[exit %d · %dms]", result.ExitCode, result.Duration.Milliseconds()))
 	}
 
+	// When it failed, say what went wrong, where, and what usually causes it.
+	// A wall of output and a number is not a diagnosis.
+	if finding := diagnose(result.Stdout, result.Stderr, result.ExitCode, result.TimedOut); finding != nil {
+		write("")
+		write("CAUSE")
+		write("  " + finding.Cause)
+
+		if !finding.Location.Empty() {
+			write("")
+			write("LOCATION")
+			if finding.Location.Config != "" {
+				write("  configuration  " + finding.Location.Config)
+			} else if finding.Location.File != "" {
+				write("  file           " + finding.Location.File)
+			}
+			if finding.Location.Line > 0 {
+				write("  line           " + strconv.Itoa(finding.Location.Line))
+			}
+			if finding.Location.Field != "" {
+				write("  field          " + finding.Location.Field)
+			}
+			if finding.Location.Step != "" {
+				write("  failed step    " + finding.Location.Step)
+			}
+			if finding.Location.Log != "" {
+				write("  log            " + finding.Location.Log)
+			}
+		}
+
+		write("")
+		write("POSSIBLE CAUSES  (" + finding.Category + ")")
+		for index, cause := range finding.Possible {
+			write("  " + strconv.Itoa(index+1) + ". " + cause.Why)
+			if cause.Check != "" {
+				write("     check:  " + cause.Check)
+			}
+		}
+	}
+
 	c.mu.Lock()
 	c.outcomes[env+"|"+id] = Outcome{
 		Command: id, Env: env, Args: args,
 		Stdout: result.Stdout, Stderr: result.Stderr,
 		ExitCode: result.ExitCode, Millis: result.Duration.Milliseconds(),
 		TimedOut: result.TimedOut, At: time.Now(),
+		Diagnosis: diagnose(result.Stdout, result.Stderr, result.ExitCode, result.TimedOut),
 	}
 	c.mu.Unlock()
 }
@@ -387,7 +429,8 @@ func (c *console) handleCSV(w http.ResponseWriter, _ *http.Request) {
 	writer := csv.NewWriter(w)
 	defer writer.Flush()
 	_ = writer.Write([]string{"at", "environment", "command", "invocation", "exit_code",
-		"result", "millis", "stdout", "stderr"})
+		"result", "millis", "cause", "category", "location", "possible_causes",
+		"stdout", "stderr"})
 
 	for _, outcome := range outcomes {
 		verdict := "ok"
@@ -396,10 +439,24 @@ func (c *console) handleCSV(w http.ResponseWriter, _ *http.Request) {
 		} else if outcome.ExitCode != 0 {
 			verdict = "failed"
 		}
+
+		cause, category, location, possible := "", "", "", ""
+		if outcome.Diagnosis != nil {
+			cause = c.redactor.String(outcome.Diagnosis.Cause)
+			category = outcome.Diagnosis.Category
+			location = describeLocation(outcome.Diagnosis.Location)
+			var reasons []string
+			for index, entry := range outcome.Diagnosis.Possible {
+				reasons = append(reasons, strconv.Itoa(index+1)+". "+entry.Why)
+			}
+			possible = strings.Join(reasons, " | ")
+		}
+
 		_ = writer.Write([]string{
 			outcome.At.Format(time.RFC3339), outcome.Env, outcome.Command,
 			"opencenter " + outcome.Args, strconv.Itoa(outcome.ExitCode), verdict,
 			strconv.FormatInt(outcome.Millis, 10),
+			cause, category, location, possible,
 			oneLine(c.redactor.String(outcome.Stdout)),
 			oneLine(c.redactor.String(outcome.Stderr)),
 		})
@@ -652,6 +709,29 @@ func splitLines(value string) []string {
 		return nil
 	}
 	return strings.Split(value, "\n")
+}
+
+// describeLocation flattens a location into one CSV cell.
+func describeLocation(location Location) string {
+	var parts []string
+	if location.Config != "" {
+		parts = append(parts, location.Config)
+	} else if location.File != "" {
+		parts = append(parts, location.File)
+	}
+	if location.Line > 0 {
+		parts = append(parts, "line "+strconv.Itoa(location.Line))
+	}
+	if location.Field != "" {
+		parts = append(parts, "field "+location.Field)
+	}
+	if location.Step != "" {
+		parts = append(parts, "step "+location.Step)
+	}
+	if location.Log != "" {
+		parts = append(parts, "log "+location.Log)
+	}
+	return strings.Join(parts, " · ")
 }
 
 func oneLine(value string) string {
