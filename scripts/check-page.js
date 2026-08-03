@@ -1,0 +1,176 @@
+// Run the console's own JavaScript against a fake DOM and a fake server.
+//
+// A page can be served perfectly and still render nothing. That has happened
+// here before: an HTTP smoke test passed while the command list never loaded,
+// because the test called the API and the page never got that far. This runs
+// the code that actually matters.
+//
+//   node scripts/check-page.js
+
+const fs = require("fs");
+const path = require("path");
+
+const html = fs.readFileSync(path.join(__dirname, "..", "cmd", "testlab", "ui.html"), "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+
+let failures = 0;
+const ok = (m) => console.log("  ok    " + m);
+const fail = (m, d) => { console.log("  FAIL  " + m + (d ? "\n     " + d : "")); failures++; };
+
+class Node {
+  constructor(tag) {
+    this.tagName = (tag || "").toUpperCase();
+    this.children = []; this.dataset = {}; this.style = {}; this.attributes = {};
+    this.listeners = {}; this._text = ""; this.value = ""; this.disabled = false;
+    this.open = false; this.colSpan = 1; this.title = "";
+    this.classList = {
+      _s: new Set(),
+      add: (c) => this.classList._s.add(c),
+      remove: (c) => this.classList._s.delete(c),
+      toggle: (c, on) => (on ? this.classList._s.add(c) : this.classList._s.delete(c)),
+      contains: (c) => this.classList._s.has(c),
+    };
+  }
+  get className() { return [...this.classList._s].join(" "); }
+  set className(v) { this.classList._s = new Set(String(v).split(/\s+/).filter(Boolean)); }
+  get textContent() {
+    return this._text + this.children.map((c) => c.textContent || "").join("");
+  }
+  set textContent(v) { this._text = String(v); this.children = []; }
+  append(...nodes) { for (const n of nodes) this.children.push(n); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
+  get firstChild() { return this.children[0] || null; }
+  removeChild(n) { this.children = this.children.filter((c) => c !== n); }
+  setAttribute(k, v) { this.attributes[k] = String(v); }
+  getAttribute(k) { return this.attributes[k]; }
+  addEventListener(k, h) { (this.listeners[k] ||= []).push(h); }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+}
+
+const ids = {};
+const byId = (id) => (ids[id] ||= new Node("div"));
+
+global.document = {
+  createElement: (t) => new Node(t),
+  getElementById: byId,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  createTextNode: (t) => { const n = new Node("#text"); n._text = String(t); return n; },
+};
+global.window = { CSS: null, location: {} };
+global.TextDecoder = class { decode() { return ""; } };
+
+// A catalogue shaped exactly like the real one.
+const catalogue = {
+  binary: "/tmp/opencenter", version: "opencenter version: test", org: "testbench",
+  stage_order: ["init", "configure", "validate", "generate", "deploy", "operate", "teardown"],
+  total_commands: 4,
+  environments: [
+    {
+      id: "openstack", name: "OpenStack", cluster: "tb-openstack", detail: "cloud",
+      fixture: "cluster init tb-openstack --org testbench --type openstack",
+      commands: [
+        { id: "cluster init", name: "init", task: "cluster", stage: "init", short: "Initialize",
+          needs: [], mutating: false, is_group: false,
+          ready: "cluster init tb-openstack --org testbench --type openstack" },
+        { id: "cluster validate", name: "validate", task: "cluster", stage: "validate",
+          short: "Validate", needs: [], mutating: false, is_group: false,
+          ready: "cluster validate testbench/tb-openstack" },
+        { id: "cluster deploy", name: "deploy", task: "cluster", stage: "deploy",
+          short: "Deploy", needs: ["the provider"], mutating: true, is_group: false,
+          ready: "cluster deploy testbench/tb-openstack" },
+        { id: "secrets list", name: "list", task: "secrets", stage: "operate",
+          short: "List secrets", needs: [], mutating: false, is_group: false,
+          ready: "secrets list" },
+      ],
+    },
+    { id: "kind", name: "Kind", cluster: "tb-kind", detail: "local",
+      fixture: "cluster init tb-kind --org testbench --type kind", commands: [] },
+  ],
+};
+
+const state = {
+  catalogue, binary: "/tmp/opencenter", host: "linux/amd64",
+  mutate_gate: "OPENCLI_ALLOW_MUTATE", mutate_allowed: false,
+  credentials: [{ env: "OS_AUTH_URL", label: "Auth URL", group: "OpenStack", secret: false }],
+  saved: {},
+  outcomes: { "openstack|cluster validate": { exit_code: 1, millis: 120, timed_out: false } },
+  what: [
+    { title: "What we test", lead: "Every command this build has.",
+      points: ["Does it run?", "Does it fail clearly?"] },
+    { title: "Why we test", lead: "Trusted by a person and a pipeline.",
+      points: ["Correct", "Safe"] },
+    { title: "Where we test", lead: "A sandbox per infrastructure type.",
+      points: ["OpenStack", "Kind"] },
+    { title: "How we test", lead: "The real binary, output unchanged.",
+      points: ["Press Run", "Real exit code"] },
+  ],
+};
+
+global.fetch = async (url) => ({
+  ok: true, status: 200,
+  json: async () => (url === "/api/catalogue" ? state : {}),
+  text: async () => "",
+});
+
+(async () => {
+  try { eval(script); } catch (error) {
+    fail("the script threw while loading: " + error);
+    process.exit(1);
+  }
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+
+  // All four panels are at the top and populated.
+  const strip = byId("strip").textContent;
+  for (const wanted of ["What we test", "Why we test", "Where we test", "How we test"]) {
+    if (strip.includes(wanted)) ok('"' + wanted + '" is in the top strip');
+    else fail('"' + wanted + '" is missing from the top strip');
+  }
+  if (strip.includes("Does it run?")) ok("the strip renders its points");
+  else fail("the strip has no points");
+
+  // One tab per environment.
+  const tabs = byId("envtabs").textContent;
+  if (tabs.includes("OpenStack") && tabs.includes("Kind")) ok("an environment tab per infrastructure type");
+  else fail("environment tabs missing", tabs);
+
+  // Commands grouped by stage and task.
+  const body = byId("commands").textContent;
+  for (const wanted of ["init", "validate", "deploy", "operate"]) {
+    if (body.includes(wanted)) ok('stage "' + wanted + '" is shown');
+    else fail('stage "' + wanted + '" is missing');
+  }
+  for (const wanted of ["cluster", "secrets"]) {
+    if (body.includes(wanted)) ok('task "' + wanted + '" is shown');
+    else fail('task "' + wanted + '" is missing');
+  }
+
+  // Every command shows its ready-to-run line.
+  for (const wanted of [
+    "opencenter cluster init tb-openstack",
+    "opencenter cluster validate testbench/tb-openstack",
+    "opencenter secrets list",
+  ]) {
+    if (body.includes(wanted)) ok("ready-to-run line: " + wanted);
+    else fail("missing ready-to-run line", wanted);
+  }
+
+  // A Run button per command.
+  const runs = (body.match(/Run/g) || []).length;
+  if (runs >= 4) ok("a Run button on every command (" + runs + ")");
+  else fail("not every command has a Run button", String(runs));
+
+  // The fixture line for the selected environment.
+  if (byId("fixture").textContent.includes("cluster init tb-openstack")) ok("the fixture line is shown");
+  else fail("the fixture line is missing");
+
+  // Counts reflect the recorded outcome.
+  if (byId("counts").textContent.includes("failed")) ok("results are counted");
+  else fail("results are not counted");
+
+  console.log();
+  if (failures === 0) console.log("  the page works");
+  else { console.log("  " + failures + " problem(s)"); process.exit(1); }
+})();

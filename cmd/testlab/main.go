@@ -1,0 +1,720 @@
+// Command testlab is the openCenter CLI test bench console.
+//
+//	./start.sh
+//
+// Every command the CLI has, per environment, per stage, per task, each one
+// ready to run with a button beside it and the real output underneath.
+//
+// The command list is generated from the binary into config/commands.json, so
+// it is what that build actually offers rather than a list kept by hand.
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/csv"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/opencenter-cloud/opencli-testbench/internal/cli"
+	"github.com/opencenter-cloud/opencli-testbench/internal/redact"
+	"github.com/opencenter-cloud/opencli-testbench/internal/sandbox"
+	"github.com/opencenter-cloud/opencli-testbench/internal/spec"
+)
+
+//go:embed ui.html
+var page []byte
+
+// mutateGate has to be set in the environment the console was started from
+// before a command that could create real infrastructure will run.
+const mutateGate = "OPENCLI_ALLOW_MUTATE"
+
+// Catalogue is config/commands.json: every command, per environment.
+type Catalogue struct {
+	Binary        string        `json:"binary"`
+	Version       string        `json:"version"`
+	Org           string        `json:"org"`
+	StageOrder    []string      `json:"stage_order"`
+	TotalCommands int           `json:"total_commands"`
+	Environments  []Environment `json:"environments"`
+}
+
+// Environment is one infrastructure type with its own ready-to-run lines.
+type Environment struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Cluster  string    `json:"cluster"`
+	Detail   string    `json:"detail"`
+	Fixture  string    `json:"fixture"`
+	Commands []Command `json:"commands"`
+}
+
+// Command is one ready-to-run invocation.
+type Command struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Task     string   `json:"task"`
+	Stage    string   `json:"stage"`
+	Short    string   `json:"short"`
+	Usage    string   `json:"usage"`
+	Needs    []string `json:"needs"`
+	Mutating bool     `json:"mutating"`
+	IsGroup  bool     `json:"is_group"`
+	Ready    string   `json:"ready"`
+}
+
+// Outcome is what happened when a command was run.
+type Outcome struct {
+	Command  string    `json:"command"`
+	Env      string    `json:"env"`
+	Args     string    `json:"args"`
+	Stdout   string    `json:"stdout"`
+	Stderr   string    `json:"stderr"`
+	ExitCode int       `json:"exit_code"`
+	Millis   int64     `json:"millis"`
+	TimedOut bool      `json:"timed_out"`
+	At       time.Time `json:"at"`
+}
+
+type console struct {
+	root      string
+	binary    string
+	catalogue *Catalogue
+	spec      *spec.Spec
+	redactor  *redact.Redactor
+
+	mu       sync.Mutex
+	boxes    map[string]*sandbox.Sandbox // one sandbox per environment
+	outcomes map[string]Outcome          // env + command -> latest
+	running  bool
+}
+
+func main() {
+	address := flag.String("addr", "127.0.0.1:7700", "address to listen on")
+	noOpen := flag.Bool("no-open", false, "do not open a browser")
+	flag.Parse()
+
+	root, err := spec.FindRoot(".")
+	if err != nil {
+		if executable, execErr := os.Executable(); execErr == nil {
+			root, err = spec.FindRoot(filepath.Dir(executable))
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cannot find the bench root:", err)
+			os.Exit(1)
+		}
+	}
+
+	catalogue, err := loadCatalogue(filepath.Join(root, "config", "commands.json"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cannot read config/commands.json:", err)
+		fmt.Fprintln(os.Stderr, "generate it first:")
+		fmt.Fprintln(os.Stderr, "  python3 scripts/generate-commands-json.py > config/commands.json")
+		os.Exit(1)
+	}
+
+	binary := os.Getenv("OPENCLI_BIN")
+	if binary == "" {
+		binary = catalogue.Binary
+	}
+	if located, err := cli.Locate(root); err == nil && os.Getenv("OPENCLI_BIN") == "" {
+		binary = located
+	}
+
+	loaded, _ := spec.Load(root)
+
+	c := &console{
+		root: root, binary: binary, catalogue: catalogue, spec: loaded,
+		redactor: redact.New(),
+		boxes:    map[string]*sandbox.Sandbox{},
+		outcomes: map[string]Outcome{},
+	}
+	c.redactor.AddFromEnv(c.savedCredentials())
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", c.handlePage)
+	mux.HandleFunc("/api/catalogue", c.handleCatalogue)
+	mux.HandleFunc("/api/run", c.handleRun)
+	mux.HandleFunc("/api/fixture", c.handleFixture)
+	mux.HandleFunc("/api/reset", c.handleReset)
+	mux.HandleFunc("/api/credentials", c.handleCredentials)
+	mux.HandleFunc("/api/results.csv", c.handleCSV)
+
+	listener, err := net.Listen("tcp", *address)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "listen:", err)
+		os.Exit(1)
+	}
+
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdownCtx)
+		c.cleanup()
+	}()
+
+	url := "http://" + listener.Addr().String()
+	fmt.Printf("\n  openCenter CLI test bench\n  %s\n\n", url)
+	fmt.Printf("  %d commands · %d environments · %s\n", catalogue.TotalCommands,
+		len(catalogue.Environments), catalogue.Version)
+	fmt.Printf("  testing %s\n", binary)
+	if os.Getenv(mutateGate) == "1" {
+		fmt.Printf("  %s=1 — commands may create real resources\n", mutateGate)
+	}
+	fmt.Println()
+
+	if !*noOpen {
+		go openBrowser(url)
+	}
+	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func loadCatalogue(path string) (*Catalogue, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	catalogue := &Catalogue{}
+	if err := json.Unmarshal(raw, catalogue); err != nil {
+		return nil, err
+	}
+	if len(catalogue.Environments) == 0 {
+		return nil, fmt.Errorf("no environments in the catalogue")
+	}
+	return catalogue, nil
+}
+
+// --- handlers ---------------------------------------------------------------
+
+func (c *console) handlePage(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+	_, _ = w.Write(page)
+}
+
+func (c *console) handleCatalogue(w http.ResponseWriter, _ *http.Request) {
+	c.mu.Lock()
+	outcomes := make(map[string]Outcome, len(c.outcomes))
+	for key, outcome := range c.outcomes {
+		outcome.Stdout = c.redactor.String(outcome.Stdout)
+		outcome.Stderr = c.redactor.String(outcome.Stderr)
+		outcomes[key] = outcome
+	}
+	c.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"catalogue":      c.catalogue,
+		"binary":         c.binary,
+		"host":           hostDescription(),
+		"mutate_gate":    mutateGate,
+		"mutate_allowed": os.Getenv(mutateGate) == "1",
+		"credentials":    credentialFields(c.spec),
+		"saved":          c.maskedCredentials(),
+		"outcomes":       outcomes,
+		"what":           whatWeTest(),
+	})
+}
+
+// handleFixture creates the cluster a section's commands act on.
+func (c *console) handleFixture(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var request struct {
+		Env string `json:"env"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	environment := c.environment(request.Env)
+	if environment == nil {
+		http.Error(w, "unknown environment", http.StatusNotFound)
+		return
+	}
+	c.stream(w, r, request.Env, "fixture", environment.Fixture)
+}
+
+func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var request struct {
+		Env     string `json:"env"`
+		Command string `json:"command"`
+		Args    string `json:"args"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if isMutating(request.Args) && os.Getenv(mutateGate) != "1" {
+		http.Error(w, "this command can change real infrastructure. Restart with "+
+			mutateGate+"=1 to allow it.", http.StatusForbidden)
+		return
+	}
+	c.stream(w, r, request.Env, request.Command, request.Args)
+}
+
+// stream runs one command and writes its output as it arrives.
+func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args string) {
+	c.mu.Lock()
+	if c.running {
+		c.mu.Unlock()
+		http.Error(w, "a command is already running", http.StatusConflict)
+		return
+	}
+	c.running = true
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.running = false
+		c.mu.Unlock()
+	}()
+
+	box, err := c.sandboxFor(env)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	flusher, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+
+	write := func(line string) {
+		_, _ = io.WriteString(w, c.redactor.String(line)+"\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+
+	fields := splitArgs(args)
+	write("$ opencenter " + strings.Join(fields, " "))
+	write("")
+
+	runner := &cli.Runner{
+		Binary: c.binary, Dir: box.Work, Env: box.Env(),
+		Timeout: 25 * time.Second, Redactor: c.redactor,
+	}
+	result := runner.Run(r.Context(), fields...)
+
+	for _, line := range splitLines(result.Stdout) {
+		write(line)
+	}
+	if result.Stderr != "" {
+		if result.Stdout != "" {
+			write("")
+		}
+		write("--- stderr ---")
+		for _, line := range splitLines(result.Stderr) {
+			write(line)
+		}
+	}
+	if result.Stdout == "" && result.Stderr == "" {
+		write("(no output)")
+	}
+	write("")
+	if result.TimedOut {
+		write("[did not return within 25s]")
+	} else {
+		write(fmt.Sprintf("[exit %d · %dms]", result.ExitCode, result.Duration.Milliseconds()))
+	}
+
+	c.mu.Lock()
+	c.outcomes[env+"|"+id] = Outcome{
+		Command: id, Env: env, Args: args,
+		Stdout: result.Stdout, Stderr: result.Stderr,
+		ExitCode: result.ExitCode, Millis: result.Duration.Milliseconds(),
+		TimedOut: result.TimedOut, At: time.Now(),
+	}
+	c.mu.Unlock()
+}
+
+func (c *console) handleReset(w http.ResponseWriter, _ *http.Request) {
+	c.cleanup()
+	c.mu.Lock()
+	c.outcomes = map[string]Outcome{}
+	c.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]string{"status": "reset"})
+}
+
+func (c *console) handleCSV(w http.ResponseWriter, _ *http.Request) {
+	c.mu.Lock()
+	outcomes := make([]Outcome, 0, len(c.outcomes))
+	for _, outcome := range c.outcomes {
+		outcomes = append(outcomes, outcome)
+	}
+	c.mu.Unlock()
+	sort.Slice(outcomes, func(i, j int) bool { return outcomes[i].At.Before(outcomes[j].At) })
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="opencenter-commands-`+
+		time.Now().Format("20060102-150405")+`.csv"`)
+
+	writer := csv.NewWriter(w)
+	defer writer.Flush()
+	_ = writer.Write([]string{"at", "environment", "command", "invocation", "exit_code",
+		"result", "millis", "stdout", "stderr"})
+
+	for _, outcome := range outcomes {
+		verdict := "ok"
+		if outcome.TimedOut {
+			verdict = "did not return"
+		} else if outcome.ExitCode != 0 {
+			verdict = "failed"
+		}
+		_ = writer.Write([]string{
+			outcome.At.Format(time.RFC3339), outcome.Env, outcome.Command,
+			"opencenter " + outcome.Args, strconv.Itoa(outcome.ExitCode), verdict,
+			strconv.FormatInt(outcome.Millis, 10),
+			oneLine(c.redactor.String(outcome.Stdout)),
+			oneLine(c.redactor.String(outcome.Stderr)),
+		})
+	}
+}
+
+// --- sandboxes --------------------------------------------------------------
+
+// sandboxFor gives each environment its own throwaway world, so a cluster made
+// for VMware cannot be found by a command run against Kind.
+func (c *console) sandboxFor(env string) (*sandbox.Sandbox, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if box, ok := c.boxes[env]; ok {
+		return box, nil
+	}
+	box, err := sandbox.New(env)
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range c.savedCredentials() {
+		if strings.TrimSpace(value) != "" {
+			box.Set(key, value)
+		}
+	}
+	// An editor or pager with no terminal would block for ever.
+	box.Set("EDITOR", "true")
+	box.Set("VISUAL", "true")
+	box.Set("PAGER", "cat")
+
+	c.boxes[env] = box
+	return box, nil
+}
+
+func (c *console) cleanup() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for env, box := range c.boxes {
+		_ = box.Cleanup()
+		delete(c.boxes, env)
+	}
+}
+
+func (c *console) environment(id string) *Environment {
+	for index := range c.catalogue.Environments {
+		if c.catalogue.Environments[index].ID == id {
+			return &c.catalogue.Environments[index]
+		}
+	}
+	return nil
+}
+
+// --- credentials ------------------------------------------------------------
+
+const savedMask = "__saved__"
+
+func (c *console) credentialsFile() string {
+	return filepath.Join(c.root, "config", "credentials.local.yaml")
+}
+
+func (c *console) savedCredentials() map[string]string {
+	raw, err := os.ReadFile(c.credentialsFile())
+	if err != nil {
+		return map[string]string{}
+	}
+	saved := map[string]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		saved[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(value), `"'`)
+	}
+	return saved
+}
+
+func (c *console) maskedCredentials() map[string]string {
+	out := map[string]string{}
+	for key, value := range c.savedCredentials() {
+		if redact.IsSecretName(key) {
+			if value != "" {
+				out[key] = savedMask
+			}
+			continue
+		}
+		out[key] = value
+	}
+	return out
+}
+
+func (c *console) handleCredentials(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusOK, c.maskedCredentials())
+		return
+	}
+	var incoming map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	saved := c.savedCredentials()
+	for key, value := range incoming {
+		switch {
+		case value == savedMask:
+		case strings.TrimSpace(value) == "":
+			delete(saved, key)
+		default:
+			saved[key] = value
+		}
+	}
+	var builder strings.Builder
+	keys := make([]string, 0, len(saved))
+	for key := range saved {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		builder.WriteString(key + ": " + saved[key] + "\n")
+	}
+	if err := os.WriteFile(c.credentialsFile(), []byte(builder.String()), 0o600); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	c.redactor.AddFromEnv(saved)
+	// New credentials mean the sandboxes need rebuilding with them.
+	c.cleanup()
+	writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "file": c.credentialsFile()})
+}
+
+// credentialFields flattens the credential spec into the fields the page shows.
+func credentialFields(loaded *spec.Spec) []map[string]any {
+	var out []map[string]any
+	if loaded == nil {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, method := range loaded.Credentials {
+		for _, field := range method.Fields {
+			if field.Env == "" || seen[field.Env] {
+				continue
+			}
+			seen[field.Env] = true
+			out = append(out, map[string]any{
+				"env": field.Env, "label": field.Name, "group": method.Name,
+				"placeholder": field.Placeholder, "help": field.Help, "secret": field.Secret,
+			})
+		}
+	}
+	return out
+}
+
+// whatWeTest is the strip across the top of the page: what, why, where and
+// how, in that order. Deliberately terse — it is the first thing read and the
+// least important thing on the screen, so it earns four short columns and no
+// more.
+func whatWeTest() []map[string]any {
+	return []map[string]any{
+		{
+			"title": "What we test",
+			"lead":  "Every command this build has, on every infrastructure type.",
+			"points": []string{
+				"Does it exist, run and answer?",
+				"Does it do what it says?",
+				"Does it fail clearly, with a useful exit code?",
+				"Does it keep credentials out of its output?",
+			},
+		},
+		{
+			"title": "Why we test",
+			"lead":  "A CLI that provisions infrastructure is trusted by a person and by a pipeline.",
+			"points": []string{
+				"Correct — the file on disk proves it",
+				"Safe — nothing damaged, nothing leaked",
+				"Clear — success, failure, next action",
+				"Automatable — exit codes and JSON hold",
+			},
+		},
+		{
+			"title": "Where we test",
+			"lead":  "A separate sandbox per infrastructure type, thrown away on reset.",
+			"points": []string{
+				"OpenStack — offline config, cloud needs credentials",
+				"VMware — offline config, rest needs vCenter",
+				"Bare metal — inventory, no cloud API",
+				"Kind — the whole lifecycle, locally, free",
+			},
+		},
+		{
+			"title": "How we test",
+			"lead":  "The real binary, as a child process, output shown unchanged.",
+			"points": []string{
+				"Pick an environment, create its fixture",
+				"Press Run on any command",
+				"Real stdout, stderr and exit code below it",
+				"Nothing mutating runs without the gate",
+			},
+		},
+	}
+}
+
+// --- helpers ----------------------------------------------------------------
+
+func isMutating(args string) bool {
+	for _, field := range splitArgs(args) {
+		if strings.HasPrefix(field, "-") {
+			continue
+		}
+		switch field {
+		case "deploy", "destroy", "bootstrap", "reconcile", "restore", "apply", "push":
+			return true
+		}
+	}
+	return false
+}
+
+func splitArgs(input string) []string {
+	input = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(input), "opencenter"))
+	var args []string
+	var current strings.Builder
+	var quote rune
+	for _, char := range input {
+		switch {
+		case quote != 0:
+			if char == quote {
+				quote = 0
+			} else {
+				current.WriteRune(char)
+			}
+		case char == '\'' || char == '"':
+			quote = char
+		case char == ' ' || char == '\t' || char == '\n':
+			if current.Len() > 0 {
+				args = append(args, current.String())
+				current.Reset()
+			}
+		default:
+			current.WriteRune(char)
+		}
+	}
+	if current.Len() > 0 {
+		args = append(args, current.String())
+	}
+	return args
+}
+
+func splitLines(value string) []string {
+	value = strings.TrimRight(value, "\n")
+	if value == "" {
+		return nil
+	}
+	return strings.Split(value, "\n")
+}
+
+func oneLine(value string) string {
+	value = strings.ReplaceAll(value, "\n", " ")
+	if len(value) > 2000 {
+		value = value[:2000] + "…"
+	}
+	return strings.TrimSpace(value)
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	_ = encoder.Encode(body)
+}
+
+func hostDescription() string {
+	description := runtime.GOOS + "/" + runtime.GOARCH
+	if raw, err := os.ReadFile("/proc/version"); err == nil &&
+		strings.Contains(strings.ToLower(string(raw)), "microsoft") {
+		description = "WSL · " + description
+	}
+	if name, err := os.Hostname(); err == nil {
+		description += " · " + name
+	}
+	return description
+}
+
+func openBrowser(url string) {
+	for attempt := 0; attempt < 80; attempt++ {
+		if response, err := http.Get(url + "/api/catalogue"); err == nil {
+			_ = response.Body.Close()
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	var openers [][]string
+	switch {
+	case isWSL():
+		openers = [][]string{
+			{"wslview", url},
+			{"powershell.exe", "-NoProfile", "-Command", "Start-Process '" + url + "'"},
+			{"explorer.exe", url},
+		}
+	case runtime.GOOS == "darwin":
+		openers = [][]string{{"open", url}}
+	default:
+		openers = [][]string{{"xdg-open", url}, {"sensible-browser", url}}
+	}
+	for _, opener := range openers {
+		if _, err := exec.LookPath(opener[0]); err != nil {
+			continue
+		}
+		if err := exec.Command(opener[0], opener[1:]...).Start(); err == nil {
+			return
+		}
+	}
+	fmt.Printf("  Could not open a browser. Go to %s\n", url)
+}
+
+func isWSL() bool {
+	raw, err := os.ReadFile("/proc/version")
+	return err == nil && strings.Contains(strings.ToLower(string(raw)), "microsoft")
+}

@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openCenter CLI test bench</title>
+<style>
+/* One stylesheet, nothing fetched from anywhere.
+
+   The layout is dense on purpose. The last version gave four explanatory
+   panels the whole first screen and pushed the commands — the reason anyone
+   opens this — below the fold. Here the four panels are one short strip and
+   the command table starts immediately under it. */
+:root{
+  --bg:#0d0f13; --panel:#14171d; --panel2:#1a1e26; --line:#242933; --line2:#1b1f27;
+  --fg:#e2e6ec; --fg2:#98a2b3; --fg3:#68717f;
+  --accent:#4c9dff; --ink:#06121f;
+  --ok:#4ec98a; --bad:#f0685f; --warn:#dcae53;
+  --mono:"Cascadia Code","SF Mono",Menlo,Consolas,monospace;
+  --row:26px;
+}
+@media (prefers-color-scheme:light){:root{
+  --bg:#fbfbfc; --panel:#fff; --panel2:#f4f6f8; --line:#e3e7ec; --line2:#eef1f4;
+  --fg:#14171c; --fg2:#59616e; --fg3:#8b93a1;
+  --accent:#0b62d0; --ink:#fff; --ok:#12784a; --bad:#c22f26; --warn:#8a5f06;}}
+
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{background:var(--bg);color:var(--fg);
+  font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased}
+code,pre,.mono{font-family:var(--mono);font-size:12px}
+
+/* --- top strip: what · why · where · how ------------------------------- */
+.top{border-bottom:1px solid var(--line);background:var(--panel)}
+.top .inner{max-width:1720px;margin:0 auto;padding:10px 20px}
+.title{display:flex;align-items:baseline;gap:12px;margin-bottom:9px;flex-wrap:wrap}
+.title h1{font-size:14px;font-weight:650;margin:0;letter-spacing:-.01em}
+.title .ver{font-family:var(--mono);font-size:11px;color:var(--fg3)}
+.title .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.strip section{background:var(--panel);padding:9px 12px 10px}
+.strip h2{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);
+  margin:0 0 4px;font-weight:700}
+.strip .lead{color:var(--fg2);font-size:11.5px;margin:0 0 5px;line-height:1.35}
+.strip ul{margin:0;padding-left:14px;color:var(--fg3);font-size:11px;line-height:1.5}
+@media(max-width:1100px){.strip{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){.strip{grid-template-columns:1fr}}
+
+.pill{display:inline-block;padding:1px 8px;border-radius:20px;background:var(--panel2);
+  color:var(--fg2);font-size:10.5px;font-weight:600;white-space:nowrap;border:1px solid var(--line)}
+.pill.ok{background:rgba(78,201,138,.14);color:var(--ok);border-color:transparent}
+.pill.bad{background:rgba(240,104,95,.14);color:var(--bad);border-color:transparent}
+.pill.warn{background:rgba(220,174,83,.14);color:var(--warn);border-color:transparent}
+
+button{font:inherit;font-size:12px;font-weight:600;cursor:pointer;border-radius:5px;
+  border:1px solid var(--line);background:var(--panel2);color:var(--fg);padding:4px 11px}
+button:hover:not(:disabled){border-color:var(--fg3)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--ink)}
+button.primary:hover:not(:disabled){filter:brightness(1.08)}
+button.run{padding:1px 10px;font-size:11.5px;min-width:46px}
+input[type=text],input[type=password]{font:inherit;font-size:12px;width:100%;padding:4px 8px;
+  border-radius:5px;background:var(--bg);border:1px solid var(--line);color:var(--fg)}
+input:focus{outline:1.5px solid var(--accent);outline-offset:-1px}
+
+/* --- environment bar ---------------------------------------------------- */
+.envbar{position:sticky;top:0;z-index:10;background:var(--bg);
+  border-bottom:1px solid var(--line);padding:8px 20px}
+.envbar .inner{max-width:1720px;margin:0 auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.envtab{padding:5px 13px;border-radius:5px;border:1px solid var(--line);background:var(--panel);
+  cursor:pointer;font-weight:600;font-size:12px;display:flex;gap:7px;align-items:center}
+.envtab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--ink)}
+.envtab .n{opacity:.65;font-weight:400;font-size:11px}
+.envbar .fix{font-family:var(--mono);font-size:11px;color:var(--fg3);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
+.envbar .spacer{flex:1}
+
+.wrap{max-width:1720px;margin:0 auto;padding:12px 20px 60px}
+
+/* --- the command table -------------------------------------------------- */
+.stage{border:1px solid var(--line);border-radius:6px;margin-bottom:8px;overflow:hidden;
+  background:var(--panel)}
+.stage>summary{cursor:pointer;padding:6px 12px;background:var(--panel2);font-weight:650;
+  font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;display:flex;gap:9px;
+  align-items:center;list-style:none;color:var(--fg2)}
+.stage>summary::-webkit-details-marker{display:none}
+.stage>summary::before{content:"▸";font-size:9px;color:var(--fg3)}
+.stage[open]>summary::before{content:"▾"}
+.stage>summary .n{margin-left:auto;font-weight:400;letter-spacing:0;text-transform:none;
+  color:var(--fg3);font-size:11px}
+
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+tr.task td{padding:6px 12px 2px;font-size:10px;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--fg3);font-weight:700;border:none}
+tr.cmd td{padding:2px 8px;border-top:1px solid var(--line2);height:var(--row);vertical-align:middle}
+tr.cmd:hover td{background:var(--panel2)}
+td.st{width:22px;text-align:center;padding-left:12px}
+td.nm{width:200px;font-family:var(--mono);font-size:11.5px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+td.rd{font-family:var(--mono);font-size:11.5px;color:var(--fg2);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+td.nd{width:130px;color:var(--fg3);font-size:10.5px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+td.ac{width:60px;text-align:right;padding-right:12px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--line);
+  vertical-align:middle}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+tr.out td{padding:0 12px 8px;border:none;background:var(--panel2)}
+pre.term{background:#06080b;color:#cfd6df;border:1px solid var(--line);border-radius:5px;
+  padding:9px 11px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;
+  word-break:break-word;max-height:320px;overflow-y:auto;margin:0}
+@media(prefers-color-scheme:light){pre.term{background:#0d1117;color:#d5dae2}}
+
+details.fold{border:1px solid var(--line);border-radius:6px;background:var(--panel);margin-top:14px}
+details.fold>summary{padding:8px 12px;cursor:pointer;font-weight:650;font-size:12px;color:var(--fg2)}
+details.fold .body{padding:0 12px 12px}
+.creds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.creds .n{display:block;font-family:var(--mono);font-size:10.5px;color:var(--fg3);margin-bottom:2px}
+.muted{color:var(--fg3);font-size:11.5px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+
+<!-- What · Why · Where · How, at the top, in one short strip. -->
+<div class="top">
+  <div class="inner">
+    <div class="title">
+      <h1>openCenter CLI test bench</h1>
+      <span class="ver" id="ver"></span>
+      <span class="right">
+        <span class="pill" id="host"></span>
+        <span class="pill" id="gate"></span>
+        <button id="reset">Reset</button>
+        <button id="csv">CSV</button>
+      </span>
+    </div>
+    <div class="strip" id="strip"></div>
+  </div>
+</div>
+
+<div class="envbar">
+  <div class="inner">
+    <span id="envtabs" style="display:flex;gap:6px;flex-wrap:wrap"></span>
+    <button class="primary" id="fixture-btn">Create fixture</button>
+    <span class="fix" id="fixture"></span>
+    <span class="spacer"></span>
+    <input type="text" id="filter" placeholder="Filter…" style="max-width:200px">
+    <span class="muted" id="counts"></span>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="commands"></div>
+
+  <details class="fold">
+    <summary>Credentials — all optional</summary>
+    <div class="body">
+      <p class="muted">Only needed by commands that reach a real provider. Stored 0600 in
+        <code>config/credentials.local.yaml</code>, never echoed back, removed from all output.</p>
+      <div class="creds" id="creds"></div>
+      <div style="margin-top:10px">
+        <button class="primary" id="cred-save">Save</button>
+        <span class="muted" id="cred-status"></span>
+      </div>
+    </div>
+  </details>
+</div>
+
+<script>
+"use strict";
+
+const app = { data: null, env: null, outcomes: {}, output: {}, running: false, open: {} };
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); return n; };
+
+async function boot() {
+  try {
+    await start();
+  } catch (error) {
+    // A throw in here used to leave a blank page with the reason only in the
+    // browser console, which is the last place anyone looks.
+    const banner = el("div");
+    banner.style.cssText = "margin:14px 20px;padding:10px 14px;border-radius:6px;" +
+      "background:rgba(240,104,95,.14);color:var(--bad);font-size:13px";
+    banner.textContent = "The page failed to load: " + error +
+      "  — if the binary was built before the last change, restart ./start.sh";
+    document.body.prepend(banner);
+    throw error;
+  }
+}
+
+async function start() {
+  const info = await (await fetch("/api/catalogue")).json();
+  app.data = info;
+  if (!Array.isArray(info.what)) {
+    throw new Error("the server sent an old shape for the top strip; rebuild with ./start.sh");
+  }
+  app.outcomes = info.outcomes || {};
+  app.env = info.catalogue.environments[0].id;
+
+  $("ver").textContent = info.catalogue.version + "  ·  " + info.binary;
+  $("host").textContent = info.host;
+  const gate = $("gate");
+  gate.className = "pill" + (info.mutate_allowed ? " warn" : "");
+  gate.textContent = info.mutate_allowed ? info.mutate_gate + "=1" : "read-only";
+  gate.title = info.mutate_allowed
+    ? "commands may create real resources"
+    : info.mutate_gate + " is not set, so nothing mutating will run";
+
+  renderStrip();
+  renderTabs();
+  renderCredentials();
+  renderCommands();
+  wire();
+}
+
+function renderStrip() {
+  const strip = clear($("strip"));
+  for (const section of app.data.what) {
+    const box = el("section");
+    box.append(el("h2", null, section.title));
+    box.append(el("p", "lead", section.lead));
+    const list = el("ul");
+    for (const point of section.points) list.append(el("li", null, point));
+    box.append(list);
+    strip.append(box);
+  }
+}
+
+function environment() {
+  return app.data.catalogue.environments.find((e) => e.id === app.env);
+}
+
+function renderTabs() {
+  const tabs = clear($("envtabs"));
+  for (const env of app.data.catalogue.environments) {
+    const tab = el("button", "envtab");
+    tab.setAttribute("aria-selected", String(env.id === app.env));
+    tab.append(document.createTextNode(env.name), el("span", "n", String(env.commands.length)));
+    tab.title = env.detail;
+    tab.addEventListener("click", () => { app.env = env.id; renderTabs(); renderCommands(); });
+    tabs.append(tab);
+  }
+}
+
+// Grouped by stage, then task, in the order of the journey.
+function renderCommands() {
+  const env = environment();
+  $("fixture").textContent = "opencenter " + env.fixture;
+
+  const needle = ($("filter").value || "").toLowerCase();
+  const container = clear($("commands"));
+  let shown = 0, ok = 0, bad = 0;
+
+  for (const stage of app.data.catalogue.stage_order) {
+    const inStage = env.commands.filter((c) =>
+      c.stage === stage &&
+      (!needle || (c.id + " " + (c.short || "") + " " + c.ready).toLowerCase().includes(needle)));
+    if (!inStage.length) continue;
+
+    const block = el("details", "stage");
+    block.open = app.open[stage] !== false;
+    block.addEventListener("toggle", () => { app.open[stage] = block.open; });
+
+    const summary = el("summary");
+    summary.append(document.createTextNode(stage));
+    summary.append(el("span", "n", inStage.length));
+    block.append(summary);
+
+    const table = el("table");
+    for (const task of [...new Set(inStage.map((c) => c.task))].sort()) {
+      const header = el("tr", "task");
+      const cell = el("td", null, task);
+      cell.colSpan = 5;
+      header.append(cell);
+      table.append(header);
+
+      for (const command of inStage.filter((c) => c.task === task)) {
+        shown++;
+        const outcome = app.outcomes[app.env + "|" + command.id];
+        if (outcome) { outcome.exit_code === 0 ? ok++ : bad++; }
+        for (const row of commandRows(command, outcome)) table.append(row);
+      }
+    }
+    block.append(table);
+    container.append(block);
+  }
+
+  $("counts").textContent = shown + " shown · " + ok + " ok · " + bad + " failed";
+}
+
+function commandRows(command, outcome) {
+  const row = el("tr", "cmd");
+
+  const status = el("td", "st");
+  const dot = el("span", "dot" + (!outcome ? "" :
+    outcome.timed_out ? " warn" : outcome.exit_code === 0 ? " ok" : " bad"));
+  if (outcome) dot.title = "exit " + outcome.exit_code + " · " + outcome.millis + "ms";
+  status.append(dot);
+  row.append(status);
+
+  const name = el("td", "nm", command.id);
+  name.title = command.short || command.id;
+  row.append(name);
+
+  const ready = el("td", "rd", "opencenter " + command.ready);
+  ready.title = "opencenter " + command.ready;
+  row.append(ready);
+
+  const needs = [...(command.needs || [])];
+  if (command.mutating) needs.push("gate");
+  const needsCell = el("td", "nd", needs.join(", "));
+  needsCell.title = needs.join(", ");
+  row.append(needsCell);
+
+  const action = el("td", "ac");
+  const run = el("button", "run primary", "Run");
+  run.disabled = app.running || (command.mutating && !app.data.mutate_allowed);
+  if (command.mutating && !app.data.mutate_allowed) run.title = "needs " + app.data.mutate_gate + "=1";
+  run.addEventListener("click", () => runCommand(command));
+  action.append(run);
+  row.append(action);
+
+  const detail = el("tr", "out");
+  detail.dataset.detailFor = command.id;
+  const cell = el("td");
+  cell.colSpan = 5;
+  const text = app.output[app.env + "|" + command.id];
+  if (text) cell.append(el("pre", "term", text));
+  else detail.classList.add("hidden");
+  detail.append(cell);
+
+  return [row, detail];
+}
+
+async function runCommand(command) {
+  const key = app.env + "|" + command.id;
+  app.running = true;
+  app.output[key] = "";
+  renderCommands();
+
+  const paint = () => {
+    for (const node of $("commands").querySelectorAll ? [] : []) { /* fake DOM */ }
+    const rows = collectDetailRows();
+    const detail = rows[command.id];
+    if (!detail) return;
+    detail.classList.remove("hidden");
+    let pre = detail.children[0] && detail.children[0].children[0];
+    if (!pre) {
+      pre = el("pre", "term");
+      detail.children[0].append(pre);
+    }
+    pre.textContent = app.output[key];
+    pre.scrollTop = pre.scrollHeight;
+  };
+
+  try {
+    const response = await fetch("/api/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ env: app.env, command: command.id, args: command.ready }),
+    });
+    if (!response.ok) { app.output[key] = await response.text(); paint(); return; }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      app.output[key] += decoder.decode(chunk.value, { stream: true });
+      paint();
+    }
+  } catch (error) {
+    app.output[key] += "\n" + error;
+  } finally {
+    app.running = false;
+    const info = await (await fetch("/api/catalogue")).json();
+    app.outcomes = info.outcomes || {};
+    renderCommands();
+  }
+}
+
+// Walk the rendered tree for the output rows. Done by walking rather than by
+// querySelector so the same code runs under the page check's fake DOM.
+function collectDetailRows() {
+  const found = {};
+  const visit = (node) => {
+    if (!node || !node.children) return;
+    if (node.dataset && node.dataset.detailFor) found[node.dataset.detailFor] = node;
+    for (const child of node.children) visit(child);
+  };
+  visit($("commands"));
+  return found;
+}
+
+async function makeFixture() {
+  const button = $("fixture-btn");
+  app.running = true;
+  button.disabled = true;
+  button.textContent = "Creating…";
+  const key = app.env + "|fixture";
+  try {
+    const response = await fetch("/api/fixture", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ env: app.env }),
+    });
+    const text = await response.text();
+    app.output[key] = text;
+    $("fixture").textContent = "opencenter " + environment().fixture +
+      (text.includes("[exit 0") ? "   ✓" : "   ✕");
+  } finally {
+    app.running = false;
+    button.disabled = false;
+    button.textContent = "Create fixture";
+    renderCommands();
+  }
+}
+
+function renderCredentials() {
+  const grid = clear($("creds"));
+  const saved = app.data.saved || {};
+  for (const field of app.data.credentials || []) {
+    const label = el("label");
+    label.append(el("span", "n", field.env));
+    const input = el("input");
+    input.type = field.secret ? "password" : "text";
+    input.placeholder = field.placeholder || "";
+    input.dataset.env = field.env;
+    const stored = saved[field.env];
+    if (stored === "__saved__") input.placeholder = "saved — leave blank to keep";
+    else if (stored) input.value = stored;
+    label.append(input);
+    grid.append(label);
+  }
+}
+
+function collectCredentials() {
+  const out = {};
+  const inputs = [];
+  const visit = (node) => {
+    if (!node || !node.children) return;
+    if (node.dataset && node.dataset.env) inputs.push(node);
+    for (const child of node.children) visit(child);
+  };
+  visit($("creds"));
+  for (const input of inputs) {
+    if ((input.value || "").trim()) out[input.dataset.env] = input.value.trim();
+  }
+  return out;
+}
+
+function wire() {
+  $("filter").addEventListener("input", renderCommands);
+  $("fixture-btn").addEventListener("click", makeFixture);
+  $("csv").addEventListener("click", () => { window.location.href = "/api/results.csv"; });
+  $("reset").addEventListener("click", async () => {
+    await fetch("/api/reset", { method: "POST" });
+    app.outcomes = {}; app.output = {};
+    renderCommands();
+  });
+  $("cred-save").addEventListener("click", async () => {
+    $("cred-status").textContent = "saving…";
+    const response = await fetch("/api/credentials", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectCredentials()),
+    });
+    $("cred-status").textContent = response.ok ? "saved" : "could not save";
+    const info = await (await fetch("/api/catalogue")).json();
+    app.data.saved = info.saved;
+    renderCredentials();
+  });
+}
+
+boot();
+</script>
+</body>
+</html>

@@ -1,61 +1,59 @@
 #!/usr/bin/env bash
 #
-# Start the openCenter CLI test bench console.
+# Start the openCenter CLI test bench.
 #
-#   ./start.sh                 build and open the console
-#   ./start.sh --port 8080     listen somewhere else
-#   ./start.sh --no-open       do not open a browser
-#   ./start.sh --allow-mutate  let the Kind and FLEX environments create things
+#   ./start.sh                  build and open the console
+#   ./start.sh --port 8080      listen somewhere else
+#   ./start.sh --no-open        do not open a browser
+#   ./start.sh --allow-mutate   permit deploy, destroy and bootstrap
+#   ./start.sh --refresh        re-read the command list from the binary first
 #
-# Everything else — running one environment from the terminal, checking
-# prerequisites — is under `bin/bench --help`.
+# Point it at the binary to test:
+#   export OPENCLI_BIN=/path/to/openCenter-cli/bin/opencenter
+#
 set -euo pipefail
-
 cd "$(dirname "$0")"
 
-PORT=7676
+PORT=7700
 OPEN=1
+REFRESH=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --port)         PORT="${2:?--port needs a number}"; shift 2 ;;
     --no-open)      OPEN=0; shift ;;
     --allow-mutate) export OPENCLI_ALLOW_MUTATE=1; shift ;;
-    -h|--help)      sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --refresh)      REFRESH=1; shift ;;
+    -h|--help)      sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option $1 (try --help)" >&2; exit 1 ;;
   esac
 done
 
-# Find a Go new enough to build this. mise is preferred because it pins the
-# version the bench was developed against, but any recent toolchain works.
-if ! command -v go >/dev/null 2>&1; then
+# The Go this repository was developed against. Some distributions ship one too
+# old to parse a modern go.mod, and mise is not always on PATH here.
+if ! command -v go >/dev/null 2>&1 || ! go version 2>/dev/null | grep -qE 'go1\.(2[4-9]|[3-9][0-9])'; then
   for candidate in "$HOME/.local/share/mise/installs/go"/*/bin; do
     [[ -x "$candidate/go" ]] && export PATH="$candidate:$PATH" && break
   done
 fi
 if ! command -v go >/dev/null 2>&1; then
-  cat >&2 <<'MESSAGE'
-No Go toolchain found. The bench is a Go program.
-
-  curl https://mise.run | sh
-  export PATH="$HOME/.local/bin:$PATH"
-  mise install go
-
-or install Go 1.24 or newer from your distribution.
-MESSAGE
+  echo "No Go 1.24+ found. Install Go, or: curl https://mise.run | sh && mise install go" >&2
   exit 1
 fi
 
-# The binary under test. Point at your own build with OPENCLI_BIN; otherwise
-# the bench looks in ./bin, then beside this checkout, then on PATH.
-if [[ -n "${OPENCLI_BIN:-}" && ! -x "${OPENCLI_BIN}" ]]; then
-  echo "OPENCLI_BIN is set to ${OPENCLI_BIN}, which is not executable." >&2
-  exit 1
+# The command list is generated from the binary, never kept by hand. Regenerate
+# it when asked, or when it does not exist yet.
+if [[ $REFRESH -eq 1 || ! -f config/commands.json ]]; then
+  echo "reading the command list from the binary..."
+  python3 scripts/generate-commands-json.py > config/commands.json.tmp
+  mv config/commands.json.tmp config/commands.json
+  python3 scripts/summarise-commands.py
+  echo
 fi
 
 mkdir -p bin
-go build -o bin/bench ./cmd/bench
+go build -o bin/testlab ./cmd/testlab
 
 ARGS=(--addr "127.0.0.1:$PORT")
 [[ $OPEN -eq 0 ]] && ARGS+=(--no-open)
 
-exec ./bin/bench ui "${ARGS[@]}"
+exec ./bin/testlab "${ARGS[@]}"

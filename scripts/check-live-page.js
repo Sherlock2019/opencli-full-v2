@@ -1,0 +1,163 @@
+// Run the page the server actually serves, against the data the server
+// actually returns.
+//
+//   node scripts/check-live-page.js http://127.0.0.1:7707
+//
+// check-page.js runs the ui.html in the working tree against invented data.
+// That passes while the *binary* still has an older page embedded, or while
+// the server returns a shape the page cannot read — which is exactly what a
+// person saw as a blank screen. This fetches both halves from the running
+// server, so the thing under test is the thing being served.
+
+const BASE = process.argv[2] || "http://127.0.0.1:7707";
+
+let failures = 0;
+const ok = (m) => console.log("  ok    " + m);
+const fail = (m, d) => { console.log("  FAIL  " + m + (d ? "\n     " + d : "")); failures++; };
+
+class Node {
+  constructor(tag) {
+    this.tagName = (tag || "").toUpperCase();
+    this.children = []; this.dataset = {}; this.style = {}; this.attributes = {};
+    this.listeners = {}; this._text = ""; this.value = ""; this.disabled = false;
+    this.open = false; this.colSpan = 1; this.title = "";
+    this.classList = {
+      _s: new Set(),
+      add: (c) => this.classList._s.add(c),
+      remove: (c) => this.classList._s.delete(c),
+      toggle: (c, on) => (on ? this.classList._s.add(c) : this.classList._s.delete(c)),
+      contains: (c) => this.classList._s.has(c),
+    };
+  }
+  get className() { return [...this.classList._s].join(" "); }
+  set className(v) { this.classList._s = new Set(String(v).split(/\s+/).filter(Boolean)); }
+  get textContent() { return this._text + this.children.map((c) => c.textContent || "").join(""); }
+  set textContent(v) { this._text = String(v); this.children = []; }
+  append(...n) { for (const x of n) this.children.push(x); }
+  prepend(...n) { this.children.unshift(...n); }
+  get firstChild() { return this.children[0] || null; }
+  removeChild(n) { this.children = this.children.filter((c) => c !== n); }
+  setAttribute(k, v) { this.attributes[k] = String(v); }
+  getAttribute(k) { return this.attributes[k]; }
+  addEventListener(k, h) { (this.listeners[k] ||= []).push(h); }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+}
+
+const ids = {};
+const byId = (id) => (ids[id] ||= new Node("div"));
+
+global.document = {
+  createElement: (t) => new Node(t),
+  getElementById: byId,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  createTextNode: (t) => { const n = new Node("#text"); n._text = String(t); return n; },
+  body: new Node("body"),
+};
+global.window = { CSS: null, location: {} };
+// TextDecoder is deliberately NOT stubbed. Node's own fetch decodes response
+// bodies with it, so replacing it with a stub that returns "" makes every
+// response arrive empty — which is exactly what happened, and cost an hour of
+// looking at the server for a fault that was in this file.
+
+(async () => {
+  // Fetched as text and parsed here, so a failure says what actually came
+  // back rather than only that JSON.parse was unhappy.
+  const get = async (path) => {
+    const response = await fetch(BASE + path);
+    const body = await response.text();
+    return { status: response.status, body };
+  };
+
+  let html, catalogue;
+  try {
+    const page = await get("/");
+    if (page.status !== 200 || !page.body) {
+      fail("the page did not load", "HTTP " + page.status + ", " + page.body.length + " bytes");
+      process.exit(1);
+    }
+    html = page.body;
+
+    const api = await get("/api/catalogue");
+    if (api.status !== 200 || !api.body) {
+      fail("the catalogue did not load",
+        "HTTP " + api.status + ", " + api.body.length + " bytes");
+      process.exit(1);
+    }
+    try {
+      catalogue = JSON.parse(api.body);
+    } catch (error) {
+      fail("the catalogue is not valid JSON",
+        String(error) + " — first 200 bytes: " + api.body.slice(0, 200));
+      process.exit(1);
+    }
+  } catch (error) {
+    fail("could not reach the server at " + BASE, String(error));
+    process.exit(1);
+  }
+
+  ok("fetched the served page (" + html.length + " bytes)");
+  ok("fetched the live catalogue (" + catalogue.catalogue.total_commands + " commands)");
+
+  // Serve the real data to the real page.
+  global.fetch = async (url) => ({
+    ok: true, status: 200,
+    json: async () => (url.includes("/api/catalogue") ? catalogue : {}),
+    text: async () => "",
+  });
+
+  const script = html.split("<script>")[1].split("</script>")[0];
+  try {
+    eval(script);
+  } catch (error) {
+    fail("the served page threw while loading", String(error));
+    process.exit(1);
+  }
+  for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r));
+
+  const strip = byId("strip").textContent;
+  for (const wanted of ["What we test", "Why we test", "Where we test", "How we test"]) {
+    if (strip.includes(wanted)) ok('the strip renders "' + wanted + '"');
+    else fail('the strip does not render "' + wanted + '"', strip.slice(0, 120));
+  }
+
+  const tabs = byId("envtabs").textContent;
+  const environments = catalogue.catalogue.environments.map((e) => e.name);
+  for (const name of environments) {
+    if (tabs.includes(name)) ok('a tab for "' + name + '"');
+    else fail('no tab for "' + name + '"', tabs);
+  }
+
+  // The command table, with the real catalogue behind it.
+  const body = byId("commands").textContent;
+  const first = catalogue.catalogue.environments[0];
+  const sample = first.commands.slice(0, 6);
+  let rendered = 0;
+  for (const command of sample) {
+    if (body.includes(command.id)) rendered++;
+  }
+  if (rendered === sample.length) ok("the first " + rendered + " real commands are rendered");
+  else fail("only " + rendered + " of " + sample.length + " commands rendered");
+
+  for (const stage of catalogue.catalogue.stage_order) {
+    const has = first.commands.some((c) => c.stage === stage);
+    if (!has) continue;
+    if (body.includes(stage)) ok('stage "' + stage + '" is shown');
+    else fail('stage "' + stage + '" is missing');
+  }
+
+  const counts = byId("counts").textContent;
+  const shown = parseInt(counts, 10);
+  if (shown >= 70) ok("the table shows " + shown + " commands");
+  else fail("the table shows only " + counts, "expected the whole environment");
+
+  const readyLines = (body.match(/opencenter /g) || []).length;
+  if (readyLines >= 70) ok(readyLines + " ready-to-run lines rendered");
+  else fail("only " + readyLines + " ready-to-run lines", "every command needs one");
+
+  console.log();
+  if (failures === 0) console.log("  the served page renders the live catalogue");
+  else { console.log("  " + failures + " problem(s)"); process.exit(1); }
+})();
