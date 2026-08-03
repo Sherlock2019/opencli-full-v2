@@ -1,0 +1,11 @@
+# Build output and run artifacts. Nothing here is source.
+/bin/
+/artifacts/
+/.venv/
+
+# Local credentials. The console writes the answers you type here so a rerun
+# does not ask again. It never leaves this machine, and it must never be
+# committed.
+/config/credentials.local.yaml
+*.local.yaml
+clouds.yaml
