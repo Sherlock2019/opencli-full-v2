@@ -232,6 +232,34 @@ func TestUnrecognisedFailureStillGetsCauses(t *testing.T) {
 	}
 }
 
+// "Error: EOF" is what an interactive command produces when run from a page
+// with no terminal, and on its own it explains nothing.
+func TestInteractiveCommandWithNoTerminal(t *testing.T) {
+	finding := diagnose("", "Error: EOF", 1, false)
+	if finding == nil {
+		t.Fatal("no diagnosis")
+	}
+	if finding.Category != "usage" {
+		t.Errorf("category is %q, want usage", finding.Category)
+	}
+	if !strings.Contains(finding.Possible[0].Why, "interactive") {
+		t.Errorf("the leading cause does not say it is interactive: %q", finding.Possible[0].Why)
+	}
+}
+
+// A stray "EOF" inside a longer message is not this case.
+func TestEOFInsideAnotherMessageIsNotTreatedAsInteractive(t *testing.T) {
+	finding := diagnose("", "Error: reading manifest: unexpected EOF while parsing YAML", 1, false)
+	if finding == nil {
+		t.Fatal("no diagnosis")
+	}
+	for _, cause := range finding.Possible {
+		if strings.Contains(cause.Why, "asked a question") {
+			t.Error("a YAML parse failure was diagnosed as an interactive prompt")
+		}
+	}
+}
+
 // The cause has to be the line that matters, not the first or last line.
 func TestCauseIsTheErrorLine(t *testing.T) {
 	stdout := "Starting secrets encryption...\nSearch path: /tmp/x\nBackup created: /tmp/x.bak"

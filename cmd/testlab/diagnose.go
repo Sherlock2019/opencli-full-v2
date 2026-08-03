@@ -91,6 +91,22 @@ var rules = []rule{
 		},
 	},
 	{
+		// "Error: EOF" alone is the least helpful message in the set. It means
+		// the command asked a question and stdin was already closed — which is
+		// always the case here, because a command run from a web page has no
+		// terminal to answer it.
+		name: "waiting for an answer that cannot come", category: "usage",
+		match: regexp.MustCompile(`(?im)^\s*(?:error):\s*(?:unexpected\s+)?EOF\s*$|inappropriate ioctl for device|not a terminal`),
+		causes: []Cause{
+			{Why: "The command is interactive. It asked a question, and there is no terminal here to answer it, so the read returned end-of-file at once.",
+				Check: "run it in a terminal, or use the flags that supply the answers"},
+			{Why: "Most interactive commands have a non-interactive form.",
+				Check: "opencenter <command> --help — look for --yes, --non-interactive, or --set"},
+			{Why: "A sibling command may do the same job without asking.",
+				Check: "cluster configure asks; cluster init and cluster set do not"},
+		},
+	},
+	{
 		// The CLI handles this one well and prints its own Fix block. The
 		// diagnosis should agree with it rather than invent a third opinion.
 		name: "no active cluster", category: "usage",

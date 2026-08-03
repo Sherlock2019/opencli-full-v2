@@ -76,6 +76,12 @@ type Command struct {
 	Mutating bool     `json:"mutating"`
 	IsGroup  bool     `json:"is_group"`
 	Ready    string   `json:"ready"`
+
+	// Filled in at load time from config/command-language.yaml, not from the
+	// generated catalogue: the wording is edited far more often than the
+	// command list changes.
+	Plain    string `json:"plain,omitempty"`
+	Metaphor string `json:"metaphor,omitempty"`
 }
 
 // Outcome is what happened when a command was run.
@@ -98,6 +104,7 @@ type console struct {
 	binary    string
 	catalogue *Catalogue
 	spec      *spec.Spec
+	language  *language
 	redactor  *redact.Redactor
 
 	mu       sync.Mutex
@@ -140,8 +147,21 @@ func main() {
 
 	loaded, _ := spec.Load(root)
 
+	// Attach the plain-language and metaphor columns to every command, once,
+	// rather than looking them up on each request.
+	words := loadLanguage(root)
+	for ei := range catalogue.Environments {
+		for ci := range catalogue.Environments[ei].Commands {
+			command := &catalogue.Environments[ei].Commands[ci]
+			said := words.forCommand(command.ID)
+			command.Plain = said.Plain
+			command.Metaphor = said.Metaphor
+		}
+	}
+
 	c := &console{
 		root: root, binary: binary, catalogue: catalogue, spec: loaded,
+		language: words,
 		redactor: redact.New(),
 		boxes:    map[string]*sandbox.Sandbox{},
 		outcomes: map[string]Outcome{},
@@ -183,6 +203,12 @@ func main() {
 	fmt.Printf("  testing %s\n", binary)
 	if os.Getenv(mutateGate) == "1" {
 		fmt.Printf("  %s=1 — commands may create real resources\n", mutateGate)
+	}
+	// A command added to the CLI tomorrow gets two blank columns. Say so here
+	// rather than letting them be quietly empty on the page.
+	if unwritten := words.missing(catalogue); len(unwritten) > 0 {
+		fmt.Printf("  %d command(s) have no plain-language description yet: %s\n",
+			len(unwritten), strings.Join(unwritten, ", "))
 	}
 	fmt.Println()
 
@@ -243,6 +269,7 @@ func (c *console) handleCatalogue(w http.ResponseWriter, _ *http.Request) {
 		"saved":          c.maskedCredentials(),
 		"outcomes":       outcomes,
 		"what":           whatWeTest(),
+		"stage_language": c.language.Stages,
 	})
 }
 

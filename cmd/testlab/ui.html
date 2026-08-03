@@ -272,6 +272,14 @@ details.fold.creds-fold>summary{color:var(--ios-teal)}
 .step .do{display:block;color:var(--fg2);font-size:10.5px;line-height:1.35;margin-top:4px}
 .step .knw{display:block;color:var(--fg3);font-size:10px;line-height:1.3;margin-top:3px}
 .step .knw b{color:var(--ok);font-weight:600}
+.step .cty{display:block;color:var(--fg3);font-size:10px;line-height:1.3;margin-top:3px;
+  font-style:italic;border-top:1px dashed var(--line);padding-top:3px}
+.step .cty b{color:var(--c);font-weight:600;font-style:normal}
+
+/* The two explanation columns. Plain reads as prose, the metaphor as an
+   aside, so a glance can tell them apart without reading either. */
+td.pl{font-size:11.5px;color:var(--fg);line-height:1.35;padding-right:14px}
+td.mt{font-size:11.5px;color:var(--fg2);line-height:1.35;font-style:italic;padding-right:14px}
 .step .cnt{float:right;font-size:10px;font-weight:600;color:var(--c);
   background:color-mix(in srgb,var(--c) 16%,transparent);border-radius:20px;padding:0 7px}
 .flow-head{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--fg3);
@@ -637,6 +645,17 @@ function renderFlow() {
       step.append(known);
     }
 
+    // The same stage as a stage of building a city, from
+    // config/command-language.yaml. One picture held end to end, so the row
+    // of steps reads as a job rather than as seven unrelated words.
+    const said = (app.data.stage_language || {})[stage];
+    if (said && said.metaphor) {
+      const city = el("span", "cty");
+      city.append(el("b", null, "like: "));
+      city.append(document.createTextNode(said.metaphor));
+      step.append(city);
+    }
+
     step.addEventListener("click", () => {
       app.open[stage] = true;
       renderCommands();
@@ -681,7 +700,7 @@ function renderCommands() {
     // 300px gap between the status dot and the command name. A colgroup is
     // read before any row, so the widths hold whatever the first row is.
     const cols = el("colgroup");
-    for (const width of ["30px", "240px", "auto", "150px", "72px"]) {
+    for (const width of ["30px", "205px", "255px", "auto", "auto", "108px", "62px"]) {
       const col = el("col");
       col.style.width = width;
       col.setAttribute("style", "width:" + width);
@@ -695,7 +714,7 @@ function renderCommands() {
       // colour in every stage it appears in.
       header.setAttribute("data-hue", String(hue(task)));
       const cell = el("td", null, task);
-      cell.colSpan = 5;
+      cell.colSpan = 7;
       header.append(cell);
       table.append(header);
 
@@ -731,6 +750,16 @@ function commandRows(command, outcome) {
   ready.title = "opencenter " + command.ready;
   row.append(ready);
 
+  // What it does, without the vocabulary that assumes you already know.
+  const plain = el("td", "pl", command.plain || "");
+  plain.title = command.plain || command.short || "";
+  row.append(plain);
+
+  // The same job, on a building site.
+  const metaphor = el("td", "mt", command.metaphor || "");
+  metaphor.title = command.metaphor || "";
+  row.append(metaphor);
+
   // Each prerequisite is its own tag: a command needing credentials should be
   // spottable while scrolling, not only by reading a comma-separated string.
   const needs = [...(command.needs || [])];
@@ -756,7 +785,7 @@ function commandRows(command, outcome) {
   const detail = el("tr", "out");
   detail.dataset.detailFor = command.id;
   const cell = el("td");
-  cell.colSpan = 5;
+  cell.colSpan = 7;
   const text = app.output[app.env + "|" + command.id];
   if (text) cell.append(el("pre", "term", text));
   if (outcome && outcome.diagnosis) cell.append(renderDiagnosis(outcome.diagnosis));
@@ -825,7 +854,6 @@ async function runCommand(command) {
   renderCommands();
 
   const paint = () => {
-    for (const node of $("commands").querySelectorAll ? [] : []) { /* fake DOM */ }
     const rows = collectDetailRows();
     const detail = rows[command.id];
     if (!detail) return;
@@ -845,16 +873,28 @@ async function runCommand(command) {
       body: JSON.stringify({ env: app.env, command: command.id, args: command.ready }),
     });
     if (!response.ok) { app.output[key] = await response.text(); paint(); return; }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      app.output[key] += decoder.decode(chunk.value, { stream: true });
+
+    // Stream it if streaming is available, and fall back to reading the whole
+    // body if it is not. response.body is null in more situations than it
+    // looks — and when getReader() threw here, the throw was swallowed into
+    // the output and the run appeared to do nothing at all. Output arriving
+    // late is a far smaller problem than output never arriving.
+    if (response.body && typeof response.body.getReader === "function") {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        app.output[key] += decoder.decode(chunk.value, { stream: true });
+        paint();
+      }
+    } else {
+      app.output[key] = await response.text();
       paint();
     }
   } catch (error) {
     app.output[key] += "\n" + error;
+    paint();
   } finally {
     app.running = false;
     const info = await (await fetch("/api/catalogue")).json();

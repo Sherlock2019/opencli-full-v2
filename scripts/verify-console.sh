@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# NOTE: scripts/check-run-button.js is the one that presses the button. The
+# page checks counted eighty Run buttons while pressing one produced nothing,
+# because rendering a button and wiring a button are different facts.
 # The full check: build, start the console, and run the page the server serves
 # against the data the server returns.
 #
