@@ -75,6 +75,37 @@ if [[ $KIND -eq 1 ]]; then
   echo
 fi
 
+# Stop whatever this launcher left on this port last time.
+#
+# A previous run that was backgrounded, or Ctrl-C'd in a way that missed the
+# child, keeps the port and the next start dies with a raw Go message:
+#   listen tcp 127.0.0.1:7700: bind: address already in use
+# That says nothing about what to do. Rather than print advice, take the port
+# back — it belongs to this launcher.
+#
+# Only this program, only this port, only this user. Anything else listening
+# here belongs to someone else and is reported rather than killed.
+stop_previous() {
+  local holder pids
+  pids=$(pgrep -u "$(id -u)" -f "bin/testlab --addr 127.0.0.1:$PORT" 2>/dev/null || true)
+  for pid in $pids; do
+    echo "stopping the previous console on $PORT (pid $pid)"
+    kill "$pid" 2>/dev/null
+  done
+  [[ -n "$pids" ]] && sleep 1
+
+  # Anything still holding it is not ours.
+  holder=$(ss -ltnp 2>/dev/null | awk -v p=":$PORT" '$4 ~ p"$"' | head -1)
+  if [[ -n "$holder" ]]; then
+    echo >&2
+    echo "Port $PORT is held by something this launcher did not start:" >&2
+    echo "  $holder" >&2
+    echo "Use --port to listen somewhere else." >&2
+    exit 1
+  fi
+}
+stop_previous
+
 ARGS=(--addr "127.0.0.1:$PORT")
 [[ $OPEN -eq 0 ]] && ARGS+=(--no-open)
 

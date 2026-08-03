@@ -607,6 +607,12 @@ func credentialFields(loaded *spec.Spec) []map[string]any {
 			out = append(out, map[string]any{
 				"env": field.Env, "label": field.Name, "group": method.Name,
 				"placeholder": field.Placeholder, "help": field.Help, "secret": field.Secret,
+				// The spec has carried defaults all along and they were never
+				// sent, so every field arrived blank however obvious its
+				// value was. A default is never a secret: a prefilled
+				// password would be a password in the page source.
+				"default": defaultUnlessSecret(field),
+				"options": field.Options,
 				// Which console tabs this belongs under. Empty means every
 				// tab, which is right for git and sops.
 				"envs": append([]string{}, method.Envs...),
@@ -614,6 +620,16 @@ func credentialFields(loaded *spec.Spec) []map[string]any {
 		}
 	}
 	return out
+}
+
+// defaultUnlessSecret returns a field's default value, and never a secret's.
+// Defaults are rendered into the page, so a default password would be a
+// password sitting in the HTML.
+func defaultUnlessSecret(field spec.CredentialField) string {
+	if field.Secret {
+		return ""
+	}
+	return field.Default
 }
 
 func union(a, b []string) []string {

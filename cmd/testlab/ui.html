@@ -936,9 +936,21 @@ function renderCredentials() {
     input.type = field.secret ? "password" : "text";
     input.placeholder = field.placeholder || "";
     input.dataset.env = field.env;
+
     const stored = saved[field.env];
-    if (stored === "__saved__") input.placeholder = "saved — leave blank to keep";
-    else if (stored) input.value = stored;
+    if (stored === "__saved__") {
+      input.placeholder = "saved — leave blank to keep";
+    } else if (stored) {
+      input.value = stored;
+    } else if (field.default) {
+      // Prefilled from the spec's default, so an environment whose values are
+      // obvious needs no typing at all. Saved values still win; a default is
+      // a starting point, not an override.
+      input.value = field.default;
+      input.classList.add("prefilled");
+      input.title = "Prefilled with the default. Change it if you need to.";
+    }
+
     label.append(input);
     grid.append(label);
   }
