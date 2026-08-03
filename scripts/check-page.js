@@ -66,7 +66,7 @@ global.TextDecoder = class { decode() { return ""; } };
 const catalogue = {
   binary: "/tmp/opencenter", version: "opencenter version: test", org: "testbench",
   stage_order: ["init", "configure", "validate", "generate", "deploy", "operate", "teardown"],
-  total_commands: 4,
+  total_commands: 5,
   environments: [
     {
       id: "openstack", name: "OpenStack", cluster: "tb-openstack", detail: "cloud",
@@ -84,6 +84,11 @@ const catalogue = {
         { id: "secrets list", name: "list", task: "secrets", stage: "operate",
           short: "List secrets", needs: [], mutating: false, is_group: false,
           ready: "secrets list" },
+        // The journey has to reach its end here too, or the checks cover a
+        // workflow that stops before the part that removes real machines.
+        { id: "cluster destroy", name: "destroy", task: "cluster", stage: "teardown",
+          short: "Destroy", needs: ["the provider"], mutating: true, is_group: false,
+          ready: "cluster destroy testbench/tb-openstack --yes" },
       ],
     },
     { id: "kind", name: "Kind", cluster: "tb-kind", detail: "local",
@@ -199,6 +204,20 @@ global.fetch = async (url) => ({
     if (body.includes(wanted)) ok("a failed command shows " + what);
     else fail("a failed command does not show " + what, wanted);
   }
+
+  // The order of work has to be stated, not inferred from heading order.
+  const flow = byId("flow").textContent;
+  for (const [what, wanted] of [
+    ["the first step", "init"],
+    ["the last step", "teardown"],
+    ["what the step does", "Create a cluster definition"],
+    ["how you know it worked", "done when:"],
+  ]) {
+    if (flow.includes(wanted)) ok("the workflow states " + what);
+    else fail("the workflow does not state " + what, wanted);
+  }
+  if (/1[\s\S]*init/.test(flow)) ok("the steps are numbered");
+  else fail("the steps are not numbered");
 
   // Credentials are a prerequisite, so they must be above the command table.
   const at = (needle) => html.indexOf(needle);

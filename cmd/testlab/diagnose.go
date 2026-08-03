@@ -115,15 +115,25 @@ var rules = []rule{
 		},
 	},
 	{
+		// These causes were guesses until they were tested. Plain kind, with
+		// no openCenter involved, was given one node (worked, 34s), then the
+		// three nodes openCenter asks for (failed at 251s), then one node on
+		// openCenter's pinned image (worked, 34s), then three nodes on kind's
+		// own image (failed at 70s). So it is the node count, not the image
+		// and not WSL — a one-node cluster builds here perfectly well. What
+		// the earlier version of this rule blamed, cgroup v1 and low memory,
+		// was wrong on both counts: cgroup v2, 13.9 GB free.
 		name: "kubelet did not start", category: "environment",
-		match: regexp.MustCompile(`(?i)waiting for the kubelet to start|kubelet.{0,30}healthz`),
+		match: regexp.MustCompile(`(?i)waiting for the kubelet to start|kubelet.{0,30}healthz|cannot obtain client without bootstrap`),
 		causes: []Cause{
-			{Why: "The container runtime cannot run a Kubernetes node here — common under WSL, and with cgroup v1, low memory or a missing kernel module.",
-				Check: "docker info | grep -i cgroup   and   free -m"},
+			{Why: "Too many kubelets are being started at once for the inotify budget. Each node needs instances, and the default of 128 is not enough for a multi-node cluster beside one already running.",
+				Check: "cat /proc/sys/fs/inotify/max_user_instances   — kind wants 512; raise it with sysctl -w fs.inotify.max_user_instances=512"},
+			{Why: "Another kind cluster is already running and holding those resources.",
+				Check: "kind get clusters   and   docker ps --filter ancestor=kindest/node -q | wc -l"},
+			{Why: "The cluster is larger than it needs to be. openCenter defaults to one control plane and two workers; one node is enough to exercise the lifecycle.",
+				Check: "opencenter cluster set <cluster> opencenter.infrastructure.kind.worker_count=0"},
 			{Why: "The node image and the requested Kubernetes version disagree.",
 				Check: "the kubeadm output in the log file named above"},
-			{Why: "An earlier cluster left state that confuses the new one.",
-				Check: "kind get clusters   and   docker ps -a"},
 		},
 	},
 	{

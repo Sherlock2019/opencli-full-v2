@@ -21,7 +21,7 @@
   --ios-purple:#BF5AF2; --ios-pink:#FF375F;   --ios-brown:#AC8E68;
 
   --bg:#000000; --panel:#1C1C1E; --panel2:#2C2C2E; --line:#38383A; --line2:#2C2C2E;
-  --fg:#FFFFFF; --fg2:#EBEBF599; --fg3:#EBEBF54D;
+  --fg:#FFFFFF; --fg2:#EBEBF5C4; --fg3:#EBEBF58F;
   --accent:var(--ios-blue); --ink:#FFFFFF;
   --ok:var(--ios-green); --bad:var(--ios-red); --warn:var(--ios-orange);
   --mono:"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
@@ -36,20 +36,28 @@
   --ios-purple:#AF52DE; --ios-pink:#FF2D55;   --ios-brown:#A2845E;
 
   --bg:#F2F2F7; --panel:#FFFFFF; --panel2:#F2F2F7; --line:#D1D1D6; --line2:#E5E5EA;
-  --fg:#000000; --fg2:#3C3C4399; --fg3:#3C3C434D;
+  /* Apple's secondary and tertiary label colours are 60% and 30% alpha.
+     Tertiary is meant for placeholder text, and at 30% it made the strip
+     bullets and the counts unreadable on white — so both are darkened here
+     rather than used as-is. */
+  --fg:#000000; --fg2:#3C3C43C4; --fg3:#3C3C438F;
   --accent:var(--ios-blue); --ink:#FFFFFF;
   --ok:var(--ios-green); --bad:var(--ios-red); --warn:var(--ios-orange);}}
 
 /* Seven stages, seven colours, in the order work actually happens: blue to
    green as a cluster goes from nothing to running, red at teardown. */
-.stage[data-stage="init"]      {--c:var(--ios-blue)}
-.stage[data-stage="configure"] {--c:var(--ios-indigo)}
-.stage[data-stage="validate"]  {--c:var(--ios-purple)}
-.stage[data-stage="generate"]  {--c:var(--ios-teal)}
-.stage[data-stage="deploy"]    {--c:var(--ios-green)}
-.stage[data-stage="operate"]   {--c:var(--ios-orange)}
-.stage[data-stage="teardown"]  {--c:var(--ios-red)}
-.stage                         {--c:var(--ios-cyan)}
+/* Shared by the stage block and by its step in the flow at the top, so a
+   stage is the same colour in both places.
+   The fallback goes first: these all have the same specificity, so a later
+   .stage rule would win over [data-stage="init"] and turn everything cyan. */
+.stage,.step             {--c:var(--ios-cyan)}
+[data-stage="init"]      {--c:var(--ios-blue)}
+[data-stage="configure"] {--c:var(--ios-indigo)}
+[data-stage="validate"]  {--c:var(--ios-purple)}
+[data-stage="generate"]  {--c:var(--ios-teal)}
+[data-stage="deploy"]    {--c:var(--ios-green)}
+[data-stage="operate"]   {--c:var(--ios-orange)}
+[data-stage="teardown"]  {--c:var(--ios-red)}
 
 /* Tasks are coloured by name so the same task keeps its colour in every
    stage — the colour means something rather than being decoration. */
@@ -95,7 +103,7 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
   margin:0 0 4px;font-weight:700}
 .strip li::marker{color:var(--s)}
 .strip .lead{color:var(--fg2);font-size:11.5px;margin:0 0 5px;line-height:1.35}
-.strip ul{margin:0;padding-left:14px;color:var(--fg3);font-size:11px;line-height:1.5}
+.strip ul{margin:0;padding-left:14px;color:var(--fg2);font-size:11px;line-height:1.5}
 @media(max-width:1100px){.strip{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:640px){.strip{grid-template-columns:1fr}}
 
@@ -114,9 +122,17 @@ button:active:not(:disabled){transform:scale(.96)}
 button:disabled{opacity:.35;cursor:not-allowed}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button.primary:hover:not(:disabled){filter:brightness(1.1)}
+/* Filled, not tinted. As a tint this was green text on pale green — 1.8:1,
+   where 4.5:1 is the floor for text this size — on the one control that
+   appears on every row. */
+/* Filled, not tinted. As a tint this was green text on pale green - 1.8:1,
+   where 4.5:1 is the floor for text this size - on the one control that
+   appears on every row.
+   The label is near-black, not white: iOS green is a bright fill, and white
+   on it measures 2.0:1 while near-black measures about 10:1. */
 button.run{padding:2px 12px;font-size:11.5px;min-width:48px;
-  color:var(--ios-green);background:color-mix(in srgb,var(--ios-green) 16%,transparent)}
-button.run:hover:not(:disabled){background:color-mix(in srgb,var(--ios-green) 30%,transparent)}
+  color:#052E13;background:var(--ios-green)}
+button.run:hover:not(:disabled){background:var(--ios-green);filter:brightness(1.12)}
 input[type=text],input[type=password]{font:inherit;font-size:12px;width:100%;padding:5px 10px;
   border-radius:9px;background:var(--panel2);border:1px solid var(--line);color:var(--fg)}
 input:focus{outline:1.5px solid var(--accent);outline-offset:-1px}
@@ -239,6 +255,61 @@ details.fold.creds-fold{margin-top:0;margin-bottom:12px;
 details.fold.creds-fold>summary{color:var(--ios-teal)}
 .muted{color:var(--fg3);font-size:11.5px}
 .hidden{display:none!important}
+
+/* --- the order of work -------------------------------------------------- */
+.flow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:12px}
+@media(max-width:1250px){.flow{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:760px){.flow{grid-template-columns:repeat(2,1fr)}}
+.step{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--c);
+  border-radius:10px;padding:7px 10px 8px;cursor:pointer;text-align:left;font:inherit;
+  display:block;width:100%}
+.step:hover{background:color-mix(in srgb,var(--c) 9%,var(--panel))}
+.step .no{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;
+  border-radius:50%;background:var(--c);color:#fff;font-size:9.5px;font-weight:700;
+  margin-right:6px;vertical-align:middle}
+.step .nm{font-size:11.5px;font-weight:700;color:var(--c);text-transform:uppercase;
+  letter-spacing:.05em}
+.step .do{display:block;color:var(--fg2);font-size:10.5px;line-height:1.35;margin-top:4px}
+.step .knw{display:block;color:var(--fg3);font-size:10px;line-height:1.3;margin-top:3px}
+.step .knw b{color:var(--ok);font-weight:600}
+.step .cnt{float:right;font-size:10px;font-weight:600;color:var(--c);
+  background:color-mix(in srgb,var(--c) 16%,transparent);border-radius:20px;padding:0 7px}
+.flow-head{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--fg3);
+  font-weight:700;margin:0 0 6px}
+
+/* --- light-mode contrast ------------------------------------------------- */
+/* Last in the file on purpose. These rules have the same specificity as the
+   ones they correct, so anything after them would win.
+
+   The vivid colours are chosen to sit on black. Put the same hue as text on
+   a near-white tint and the contrast collapses — iOS yellow on pale yellow
+   is about 1.8:1, where small text needs 4.5:1. Mixing each hue toward black
+   keeps it recognisable and makes it readable, without hand-picking a second
+   value for all twelve. Dark mode is left alone: a vivid colour on near-black
+   is already well past the threshold. */
+@media (prefers-color-scheme:light){
+  .stage>summary       {color:color-mix(in srgb,var(--c) 72%,#000)}
+  .step .nm            {color:color-mix(in srgb,var(--c) 72%,#000)}
+  .step .cnt           {color:color-mix(in srgb,var(--c) 72%,#000)}
+  .step .knw b         {color:color-mix(in srgb,var(--ok) 66%,#000)}
+  tr.task td           {color:color-mix(in srgb,var(--t) 66%,#000)}
+  .need                {color:color-mix(in srgb,var(--n) 62%,#000)}
+  .envtab              {color:color-mix(in srgb,var(--e) 78%,#000)}
+  .strip h2            {color:color-mix(in srgb,var(--s) 80%,#000)}
+  .diag .lbl .cat      {color:color-mix(in srgb,var(--ios-orange) 62%,#000)}
+  .diag-loc .lbl       {color:color-mix(in srgb,var(--ios-yellow) 60%,#000)}
+  .loc-grid .v         {color:color-mix(in srgb,var(--ios-yellow) 52%,#000)}
+  .diag-why .lbl       {color:color-mix(in srgb,var(--ios-mint) 62%,#000)}
+  .diag-why li::marker {color:color-mix(in srgb,var(--ios-mint) 62%,#000)}
+  .diag-why .chk code  {color:color-mix(in srgb,var(--ios-cyan) 62%,#000)}
+  /* A selected tab and the Run button are solid fills, so they keep white.
+     iOS green is a light green: white on it is 2.2:1. Apple's own filled
+     green buttons use the dark variant, and that is what makes the label
+     readable rather than merely visible. */
+  .envtab[aria-selected="true"]{color:#fff}
+  button.run{color:#fff;background:#1E7B34}
+  button.run:hover:not(:disabled){background:#1E7B34;filter:brightness(1.15)}
+}
 </style>
 </head>
 <body>
@@ -271,10 +342,12 @@ details.fold.creds-fold>summary{color:var(--ios-teal)}
   </div>
 </div>
 
-<!-- Credentials sit above the commands, not below eighty of them. A command
-     that needs a provider cannot run without these, so hiding them at the
-     bottom of the page hides the reason half the table fails. -->
+<!-- The order of work, stated rather than implied. The stage headings below
+     are in this order, but a person starting from nothing was left to infer
+     that, and to guess how they would know a step had worked. -->
 <div class="wrap">
+  <div class="flow" id="flow"></div>
+
   <details class="fold creds-fold" id="cred-fold">
     <summary>Credentials <span class="muted" id="cred-count"></span></summary>
     <div class="body">
@@ -351,6 +424,7 @@ async function start() {
 
   renderStrip();
   renderTabs();
+  renderFlow();
   renderCredentials();
   renderCommands();
   wire();
@@ -382,8 +456,84 @@ function renderTabs() {
     tab.setAttribute("aria-selected", String(env.id === app.env));
     tab.append(document.createTextNode(env.name), el("span", "n", String(env.commands.length)));
     tab.title = env.detail;
-    tab.addEventListener("click", () => { app.env = env.id; renderTabs(); renderCommands(); });
+    // The flow is per-environment too: Kind has stages the others do not.
+    tab.addEventListener("click", () => {
+      app.env = env.id; renderTabs(); renderFlow(); renderCommands();
+    });
     tabs.append(tab);
+  }
+}
+
+// What each stage is for, and — the part that was missing — how you know it
+// worked before moving on. Keyed by stage so a stage the catalogue does not
+// have simply does not appear.
+const STAGE_HELP = {
+  init: {
+    do: "Create a cluster definition from nothing.",
+    known: "cluster list shows it, and a directory appears under clusters/.",
+  },
+  configure: {
+    do: "Set pools, services and settings on that definition.",
+    known: "cluster show reads back what you set, without a load error.",
+  },
+  validate: {
+    do: "Ask the CLI whether the definition is coherent, before anything is built.",
+    known: "exit 0, or a list of action items naming the fields still missing.",
+  },
+  generate: {
+    do: "Turn the definition into manifests and terraform on disk.",
+    known: "files appear in the work directory and are valid YAML.",
+  },
+  deploy: {
+    do: "Build real infrastructure. Needs the mutation gate.",
+    known: "the cluster answers kubectl, and cluster status agrees.",
+  },
+  operate: {
+    do: "Day-two work — backups, drift, secrets, doctor.",
+    known: "each reports on the running cluster rather than erroring.",
+  },
+  teardown: {
+    do: "Remove everything that was built, and prove it is gone.",
+    known: "destroy exits 0 and the provider lists nothing left behind.",
+  },
+};
+
+// The order of work, stated at the top of the page. Clicking a step opens
+// that stage and scrolls to it.
+function renderFlow() {
+  const flow = clear($("flow"));
+  const env = environment();
+  let number = 0;
+
+  for (const stage of app.data.catalogue.stage_order) {
+    const count = env.commands.filter((c) => c.stage === stage).length;
+    if (!count) continue;
+    number++;
+
+    const step = el("button", "step");
+    step.setAttribute("data-stage", stage);
+
+    const count_ = el("span", "cnt", String(count));
+    step.append(count_);
+    step.append(el("span", "no", String(number)));
+    step.append(el("span", "nm", stage));
+
+    const help = STAGE_HELP[stage];
+    if (help) {
+      step.append(el("span", "do", help.do));
+      const known = el("span", "knw");
+      known.append(el("b", null, "done when: "));
+      known.append(document.createTextNode(help.known));
+      step.append(known);
+    }
+
+    step.addEventListener("click", () => {
+      app.open[stage] = true;
+      renderCommands();
+      const target = document.querySelector('details.stage[data-stage="' + stage + '"]');
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    flow.append(step);
   }
 }
 
@@ -414,6 +564,21 @@ function renderCommands() {
     block.append(summary);
 
     const table = el("table");
+
+    // table-layout:fixed takes its widths from the first row, and the first
+    // row here is a task heading spanning all five columns — which left the
+    // browser splitting the table into five equal columns and putting a
+    // 300px gap between the status dot and the command name. A colgroup is
+    // read before any row, so the widths hold whatever the first row is.
+    const cols = el("colgroup");
+    for (const width of ["30px", "240px", "auto", "150px", "72px"]) {
+      const col = el("col");
+      col.style.width = width;
+      col.setAttribute("style", "width:" + width);
+      cols.append(col);
+    }
+    table.append(cols);
+
     for (const task of [...new Set(inStage.map((c) => c.task))].sort()) {
       const header = el("tr", "task");
       // Hashed from the name, not from the position, so "secrets" is the same

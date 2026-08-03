@@ -1,0 +1,111 @@
+# Render the served page in both colour schemes and measure real contrast.
+#
+# Every other check in this repository runs the page's JavaScript against a
+# fake DOM. That proves the right elements exist and says nothing about
+# whether a person can read them - the Run button on every row was green text
+# on pale green at 1.8:1, and every check passed.
+#
+#   powershell -File scripts/check-contrast.ps1 [-Port 7700]
+#
+# Needs Chrome, which lives on the Windows side of WSL.
+#
+# ASCII only, deliberately: Windows PowerShell 5.1 reads a .ps1 without a BOM
+# as ANSI, so a single em-dash here is a parse error.
+
+param([int]$Port = 7700)
+
+Add-Type -AssemblyName System.Drawing
+
+$chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+if (-not (Test-Path $chrome)) { Write-Host "  SKIP  Chrome not found at $chrome"; exit 0 }
+
+$dir = Join-Path $env:TEMP "opencli-contrast"
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+
+# Relative luminance, then the WCAG ratio.
+function Get-Luminance($c) {
+  $v = @($c.R, $c.G, $c.B) | ForEach-Object {
+    $s = $_ / 255.0
+    if ($s -le 0.03928) { $s / 12.92 } else { [Math]::Pow((($s + 0.055) / 1.055), 2.4) }
+  }
+  0.2126 * $v[0] + 0.7152 * $v[1] + 0.0722 * $v[2]
+}
+
+function Get-Contrast($a, $b) {
+  $x = Get-Luminance $a
+  $y = Get-Luminance $b
+  if ($x -lt $y) { $t = $x; $x = $y; $y = $t }
+  [Math]::Round((($x + 0.05) / ($y + 0.05)), 2)
+}
+
+# The darkest and lightest pixel in a region: for small text on a tint those
+# are the glyph and its background, which is the pair that matters.
+function Get-Extremes($bmp, $x, $y, $w, $h) {
+  $dark = $null; $light = $null; $dl = 2.0; $ll = -1.0
+  for ($i = $x; $i -lt ($x + $w); $i++) {
+    for ($j = $y; $j -lt ($y + $h); $j++) {
+      if ($i -ge $bmp.Width -or $j -ge $bmp.Height) { continue }
+      $p = $bmp.GetPixel($i, $j)
+      $l = Get-Luminance $p
+      if ($l -lt $dl) { $dl = $l; $dark = $p }
+      if ($l -gt $ll) { $ll = $l; $light = $p }
+    }
+  }
+  @{ Dark = $dark; Light = $light }
+}
+
+# Regions holding small coloured text on a tinted background - the pattern
+# that failed. Coordinates follow the 1700px layout.
+#
+# A filled control has to be sampled INSIDE its fill. Taking the whole button
+# compared the page background against the fill and reported 3.5:1 for a label
+# that was actually 2.2:1 against the thing it sat on.
+$regions = @(
+  @{ Name = "Run button";    X = 1636; Y = 468; W = 22; H = 10 },
+  @{ Name = "stage heading"; X = 50;   Y = 412; W = 60; H = 14 },
+  @{ Name = "task heading";  X = 46;   Y = 442; W = 60; H = 12 },
+  @{ Name = "step name";     X = 50;   Y = 265; W = 60; H = 13 },
+  @{ Name = "strip heading"; X = 33;   Y = 60;  W = 90; H = 12 }
+)
+
+$failures = 0
+foreach ($scheme in @("light", "dark")) {
+  $shot = Join-Path $dir "$scheme.png"
+  if (Test-Path $shot) { Remove-Item $shot }
+
+  $flags = @("--headless=new", "--disable-gpu", "--hide-scrollbars",
+    "--virtual-time-budget=6000", "--window-size=1700,1150",
+    "--screenshot=$shot", "http://127.0.0.1:$Port")
+  if ($scheme -eq "dark") { $flags = @("--force-dark-mode") + $flags }
+  & $chrome $flags 2>&1 | Out-Null
+
+  if (-not (Test-Path $shot)) {
+    Write-Host "  FAIL  no screenshot for $scheme"
+    $failures++
+    continue
+  }
+
+  $bmp = [System.Drawing.Bitmap]::FromFile($shot)
+  foreach ($r in $regions) {
+    $e = Get-Extremes $bmp $r.X $r.Y $r.W $r.H
+    if (-not $e.Dark -or -not $e.Light) { continue }
+    $ratio = Get-Contrast $e.Dark $e.Light
+    # 4.5:1 is the floor for body text. These are small and bold, and the
+    # failure being guarded against measured 1.8, so 3.0 is the alarm line.
+    if ($ratio -ge 3.0) {
+      Write-Host ("  ok    {0,-14} {1,-6} {2}:1" -f $r.Name, $scheme, $ratio)
+    } else {
+      Write-Host ("  FAIL  {0,-14} {1,-6} {2}:1 unreadable" -f $r.Name, $scheme, $ratio)
+      $failures++
+    }
+  }
+  $bmp.Dispose()
+}
+
+Write-Host ""
+if ($failures -eq 0) {
+  Write-Host "  every measured region is readable in both schemes"
+} else {
+  Write-Host "  $failures region(s) below the threshold"
+  exit 1
+}

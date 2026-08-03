@@ -98,6 +98,31 @@ func TestKubeletFailureIsEnvironmental(t *testing.T) {
 	if finding.Category != "environment" {
 		t.Errorf("category is %q, want environment", finding.Category)
 	}
+	// The leading cause has to be the one that was actually proven by
+	// building the same cluster with plain kind, not a guess about WSL.
+	if !strings.Contains(finding.Possible[0].Check, "max_user_instances") {
+		t.Errorf("the proven cause does not lead, got %q", finding.Possible[0].Check)
+	}
+}
+
+// The three-node failure surfaced this second message rather than the kubelet
+// one, and it has the same cause.
+func TestBootstrapTimeoutSharesTheKubeletDiagnosis(t *testing.T) {
+	stderr := "error: error execution phase wait-control-plane: cannot obtain client " +
+		"without bootstrap: could not bootstrap the admin user in file admin.conf: " +
+		"unable to create ClusterRoleBinding: client rate limiter Wait returned an " +
+		"error: context deadline exceeded"
+
+	finding := diagnose("", stderr, 1, false)
+	if finding == nil {
+		t.Fatal("no diagnosis")
+	}
+	if finding.Category != "environment" {
+		t.Errorf("category is %q, want environment", finding.Category)
+	}
+	if !strings.Contains(finding.Possible[0].Check, "max_user_instances") {
+		t.Errorf("the proven cause does not lead, got %q", finding.Possible[0].Check)
+	}
 }
 
 func TestMissingClusterCarriesTheDocumentedExitCode(t *testing.T) {
