@@ -135,8 +135,8 @@ func oneLine(value string) string {
 	return strings.TrimSpace(value)
 }
 
-func itoa(value int) string      { return fmt.Sprintf("%d", value) }
-func itoa64(value int64) string  { return fmt.Sprintf("%d", value) }
+func itoa(value int) string     { return fmt.Sprintf("%d", value) }
+func itoa64(value int64) string { return fmt.Sprintf("%d", value) }
 
 // --- Markdown ---------------------------------------------------------------
 

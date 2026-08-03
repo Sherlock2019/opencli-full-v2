@@ -29,18 +29,18 @@ import (
 type ModuleState string
 
 const (
-	StateNotStarted           ModuleState = "not_started"
+	StateNotStarted            ModuleState = "not_started"
 	StateCheckingPrerequisites ModuleState = "checking_prerequisites"
-	StateBlocked              ModuleState = "blocked"
-	StateReady                ModuleState = "ready"
-	StateRunning              ModuleState = "running"
-	StatePassed               ModuleState = "passed"
-	StateWarning              ModuleState = "warning"
-	StateFailed               ModuleState = "failed"
-	StateSkipped              ModuleState = "skipped"
-	StateCleaning             ModuleState = "cleaning"
-	StateCancelled            ModuleState = "cancelled"
-	StateLocked               ModuleState = "locked"
+	StateBlocked               ModuleState = "blocked"
+	StateReady                 ModuleState = "ready"
+	StateRunning               ModuleState = "running"
+	StatePassed                ModuleState = "passed"
+	StateWarning               ModuleState = "warning"
+	StateFailed                ModuleState = "failed"
+	StateSkipped               ModuleState = "skipped"
+	StateCleaning              ModuleState = "cleaning"
+	StateCancelled             ModuleState = "cancelled"
+	StateLocked                ModuleState = "locked"
 )
 
 // Executed reports whether a state means the module actually ran. Anything
@@ -221,22 +221,22 @@ func LoadPlan(loaded *spec.Spec, root string) (*Plan, error) {
 
 // ModuleResult is what one module produced.
 type ModuleResult struct {
-	ID        string          `json:"id"`
-	Order     int             `json:"order"`
-	Name      string          `json:"name"`
-	Phase     string          `json:"phase"`
-	State     ModuleState     `json:"state"`
-	Message   string          `json:"message,omitempty"`
-	Results   []checks.Result `json:"results"`
-	Started   time.Time       `json:"started,omitempty"`
-	Finished  time.Time       `json:"finished,omitempty"`
-	Millis    int64           `json:"millis"`
-	Passed    int             `json:"passed"`
-	Failed    int             `json:"failed"`
-	Skipped   int             `json:"skipped"`
-	Errored   int             `json:"errored"`
-	Blocking  bool            `json:"blocking"`
-	Live      bool            `json:"live"`
+	ID       string          `json:"id"`
+	Order    int             `json:"order"`
+	Name     string          `json:"name"`
+	Phase    string          `json:"phase"`
+	State    ModuleState     `json:"state"`
+	Message  string          `json:"message,omitempty"`
+	Results  []checks.Result `json:"results"`
+	Started  time.Time       `json:"started,omitempty"`
+	Finished time.Time       `json:"finished,omitempty"`
+	Millis   int64           `json:"millis"`
+	Passed   int             `json:"passed"`
+	Failed   int             `json:"failed"`
+	Skipped  int             `json:"skipped"`
+	Errored  int             `json:"errored"`
+	Blocking bool            `json:"blocking"`
+	Live     bool            `json:"live"`
 	// Missing lists the prerequisite ids that were absent, when blocked.
 	Missing []string `json:"missing_prerequisites,omitempty"`
 }

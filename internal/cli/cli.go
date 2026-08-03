@@ -135,7 +135,31 @@ func (r *Runner) RunWith(ctx context.Context, options RunOptions, args ...string
 		defer timer.Stop()
 	}
 
-	err := command.Wait()
+	// Wait can block past the deadline even after the child is killed: a
+	// grandchild that inherited the pipes — an editor, a pager — keeps them
+	// open, and Wait will not return until they close. Kill the whole group
+	// and give it a moment; if it still will not return, report the timeout
+	// rather than wedging the run for ever.
+	waited := make(chan error, 1)
+	go func() { waited <- command.Wait() }()
+
+	var err error
+	select {
+	case err = <-waited:
+	case <-ctx.Done():
+		killGroup(command)
+		select {
+		case err = <-waited:
+		case <-time.After(5 * time.Second):
+			result.TimedOut = true
+			result.ExitCode = -1
+			result.Err = fmt.Sprintf("timed out after %s; the process would not exit", timeout)
+			result.Duration = time.Since(start)
+			result.Stdout = r.redact(stdout.String())
+			result.Stderr = r.redact(stderr.String())
+			return result
+		}
+	}
 	result.Duration = time.Since(start)
 	result.Stdout = r.redact(stdout.String())
 	result.Stderr = r.redact(stderr.String())

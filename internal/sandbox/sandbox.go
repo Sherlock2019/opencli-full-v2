@@ -115,6 +115,16 @@ func (s *Sandbox) Env() []string {
 		"LC_ALL":   "C",
 		"LANG":     "C",
 
+		// An editor or pager with no terminal attached does not merely block
+		// the command: it inherits the pipes, so the parent's Wait never
+		// returns and the timeout cannot save it. `true` exits 0 at once,
+		// which makes `cluster edit` testable instead of fatal to the run.
+		"EDITOR":     "true",
+		"VISUAL":     "true",
+		"GIT_EDITOR": "true",
+		"PAGER":      "cat",
+		"LESS":       "-F -X",
+
 		// Some tools phone home or check for updates on first run. Neither is
 		// wanted here, and both make timings meaningless.
 		"CHECKPOINT_DISABLE":  "1",

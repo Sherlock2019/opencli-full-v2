@@ -185,8 +185,8 @@ func TestEnvNamesKeepsNamesAndDropsValues(t *testing.T) {
 func TestAddFromEnvRegistersOnlySecrets(t *testing.T) {
 	redactor := New()
 	redactor.AddFromEnv(map[string]string{
-		"OS_PASSWORD":  "hunter2-not-a-real-password",
-		"OS_AUTH_URL":  "https://keystone.example.com/v3",
+		"OS_PASSWORD":    "hunter2-not-a-real-password",
+		"OS_AUTH_URL":    "https://keystone.example.com/v3",
 		"OS_REGION_NAME": "IAD3",
 	})
 

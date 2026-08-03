@@ -56,38 +56,38 @@ type Options struct {
 
 // Event is streamed to whoever is watching.
 type Event struct {
-	Type     string            `json:"type"`
-	At       time.Time         `json:"at"`
-	Message  string            `json:"message,omitempty"`
-	RunID    string            `json:"run_id,omitempty"`
-	Module   *ModuleResult     `json:"module,omitempty"`
-	ModuleID string            `json:"module_id,omitempty"`
-	Order    int               `json:"order,omitempty"`
-	Total    int               `json:"total,omitempty"`
-	Check    *checks.Result    `json:"check,omitempty"`
-	Step     *checks.Assertion `json:"step,omitempty"`
-	Run      *Run              `json:"run,omitempty"`
+	Type      string            `json:"type"`
+	At        time.Time         `json:"at"`
+	Message   string            `json:"message,omitempty"`
+	RunID     string            `json:"run_id,omitempty"`
+	Module    *ModuleResult     `json:"module,omitempty"`
+	ModuleID  string            `json:"module_id,omitempty"`
+	Order     int               `json:"order,omitempty"`
+	Total     int               `json:"total,omitempty"`
+	Check     *checks.Result    `json:"check,omitempty"`
+	Step      *checks.Assertion `json:"step,omitempty"`
+	Run       *Run              `json:"run,omitempty"`
 	Preflight *preflight.Report `json:"preflight,omitempty"`
 }
 
 // Run is the persisted state of one A-to-Z execution.
 type Run struct {
-	ID        string    `json:"id"`
-	Root      string    `json:"root"`
-	State     RunState  `json:"state"`
-	Started   time.Time `json:"started"`
-	Finished  time.Time `json:"finished,omitempty"`
-	Millis    int64     `json:"millis"`
+	ID       string    `json:"id"`
+	Root     string    `json:"root"`
+	State    RunState  `json:"state"`
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished,omitempty"`
+	Millis   int64     `json:"millis"`
 
-	Binary      string   `json:"binary"`
-	Version     string   `json:"version"`
-	Source      string   `json:"source,omitempty"`
-	SourceBranch string  `json:"source_branch,omitempty"`
-	SourceCommit string  `json:"source_commit,omitempty"`
-	SourceDirty  string  `json:"source_dirty,omitempty"`
-	Host        string   `json:"host"`
-	Platform    string   `json:"platform"`
-	Live        bool     `json:"live"`
+	Binary        string   `json:"binary"`
+	Version       string   `json:"version"`
+	Source        string   `json:"source,omitempty"`
+	SourceBranch  string   `json:"source_branch,omitempty"`
+	SourceCommit  string   `json:"source_commit,omitempty"`
+	SourceDirty   string   `json:"source_dirty,omitempty"`
+	Host          string   `json:"host"`
+	Platform      string   `json:"platform"`
+	Live          bool     `json:"live"`
 	LiveProviders []string `json:"live_providers,omitempty"`
 
 	Modules   []ModuleResult      `json:"modules"`

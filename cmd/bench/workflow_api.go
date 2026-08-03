@@ -20,14 +20,14 @@ type fullRequest struct {
 	// Live and Agreed together unlock Module 29. The mutation gate is checked
 	// separately, in the engine, against the environment the bench itself was
 	// started with.
-	Live          bool              `json:"live"`
-	LiveProviders []string          `json:"live_providers"`
-	Agreed        []string          `json:"agreed"`
-	Quick         bool              `json:"quick"`
-	KeepWorkspace bool              `json:"keep_workspace"`
-	ContinueOnFailure bool          `json:"continue_on_failure"`
-	Credentials   map[string]string `json:"credentials"`
-	Source        string            `json:"source"`
+	Live              bool              `json:"live"`
+	LiveProviders     []string          `json:"live_providers"`
+	Agreed            []string          `json:"agreed"`
+	Quick             bool              `json:"quick"`
+	KeepWorkspace     bool              `json:"keep_workspace"`
+	ContinueOnFailure bool              `json:"continue_on_failure"`
+	Credentials       map[string]string `json:"credentials"`
+	Source            string            `json:"source"`
 }
 
 func (c *console) handleWorkflowPlan(w http.ResponseWriter, r *http.Request) {
