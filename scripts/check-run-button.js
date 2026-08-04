@@ -24,7 +24,11 @@ const fail = (m, d) => { console.log("  FAIL  " + m + (d ? "\n     " + d : ""));
 class Node {
   constructor(tag) {
     this.tagName = (tag || "").toUpperCase();
-    this.children = []; this.dataset = {}; this.style = {}; this.attributes = {};
+    this.children = []; this.dataset = {}; this.attributes = {};
+    // A real element style has setProperty; a bare object does not, and
+    // the page uses it to set a custom property. Without this the check
+    // failed inside its own fake DOM and blamed the page.
+    this.style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } };
     this.listeners = {}; this._text = ""; this.value = ""; this.disabled = false;
     this.open = false; this.colSpan = 1; this.title = "";
     this.classList = {

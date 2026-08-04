@@ -150,13 +150,52 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 
 /* --- top strip: what · why · where · how ------------------------------- */
 .top{border-bottom:1px solid var(--line);background:var(--panel)}
-.top .inner{max-width:1720px;margin:0 auto;padding:10px 20px}
-.title{display:flex;align-items:baseline;gap:12px;margin-bottom:9px;flex-wrap:wrap}
-.title h1{font-size:14px;font-weight:650;margin:0;letter-spacing:-.01em}
-/* The title links to the repository of the CLI being tested. Underlined only
-   on hover, the way the editor treats links. */
-.title h1 a{color:var(--fg);text-decoration:none}
-.title h1 a:hover{color:var(--accent);text-decoration:underline}
+.top .inner{max-width:1720px;margin:0 auto;padding:22px 20px 16px}
+
+/* --- the listing header ------------------------------------------------- */
+.listing{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:22px;
+  align-items:start}
+@media(max-width:900px){.listing{grid-template-columns:1fr}}
+
+/* The icon tile. Square, large, and the one place the accent is used at
+   full strength — a marketplace listing is recognised by its mark first. */
+.listing .icon{width:88px;height:88px;border-radius:16px;flex:none;
+  display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:34px;font-weight:700;color:#fff;
+  background:linear-gradient(145deg,var(--vs-blue),var(--vs-purple));
+  box-shadow:0 6px 22px color-mix(in srgb,var(--vs-blue) 30%,transparent)}
+@media(max-width:900px){.listing .icon{width:64px;height:64px;font-size:26px}}
+
+.listing h1{margin:0;font-size:34px;line-height:1.12;font-weight:800;
+  letter-spacing:-.025em}
+@media(max-width:900px){.listing h1{font-size:26px}}
+.listing h1 a{color:var(--fg);text-decoration:none}
+.listing h1 a:hover{color:var(--accent);text-decoration:underline}
+
+.listing .by{display:flex;gap:8px;align-items:center;margin-top:5px;font-size:13px}
+.listing .pub{color:var(--accent);font-weight:600}
+.listing .by .dot{color:var(--fg3)}
+.listing .ver{font-family:var(--mono);font-size:11.5px;color:var(--fg3)}
+.listing .tagline{margin:10px 0 0;color:var(--fg2);font-size:14px;line-height:1.5;
+  max-width:74ch}
+.listing .badges{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+
+.listing .actions{display:flex;flex-direction:column;gap:8px;min-width:180px}
+@media(max-width:900px){.listing .actions{flex-direction:row;flex-wrap:wrap}}
+.listing .actions button{width:100%}
+@media(max-width:900px){.listing .actions button{width:auto}}
+button.big{padding:9px 16px;font-size:13.5px;font-weight:600}
+
+/* The numbers that say how big this is, the way a listing shows installs
+   and ratings. Every one is counted from the catalogue. */
+.stats{display:flex;gap:0;margin-top:18px;border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;background:var(--bg)}
+@media(max-width:760px){.stats{flex-wrap:wrap}}
+.stats .s{flex:1;min-width:0;padding:11px 16px;border-right:1px solid var(--line)}
+.stats .s:last-child{border-right:0}
+.stats .s .v{font-size:20px;font-weight:750;letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums;color:var(--c,var(--fg))}
+.stats .s .k{font-size:11px;color:var(--fg3);margin-top:1px}
 .title .ver{font-family:var(--mono);font-size:11px;color:var(--fg3)}
 .title .right{margin-left:auto;display:flex;gap:8px;align-items:center}
 
@@ -475,19 +514,41 @@ tr.colhead th.h-city{color:var(--c)}
 <!-- What · Why · Where · How, at the top, in one short strip. -->
 <div class="top">
   <div class="inner">
-    <div class="title">
-      <h1><a href="https://github.com/opencenter-cloud/openCenter-cli"
-             target="_blank" rel="noopener noreferrer"
-             title="openCenter CLI on GitHub">openCenter CLI test bench</a></h1>
-      <span class="ver" id="ver"></span>
-      <span class="right">
-        <span class="pill" id="host"></span>
-        <span class="pill" id="gate"></span>
+    <!-- A marketplace listing, not a title bar: the icon, the name, who
+         publishes it, what it is, and the actions — then the numbers that
+         say how big it is. Someone arriving should be able to tell what this
+         is and what it will do before scrolling. -->
+    <div class="listing">
+      <div class="icon" aria-hidden="true">&gt;_</div>
+
+      <div class="ident">
+        <h1><a href="https://github.com/opencenter-cloud/openCenter-cli"
+               target="_blank" rel="noopener noreferrer"
+               title="openCenter CLI on GitHub">openCenter CLI test bench</a></h1>
+        <div class="by">
+          <span class="pub">opencenter-cloud</span>
+          <span class="dot">·</span>
+          <span class="ver" id="ver"></span>
+        </div>
+        <p class="tagline">Runs every command this build of the CLI has, on every
+          infrastructure type, in a throwaway sandbox — and tells you what broke,
+          where, and what usually causes it.</p>
+        <div class="badges">
+          <span class="pill" id="host"></span>
+          <span class="pill" id="gate"></span>
+          <span class="pill" id="envcount"></span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="primary big" id="jump">Browse commands</button>
+        <button id="csv">Export CSV</button>
+        <button id="reset">Reset results</button>
         <button id="theme" title="Switch between the dark and light theme">Theme</button>
-        <button id="reset">Reset</button>
-        <button id="csv">CSV</button>
-      </span>
+      </div>
     </div>
+
+    <div class="stats" id="stats"></div>
     <div class="strip" id="strip"></div>
 
     <!-- How to use the thing, before any of what it is. Someone opening this
@@ -679,6 +740,7 @@ async function start() {
     ? "commands may create real resources"
     : info.mutate_gate + " is not set, so nothing mutating will run";
 
+  renderStats();
   renderStrip();
   renderHowto();
   renderTabs();
@@ -730,6 +792,55 @@ function renderHowto() {
     : "Nothing that could build or destroy real infrastructure will run. " +
       "Those rows are disabled until this is started with " + app.data.mutate_gate + "=1.";
   box.append(note);
+}
+
+// The numbers under the listing. Counted from the catalogue, never written
+// down: a marketplace listing that overstates its size is worse than one that
+// shows nothing.
+function renderStats() {
+  const box = clear($("stats"));
+  const catalogue = app.data.catalogue;
+  const environments = catalogue.environments || [];
+
+  const commands = new Set();
+  const tasks = new Set();
+  const stages = new Set();
+  let mutating = 0;
+  for (const environment of environments) {
+    for (const command of environment.commands || []) {
+      commands.add(command.id);
+      if (command.task) tasks.add(command.task);
+      if (command.stage) stages.add(command.stage);
+    }
+  }
+  // Counted over the selected environment only: whether a command mutates is
+  // a property of the command, and counting it once per environment would
+  // multiply it by four.
+  for (const command of (environment() || {}).commands || []) {
+    if (command.mutating) mutating++;
+  }
+
+  const ran = Object.keys(app.outcomes || {}).length;
+  const stat = (value, key, colour) => {
+    const node = el("div", "s");
+    if (colour) node.style.setProperty("--c", colour);
+    node.append(el("div", "v", String(value)));
+    node.append(el("div", "k", key));
+    return node;
+  };
+
+  box.append(stat(commands.size, "commands"));
+  box.append(stat(environments.length, "infrastructure types"));
+  box.append(stat(stages.size, "lifecycle stages"));
+  box.append(stat(tasks.size, "task groups"));
+  box.append(stat(mutating, "need the mutation gate", "var(--vs-red)"));
+  box.append(stat(ran, "run so far", ran ? "var(--vs-sage)" : null));
+
+  const count = $("envcount");
+  if (count) {
+    count.className = "pill";
+    count.textContent = commands.size + " commands";
+  }
 }
 
 function renderStrip() {
@@ -1321,6 +1432,13 @@ function wire() {
   $("fixture-btn").addEventListener("click", makeFixture);
   $("kind-btn").addEventListener("click", toggleCluster);
   $("theme").addEventListener("click", toggleTheme);
+  // The listing's primary action goes where the listing is for: the table.
+  $("jump").addEventListener("click", () => {
+    const target = document.getElementById("commands");
+    if (target && target.scrollIntoView) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
   $("csv").addEventListener("click", () => { window.location.href = "/api/results.csv"; });
   $("reset").addEventListener("click", async () => {
     await fetch("/api/reset", { method: "POST" });
