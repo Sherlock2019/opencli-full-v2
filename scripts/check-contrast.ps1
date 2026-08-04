@@ -60,12 +60,24 @@ function Get-Extremes($bmp, $x, $y, $w, $h) {
 # A filled control has to be sampled INSIDE its fill. Taking the whole button
 # compared the page background against the fill and reported 3.5:1 for a label
 # that was actually 2.2:1 against the thing it sat on.
+# The stage rail moved from a row across the top to a column on the left, and
+# its steps are now solid iOS fills rather than tints, so each one is sampled:
+# five of those fills are bright enough that the wrong text colour on them
+# would be unreadable, and only measuring says which.
 $regions = @(
-  @{ Name = "Run button";    X = 1636; Y = 468; W = 22; H = 10 },
-  @{ Name = "stage heading"; X = 50;   Y = 412; W = 60; H = 14 },
-  @{ Name = "task heading";  X = 46;   Y = 442; W = 60; H = 12 },
-  @{ Name = "step name";     X = 50;   Y = 265; W = 60; H = 13 },
-  @{ Name = "strip heading"; X = 33;   Y = 60;  W = 90; H = 12 }
+  # Located by finding the accent fill in the render rather than guessed: the
+  # old coordinate was left behind by a layout change and quietly measured
+  # empty background at 1:1, which reads as a catastrophic failure and is
+  # actually a stale number.
+  @{ Name = "Run button";    X = 1632; Y = 909; W = 34; H = 8 },
+  @{ Name = "strip heading"; X = 33;   Y = 60;  W = 90; H = 12 },
+  @{ Name = "step 1 init";      X = 40; Y = 445; W = 46; H = 11 },
+  @{ Name = "step 2 configure"; X = 40; Y = 505; W = 74; H = 11 },
+  @{ Name = "step 3 validate";  X = 40; Y = 578; W = 66; H = 11 },
+  @{ Name = "step 4 generate";  X = 40; Y = 652; W = 70; H = 11 },
+  @{ Name = "step 5 deploy";    X = 40; Y = 725; W = 60; H = 11 },
+  @{ Name = "step 6 operate";   X = 40; Y = 798; W = 62; H = 11 },
+  @{ Name = "step 7 teardown";  X = 40; Y = 870; W = 72; H = 11 }
 )
 
 $failures = 0
