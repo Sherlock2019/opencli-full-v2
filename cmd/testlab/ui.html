@@ -1134,10 +1134,28 @@ async function renderTriage() {
   } catch (error) {
     return;
   }
+
+  // Guarded rather than assumed.
+  //
+  // The triage view is one panel on a page full of them, and it must not be
+  // able to take the rest down. Without this, a /api/results that answered
+  // with anything unexpected — an error body, an older server, a stub in a
+  // check — threw inside render() and the whole page went blank. That is
+  // exactly what it did, and it went out in a commit before anyone noticed.
+  if (!report || !report.summary) return;
+
   app.triage = report;
+  report.categories = report.categories || [];
+  report.failures = report.failures || [];
+  report.matrix = report.matrix || [];
+  report.causes = report.causes || [];
+  report.environments = report.environments || [];
+  report.build = report.build || {};
+  report.cleanup = report.cleanup || { note: "" };
 
   const band = $("tsum");
   const panel = $("triage");
+  if (!band || !panel) return;
   // Nothing has run: a row of zeros above an untouched page is noise
   // pretending to be information.
   if (!report.summary.executed) {
