@@ -219,6 +219,44 @@ global.fetch = async (url) => ({
   if (/1[\s\S]*init/.test(flow)) ok("the steps are numbered");
   else fail("the steps are not numbered");
 
+  // How to use the thing, before any of what it is.
+  const howto = byId("howto").textContent;
+  for (const [what, wanted] of [
+    ["how to pick an environment", "Pick where you are testing"],
+    ["where credentials go", "credentials"],
+    ["that Run is the thing to press", "Press Run"],
+    ["that output appears below the row", "Read the output"],
+    ["how to export", "Export the results"],
+  ]) {
+    if (howto.includes(wanted)) ok("the how-to explains " + what);
+    else fail("the how-to does not explain " + what, wanted);
+  }
+
+  // The two explanation columns must be labelled. They were not, and a reader
+  // had to work out what they were from the contents.
+  for (const [what, wanted] of [
+    ["the plain-language column", "what it does"],
+    ["the metaphor column", "like building a city"],
+  ]) {
+    if (body.includes(wanted)) ok(what + " has a title");
+    else fail(what + " has no title", wanted);
+  }
+
+  // Credentials open by default: a panel that must be found before the
+  // provider commands work is not a panel to hide.
+  if (/id="cred-fold"[^>]*\sopen/.test(html)) ok("credentials are open by default");
+  else fail("credentials are collapsed by default", "they have to be found before anything provider-backed runs");
+
+  // The environment bar decides what the credentials panel contains, so it
+  // belongs above it.
+  const at2 = (needle) => html.indexOf(needle);
+  if (at2('class="envbar"') > 0 && at2('class="envbar"') < at2('id="cred-fold"')) {
+    ok("the environment bar is above the credentials");
+  } else {
+    fail("the environment bar is not above the credentials",
+      "it decides what that panel contains");
+  }
+
   // Credentials are a prerequisite, so they must be above the command table.
   const at = (needle) => html.indexOf(needle);
   if (at('id="cred-fold"') > 0 && at('id="cred-fold"') < at('id="commands"')) {
