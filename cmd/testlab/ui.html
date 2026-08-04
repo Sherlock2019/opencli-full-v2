@@ -53,7 +53,7 @@
      are variables rather than literals so the toggle reaches them. */
   --ctl:#313131; --ctl-hover:#3C3C3C; --ctl-line:transparent;
   --input-bg:#313131; --input-line:#3C3C3C;
-  --tab:#2D2D2D; --tab-hover:#333333;
+  --tab:#2D2D2D; --tab-hover:#333333; --hover-row:#2A2D2E; --rail:236px;
   --term-bg:#1E1E1E; --term-fg:#CCCCCC;
 
   /* Dark by default, and it does not follow the system: the theme is chosen
@@ -98,7 +98,7 @@
 
   --ctl:#FFFFFF; --ctl-hover:#F0F0F0; --ctl-line:#CECECE;
   --input-bg:#FFFFFF; --input-line:#CECECE;
-  --tab:#F0F0F0; --tab-hover:#E8E8E8;
+  --tab:#F0F0F0; --tab-hover:#E8E8E8; --hover-row:#E8E8E8;
   /* The terminal stays dark in both themes. VS Code's light theme does the
      same: terminal output carries ANSI colours chosen for a dark background,
      and rendering it on white washes them out. */
@@ -153,6 +153,10 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 .top .inner{max-width:1720px;margin:0 auto;padding:10px 20px}
 .title{display:flex;align-items:baseline;gap:12px;margin-bottom:9px;flex-wrap:wrap}
 .title h1{font-size:14px;font-weight:650;margin:0;letter-spacing:-.01em}
+/* The title links to the repository of the CLI being tested. Underlined only
+   on hover, the way the editor treats links. */
+.title h1 a{color:var(--fg);text-decoration:none}
+.title h1 a:hover{color:var(--accent);text-decoration:underline}
 .title .ver{font-family:var(--mono);font-size:11px;color:var(--fg3)}
 .title .right{margin-left:auto;display:flex;gap:8px;align-items:center}
 
@@ -235,10 +239,34 @@ input:focus{outline:none;border-color:var(--vs-focus)}
 .envbar .spacer{flex:1}
 
 .wrap{max-width:1720px;margin:0 auto;padding:12px 20px 60px}
-/* The page is now three wraps with the environment bar between them, so only
-   the last one wants the tall bottom padding. Without this the 60px lands in
-   the middle of the page as an empty band. */
-.wrap.tight{padding-bottom:6px}
+
+/* --- shell: stage rail on the left, work on the right -------------------- */
+.shell{display:grid;grid-template-columns:var(--rail) 1fr;align-items:start;
+  max-width:1720px;margin:0 auto;gap:0}
+@media(max-width:1100px){.shell{grid-template-columns:1fr}}
+
+.rail{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;
+  background:var(--panel);border-right:1px solid var(--line);
+  padding:12px 12px 40px}
+@media(max-width:1100px){
+  .rail{position:static;max-height:none;border-right:none;
+    border-bottom:1px solid var(--line)}
+}
+.rail-title{font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--fg2);margin:0 0 2px;font-weight:700}
+.rail-lead{font-size:10.5px;color:var(--fg3);margin:0 0 10px;line-height:1.35}
+
+.main{padding:14px 20px 60px;min-width:0}
+
+/* Sections carry a heading, so the page reads as parts rather than as one
+   scroll of controls. */
+.block{margin-bottom:18px}
+.block-head{display:flex;align-items:center;gap:10px;margin-bottom:7px}
+.block-head .spacer{flex:1}
+.block-head input[type=text]{max-width:230px}
+.block-title{font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--fg2);margin:0 0 7px;font-weight:700}
+.block-head .block-title{margin-bottom:0}
 
 /* --- the command table -------------------------------------------------- */
 /* The stage colour runs down the left edge and through its heading, so which
@@ -343,24 +371,32 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 .hidden{display:none!important}
 
 /* --- the order of work -------------------------------------------------- */
-.flow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:12px}
-@media(max-width:1250px){.flow{grid-template-columns:repeat(4,1fr)}}
+/* A vertical list in the rail, not a row of cards. Each step is a tree item:
+   a coloured left edge, the number, the name, the count. */
+.flow{display:flex;flex-direction:column;gap:3px}
+@media(max-width:1100px){.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}}
 @media(max-width:760px){.flow{grid-template-columns:repeat(2,1fr)}}
-.step{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--c);
-  border-radius:4px;padding:7px 10px 8px;cursor:pointer;text-align:left;font:inherit;
+.step{background:transparent;border:none;border-left:2px solid transparent;
+  border-radius:0;padding:6px 9px 7px;cursor:pointer;text-align:left;font:inherit;
   display:block;width:100%}
-.step:hover{background:color-mix(in srgb,var(--c) 9%,var(--panel))}
+.step:hover{background:var(--hover-row);border-left-color:var(--c)}
+.step.on{background:var(--hover-row);border-left-color:var(--c)}
 .step .no{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;
   border-radius:50%;background:var(--c);color:#fff;font-size:9.5px;font-weight:700;
   margin-right:6px;vertical-align:middle}
 .step .nm{font-size:11.5px;font-weight:700;color:var(--c);text-transform:uppercase;
   letter-spacing:.05em}
-.step .do{display:block;color:var(--fg2);font-size:10.5px;line-height:1.35;margin-top:4px}
-.step .knw{display:block;color:var(--fg3);font-size:10px;line-height:1.3;margin-top:3px}
+/* In a 236px rail the description would be a wall of text, so it is hidden
+   until the step is hovered or opened. The name, number and count are always
+   visible, which is what the rail is for. */
+.step .do{display:block;color:var(--fg2);font-size:10.5px;line-height:1.32;margin-top:3px}
+.step .knw{display:none;color:var(--fg3);font-size:9.5px;line-height:1.3;margin-top:3px}
 .step .knw b{color:var(--ok);font-weight:600}
-.step .cty{display:block;color:var(--fg3);font-size:10px;line-height:1.3;margin-top:3px;
+.step .cty{display:none;color:var(--fg3);font-size:9.5px;line-height:1.3;margin-top:3px;
   font-style:italic;border-top:1px dashed var(--line);padding-top:3px}
 .step .cty b{color:var(--c);font-weight:600;font-style:normal}
+.step:hover .knw,.step:hover .cty,.step.on .knw,.step.on .cty{display:block}
+@media(max-width:1100px){.step .knw,.step .cty{display:block}}
 
 /* The two explanation columns. Plain reads as prose, the metaphor as an
    aside, so a glance can tell them apart without reading either. */
@@ -401,7 +437,9 @@ tr.colhead th.h-city{color:var(--c)}
 <div class="top">
   <div class="inner">
     <div class="title">
-      <h1>openCenter CLI test bench</h1>
+      <h1><a href="https://github.com/opencenter-cloud/openCenter-cli"
+             target="_blank" rel="noopener noreferrer"
+             title="openCenter CLI on GitHub">openCenter CLI test bench</a></h1>
       <span class="ver" id="ver"></span>
       <span class="right">
         <span class="pill" id="host"></span>
@@ -419,51 +457,68 @@ tr.colhead th.h-city{color:var(--c)}
   </div>
 </div>
 
-<!-- Order on the page follows the order of the work: understand it, see the
-     stages, pick where you are testing, give that environment its
-     credentials, then run the commands. The environment bar sits directly
-     above the credentials it decides the contents of. -->
-<div class="wrap tight">
-  <div id="cluster-output" class="hidden" style="margin-bottom:12px"></div>
-  <div class="flow" id="flow"></div>
-</div>
+<!-- Two columns, the way the editor is laid out: a rail on the left holding
+     the seven stages, and the work to the right of it. The stages were a row
+     of seven cards across the top, which pushed the environment bar, the
+     credentials and the commands progressively further down; as a rail they
+     stay visible while the table is scrolled, which is the point of them. -->
+<div class="shell">
 
-<div class="envbar">
-  <div class="inner">
-    <span id="envtabs" style="display:flex;gap:6px;flex-wrap:wrap"></span>
-    <button class="primary" id="fixture-btn">Create fixture</button>
-    <!-- Everything past "generate" needs a cluster that exists. Building one
-         by hand before half the table can be pressed is a reason not to
-         press it. -->
-    <span id="kind-controls" class="hidden">
-      <button id="kind-btn">Create cluster</button>
-      <span class="pill" id="kind-state"></span>
-    </span>
-    <span class="fix" id="fixture"></span>
-    <span class="spacer"></span>
-    <input type="text" id="filter" placeholder="Filter…" style="max-width:200px">
-    <span class="muted" id="counts"></span>
-  </div>
-</div>
+  <aside class="rail">
+    <h2 class="rail-title">Stages</h2>
+    <p class="rail-lead">The order of the work. Pick one to jump to it.</p>
+    <div class="flow" id="flow"></div>
+  </aside>
 
-<div class="wrap">
-  <!-- Open by default. A panel that has to be found before the provider
-       commands can work is not a panel to hide. -->
-  <details class="fold creds-fold" id="cred-fold" open>
-    <summary>Credentials <span class="muted" id="cred-count"></span></summary>
-    <div class="body">
-      <p class="muted">Only needed by commands that reach a real provider — the badge on each
-        row says which. Stored 0600 in <code>config/credentials.local.yaml</code>,
-        never echoed back, removed from all output.</p>
-      <div class="creds" id="creds"></div>
-      <div style="margin-top:10px">
-        <button class="primary" id="cred-save">Save</button>
-        <span class="muted" id="cred-status"></span>
+  <main class="main">
+    <div id="cluster-output" class="hidden"></div>
+
+    <section class="block">
+      <h2 class="block-title">Environment</h2>
+      <div class="envbar">
+        <div class="inner">
+          <span id="envtabs" style="display:flex;gap:0;flex-wrap:wrap"></span>
+          <button class="primary" id="fixture-btn">Create fixture</button>
+          <!-- Everything past "generate" needs a cluster that exists. Building
+               one by hand before half the table can be pressed is a reason not
+               to press it. -->
+          <span id="kind-controls" class="hidden">
+            <button id="kind-btn">Create cluster</button>
+            <span class="pill" id="kind-state"></span>
+          </span>
+          <span class="fix" id="fixture"></span>
+        </div>
       </div>
-    </div>
-  </details>
+    </section>
 
-  <div id="commands"></div>
+    <section class="block">
+      <!-- Open by default. A panel that has to be found before the provider
+           commands can work is not a panel to hide. -->
+      <details class="fold creds-fold" id="cred-fold" open>
+        <summary>Credentials <span class="muted" id="cred-count"></span></summary>
+        <div class="body">
+          <p class="muted">Only needed by commands that reach a real provider — the badge on each
+            row says which. Stored 0600 in <code>config/credentials.local.yaml</code>,
+            never echoed back, removed from all output.</p>
+          <div class="creds" id="creds"></div>
+          <div style="margin-top:10px">
+            <button class="primary" id="cred-save">Save</button>
+            <span class="muted" id="cred-status"></span>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="block">
+      <div class="block-head">
+        <h2 class="block-title">Commands</h2>
+        <span class="spacer"></span>
+        <input type="text" id="filter" placeholder="Filter commands…">
+        <span class="muted" id="counts"></span>
+      </div>
+      <div id="commands"></div>
+    </section>
+  </main>
 </div>
 
 <script>
@@ -847,8 +902,12 @@ function renderFlow() {
       step.append(city);
     }
 
+    if (app.stage === stage) step.classList.add("on");
+
     step.addEventListener("click", () => {
+      app.stage = stage;
       app.open[stage] = true;
+      renderFlow();
       renderCommands();
       const target = document.querySelector('details.stage[data-stage="' + stage + '"]');
       if (target && target.scrollIntoView) target.scrollIntoView({ behavior: "smooth", block: "start" });
