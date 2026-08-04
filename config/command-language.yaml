@@ -13,6 +13,12 @@
 # each command is a job within it.
 
 stages:
+  prerequisites:
+    plain: Have the tools this all needs, before anything is started.
+    metaphor: >-
+      Before the plot is even bought: does the firm own a theodolite, a
+      digger and a licence to build? Every row here is that question about
+      one tool, and the answer costs nothing to ask.
   init:
     plain: Start a new cluster from nothing.
     metaphor: >-

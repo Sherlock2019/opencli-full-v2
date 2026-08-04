@@ -89,6 +89,16 @@ type Command struct {
 	// tree. The page says which, so nobody mistakes the bench's opinion for
 	// the CLI's own structure.
 	Experimental bool `json:"experimental,omitempty"`
+
+	// Install is the command that provides a missing prerequisite. It is
+	// rendered beside the check and has no Run button — see the note on
+	// experimental.Command.Install for why.
+	Install string `json:"install,omitempty"`
+
+	// Shell marks a row whose Ready is a shell line rather than opencenter
+	// arguments, so the page does not print "opencenter command -v git" and
+	// the server does not try to run it as one.
+	Shell bool `json:"shell,omitempty"`
 }
 
 // Outcome is what happened when a command was run.
@@ -140,8 +150,21 @@ func main() {
 	if err == nil {
 		if extra := addExperimental(catalogue, root); len(extra) > 0 {
 			for _, stage := range extra {
-				fmt.Printf("  experimental stage %q added after %q (%d commands)\n",
-					stage.Name, stage.After, len(stage.Commands))
+				// Says where it landed and on which side. Reporting `after ""`
+				// for a stage that asked to go before init told the reader
+				// nothing and looked like a missing value.
+				position := "at the end"
+				if stage.Before != "" {
+					position = "before " + stage.Before
+				} else if stage.After != "" {
+					position = "after " + stage.After
+				}
+				label := "stage"
+				if stage.Experimental {
+					label = "experimental stage"
+				}
+				fmt.Printf("  %s %q added %s (%d commands)\n",
+					label, stage.Name, position, len(stage.Commands))
 			}
 		}
 	}
@@ -279,6 +302,22 @@ func loadCatalogue(path string) (*Catalogue, error) {
 // page can say which parts came from the binary and which came from us.
 func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 	stages := experimental.Load(root)
+
+	// The prerequisites stage comes from config/prerequisites.yaml — the same
+	// file the preflight panel reads — and asks to sit ahead of init rather
+	// than after some stage. It is added here because the insertion machinery
+	// is the same; it is not experimental, and carries its own flag saying so.
+	prerequisites, err := experimental.LoadPrerequisites(root)
+	if err != nil {
+		// Loud, on stderr, and the console still starts. A broken
+		// prerequisites file should not stop anyone testing the CLI, but it
+		// must not vanish sixteen rows in silence either.
+		fmt.Fprintln(os.Stderr, "  warning: prerequisites stage not loaded:", err)
+	}
+	if prerequisites != nil {
+		stages = append([]experimental.Stage{*prerequisites}, stages...)
+	}
+
 	if len(stages) == 0 {
 		return nil
 	}
@@ -300,9 +339,16 @@ func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 					Mutating: command.Mutating,
 					Ready: experimental.Reference(
 						command.Ready, catalogue.Org, environment.Cluster),
-					Plain:        command.Plain,
-					Metaphor:     command.Metaphor,
-					Experimental: true,
+					Plain:    command.Plain,
+					Metaphor: command.Metaphor,
+					// The stage's own flag, not a constant. This used to be a
+					// hardcoded true, which was right while Kafka was the only
+					// added stage and would have labelled the prerequisites
+					// rows experimental the moment a second one arrived.
+					Experimental: stage.Experimental,
+					// Shown beside the check, never wired to Run.
+					Install: command.Install,
+					Shell:   command.Shell,
 				})
 			}
 		}
@@ -435,15 +481,28 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 		}
 	}
 
-	fields := splitArgs(args)
-	write("$ opencenter " + strings.Join(fields, " "))
-	write("")
+	// A prerequisite check is a shell line, so it cannot go through the CLI
+	// runner. Its text is taken from the catalogue by id and the caller's
+	// `args` is discarded entirely: a shell string supplied in a request body
+	// and executed by the server is remote code execution, and no amount of
+	// escaping makes that a good idea. Every one of these is read-only by the
+	// contract stated at the top of config/prerequisites.yaml.
+	var result cli.Result
+	if command, known := c.lookupCommand(env, id); known && command.Shell {
+		write("$ " + command.Ready)
+		write("")
+		result = runShell(r.Context(), command.Ready, box.Work, box.Env(), c.redactor)
+	} else {
+		fields := splitArgs(args)
+		write("$ opencenter " + strings.Join(fields, " "))
+		write("")
 
-	runner := &cli.Runner{
-		Binary: c.binary, Dir: box.Work, Env: box.Env(),
-		Timeout: 25 * time.Second, Redactor: c.redactor,
+		runner := &cli.Runner{
+			Binary: c.binary, Dir: box.Work, Env: box.Env(),
+			Timeout: 25 * time.Second, Redactor: c.redactor,
+		}
+		result = runner.Run(r.Context(), fields...)
 	}
-	result := runner.Run(r.Context(), fields...)
 
 	for _, line := range splitLines(result.Stdout) {
 		write(line)

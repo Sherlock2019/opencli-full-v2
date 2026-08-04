@@ -118,6 +118,7 @@
    they are assigned by hand. Comment green is deliberately dim in this theme
    and unreadable as a heading, so deploy takes number-sage instead. */
 .stage,.step             {--c:var(--vs-lightblue)}
+[data-stage="prerequisites"] {--c:var(--vs-teal)}
 [data-stage="init"]      {--c:var(--vs-blue)}
 [data-stage="configure"] {--c:var(--vs-purple)}
 [data-stage="validate"]  {--c:var(--vs-teal)}
@@ -349,6 +350,20 @@ td.nm{width:200px;font-family:var(--mono);font-size:11.5px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 td.rd{font-family:var(--mono);font-size:11.5px;color:var(--fg2);overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
+/* A cell carrying an install block has to be allowed to grow. The nowrap and
+   ellipsis above are right for a one-line command and would clip a multi-line
+   shell block to a single truncated row. Set as a class from the renderer
+   rather than with :has(), so the layout does not depend on selector support. */
+td.rd.has-install{white-space:normal;overflow:visible}
+.rdline{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.instl{margin-top:6px;font-family:var(--sans,system-ui);font-size:10.5px;white-space:normal}
+.instl summary{cursor:pointer;color:var(--vs-teal,#4EC9B0);user-select:none;font-weight:600}
+.instl summary:hover{text-decoration:underline}
+.instl-cmd{margin:6px 0 4px;padding:8px 10px;border-radius:4px;
+  background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e);
+  font-family:var(--mono);font-size:10.5px;white-space:pre-wrap;
+  color:var(--fg,#d4d4d4);overflow-x:auto}
+.instl-note{color:var(--fg2);font-size:10px;font-style:italic}
 /* Prerequisite tags, coloured by name and reusing the task palette. */
 .need{display:inline-block;padding:0 7px;border-radius:2px;font-size:9.5px;font-weight:650;
   margin-right:3px;white-space:nowrap;color:var(--n);
@@ -454,6 +469,10 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
    specificity, so a fallback written last wins over every named stage and
    turns the whole rail grey. That has now happened twice in this file. */
 .step,.stage             {--fill:#918F94; --on-fill:#17161A}
+/* Outside the seven-colour lifecycle run on purpose: this stage is about the
+   machine, not about the cluster, and a lifecycle colour would imply it is a
+   step in one. */
+[data-stage="prerequisites"] {--fill:#30B0C7; --on-fill:#04222A}
 [data-stage="init"]      {--fill:#5AC8FA; --on-fill:#062231}
 [data-stage="configure"] {--fill:#1B7CFA; --on-fill:#03142C}
 [data-stage="validate"]  {--fill:#FFCB30; --on-fill:#332600}
@@ -1226,8 +1245,28 @@ function commandRows(command, outcome) {
   name.title = command.short || command.id;
   row.append(name);
 
-  const ready = el("td", "rd", "opencenter " + command.ready);
-  ready.title = "opencenter " + command.ready;
+  // A prerequisite check is a shell line, so it must not be printed as though
+  // it were a subcommand: "opencenter command -v git" is not a thing anyone
+  // could run, and showing it would teach the wrong command to whoever copies
+  // the cell.
+  const shown = command.shell ? command.ready : "opencenter " + command.ready;
+  const ready = el("td", "rd");
+  ready.append(el("code", "rdline", shown));
+  ready.title = shown;
+
+  // The fix, beside the check that finds it missing. Shown and never run:
+  // these are the only lines on the page that need root.
+  if (command.install) {
+    ready.classList.add("has-install");
+    const fix = el("details", "instl");
+    fix.append(el("summary", null, "how to install it"));
+    const block = el("pre", "instl-cmd", command.install.trim());
+    fix.append(block);
+    const note = el("div", "instl-note",
+      "Copy and run this yourself. The console will not run it for you.");
+    fix.append(note);
+    ready.append(fix);
+  }
   row.append(ready);
 
   // What it does, without the vocabulary that assumes you already know.

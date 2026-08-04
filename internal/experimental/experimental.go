@@ -29,6 +29,24 @@ type Command struct {
 	Metaphor string   `yaml:"metaphor" json:"metaphor"`
 	Needs    []string `yaml:"needs"    json:"needs"`
 	Mutating bool     `yaml:"mutating" json:"mutating"`
+	// Install is the command that fixes a missing requirement. It is shown
+	// and never run.
+	//
+	// Every other command on this page runs the CLI in a throwaway sandbox.
+	// These are the exception: `sudo apt install`, `curl | sh`. Wiring a Run
+	// button to them would make the console a way to install packages as root
+	// on the machine it happens to be serving from, which is a much larger
+	// thing than a test bench. The check beside it is runnable precisely
+	// because it only ever reads.
+	Install string `yaml:"install" json:"install,omitempty"`
+	// Shell marks a command that is a shell line rather than arguments to the
+	// opencenter binary. Prerequisite checks are the only ones: asking
+	// "is kubectl installed?" cannot be phrased as an opencenter subcommand.
+	//
+	// The server never takes a shell command's text from the request. It looks
+	// the stored text up by id, because a shell string supplied by a caller
+	// and executed by the server is remote code execution, not a test bench.
+	Shell bool `yaml:"shell" json:"shell,omitempty"`
 }
 
 // Stage is an added band in the command table.
@@ -37,6 +55,10 @@ type Stage struct {
 	Name         string    `yaml:"name"         json:"name"`
 	Experimental bool      `yaml:"experimental" json:"experimental"`
 	After        string    `yaml:"after"        json:"after"`
+	// Before places a stage ahead of the one it names. Prerequisites use it:
+	// checking whether git and kubectl exist belongs in front of `init`, not
+	// after teardown, because none of the seven stages can run without them.
+	Before string `yaml:"before" json:"before"`
 	Colour       string    `yaml:"colour"       json:"colour"`
 	OnColour     string    `yaml:"on_colour"    json:"on_colour"`
 	Summary      string    `yaml:"summary"      json:"summary"`
@@ -70,6 +92,15 @@ func InsertOrder(order []string, stages []Stage) []string {
 	placed := map[string]bool{}
 
 	for _, stage := range order {
+		// Anything asking to sit ahead of this stage goes in first, so a
+		// stage declaring `before: init` really does land at position one
+		// rather than second.
+		for _, extra := range stages {
+			if extra.Before == stage && !placed[extra.ID] {
+				out = append(out, extra.ID)
+				placed[extra.ID] = true
+			}
+		}
 		out = append(out, stage)
 		for _, extra := range stages {
 			if extra.After == stage && !placed[extra.ID] {
