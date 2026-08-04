@@ -124,8 +124,12 @@
 [data-stage="validate"]  {--c:var(--vs-teal)}
 [data-stage="generate"]  {--c:var(--vs-yellow)}
 [data-stage="deploy"]    {--c:var(--vs-sage)}
-[data-stage="operate"]   {--c:var(--vs-orange)}
+[data-stage="operate"]   {--c:#0E0E11}
 [data-stage="teardown"]  {--c:var(--vs-red)}
+
+/* Operate is black, so unlike the other stages it has no contrast against
+   a dark rail. A hairline keeps its shape. */
+[data-stage="operate"]{border-color:#33333A}  /* operate-edge */
 
 /* Tasks are coloured by name so the same task keeps its colour in every
    stage — the colour means something rather than being decoration. Ten
@@ -549,7 +553,7 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 [data-stage="validate"]  {--fill:#FFCB30; --on-fill:#332600}
 [data-stage="generate"]  {--fill:#FF9A2E; --on-fill:#331A00}
 [data-stage="deploy"]    {--fill:#50D267; --on-fill:#082C12}
-[data-stage="operate"]   {--fill:#FA2D5C; --on-fill:#30020E}
+[data-stage="operate"]   {--fill:#0E0E11; --on-fill:#EDEDF0}
 [data-stage="teardown"]  {--fill:#FA3C32; --on-fill:#2E0502}
 /* Added by config/experimental-stages.yaml rather than read out of the
    binary, so it takes a colour outside the seven and says EXPERIMENTAL. */
