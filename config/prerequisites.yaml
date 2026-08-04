@@ -14,25 +14,6 @@
 # This file has two readers. The preflight panel runs the checks and reports
 # them as cards; the command table renders the same items as stage 0, ahead of
 # init. One list, so adding a tool here makes it appear in both.
-stage:
-  id: prerequisites
-  name: Prerequisites
-  # Ahead of init: none of the seven lifecycle stages can run without these.
-  before: init
-  # Light grey, outside the seven-colour lifecycle run. This stage is about
-  # the machine rather than about the cluster, and a lifecycle colour would
-  # imply it is a step in one. Lighter than the #918F94 fallback so
-  # "prerequisites" and "stage we could not identify" stay distinguishable.
-  colour: "#D1D1D6"
-  on_colour: "#1C1C1E"
-  summary: >-
-    What has to exist on this machine before stage 1. Every row has two
-    commands and both run: the check answers "have I got this?", and the
-    setup beside it installs or configures the thing. Setup runs in your own
-    HOME rather than the sandbox, because installing a tool into a directory
-    that is deleted at the end of the run would achieve nothing. The button
-    says what it will touch.
-
 groups:
   - id: toolchain
     name: Toolchain
