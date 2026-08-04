@@ -43,6 +43,10 @@ class Node {
   removeChild(n) { this.children = this.children.filter((c) => c !== n); }
   setAttribute(k, v) { this.attributes[k] = String(v); }
   getAttribute(k) { return this.attributes[k]; }
+  removeAttribute(k) { delete this.attributes[k]; }
+  // Fire a handler the way a browser would, so a check can press a button
+  // rather than assert it exists.
+  click() { for (const handler of this.listeners.click || []) handler({}); }
   addEventListener(k, h) { (this.listeners[k] ||= []).push(h); }
   querySelector() { return null; }
   querySelectorAll() { return []; }
@@ -59,7 +63,20 @@ global.document = {
   addEventListener: () => {},
   createTextNode: (t) => { const n = new Node("#text"); n._text = String(t); return n; },
 };
-global.window = { CSS: null, location: {} };
+// documentElement and localStorage exist so the theme code can be exercised
+// rather than skipped. A fake DOM that omits what the page uses tests a page
+// that is not the page.
+const THEME_KEY_NAME = "opencli-theme";
+const store = {};
+global.document.documentElement = new Node("html");
+global.window = {
+  CSS: null,
+  location: {},
+  localStorage: {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+  },
+};
 global.TextDecoder = class { decode() { return ""; } };
 
 // A catalogue shaped exactly like the real one.
@@ -218,6 +235,30 @@ global.fetch = async (url) => ({
   }
   if (/1[\s\S]*init/.test(flow)) ok("the steps are numbered");
   else fail("the steps are not numbered");
+
+  // The theme toggle has to switch, label itself by where it goes, and
+  // remember. Pressing it is the only way to know it is wired.
+  const themeButton = byId("theme");
+  const root = global.document.documentElement;
+  if (!themeButton.listeners.click || themeButton.listeners.click.length === 0) {
+    fail("the theme button has no click handler", "it renders and does nothing");
+  } else {
+    const before = themeButton._text;
+    themeButton.click();
+    const light = root.attributes["data-theme"];
+    if (light === "light") ok("pressing the toggle switches to the light theme");
+    else fail("pressing the toggle did not switch to light", String(light));
+
+    if (themeButton._text !== before) ok('the button relabels itself ("' + themeButton._text + '")');
+    else fail("the button label did not change", before);
+
+    if (store[THEME_KEY_NAME] === "light") ok("the choice is remembered");
+    else fail("the choice was not stored", JSON.stringify(store));
+
+    themeButton.click();
+    if (!root.attributes["data-theme"]) ok("pressing it again returns to dark");
+    else fail("it did not switch back", String(root.attributes["data-theme"]));
+  }
 
   // How to use the thing, before any of what it is.
   const howto = byId("howto").textContent;

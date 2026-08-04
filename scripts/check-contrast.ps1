@@ -73,10 +73,11 @@ foreach ($scheme in @("light", "dark")) {
   $shot = Join-Path $dir "$scheme.png"
   if (Test-Path $shot) { Remove-Item $shot }
 
+  # ?theme= selects it. The page no longer follows the system, so
+  # --force-dark-mode would render the same thing twice and prove nothing.
   $flags = @("--headless=new", "--disable-gpu", "--hide-scrollbars",
     "--virtual-time-budget=6000", "--window-size=1700,1150",
-    "--screenshot=$shot", "http://127.0.0.1:$Port")
-  if ($scheme -eq "dark") { $flags = @("--force-dark-mode") + $flags }
+    "--screenshot=$shot", "http://127.0.0.1:$Port/?theme=$scheme")
   & $chrome $flags 2>&1 | Out-Null
 
   if (-not (Test-Path $shot)) {

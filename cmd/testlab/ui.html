@@ -49,10 +49,62 @@
   --mono:"Cascadia Code","Consolas","Droid Sans Mono",monospace;
   --row:26px;
 
-  /* Always dark. This is the editor's dark theme, not a theme that follows
-     the system — and it tells the browser to render scrollbars, form fields
-     and autofill dark to match, which no amount of CSS on the inputs does. */
+  /* Control surfaces: button faces, input faces, tab strip, terminal. These
+     are variables rather than literals so the toggle reaches them. */
+  --ctl:#313131; --ctl-hover:#3C3C3C; --ctl-line:transparent;
+  --input-bg:#313131; --input-line:#3C3C3C;
+  --tab:#2D2D2D; --tab-hover:#333333;
+  --term-bg:#1E1E1E; --term-fg:#CCCCCC;
+
+  /* Dark by default, and it does not follow the system: the theme is chosen
+     with the toggle in the title bar and remembered. color-scheme tells the
+     browser to render scrollbars, form fields and autofill to match, which
+     no amount of CSS on the inputs achieves on its own. */
   color-scheme: dark;
+}
+
+/* VS Code, Light Modern. Selected by the toggle, never by a media query — a
+   media query is what put light-theme text on dark panels before, because
+   the surfaces and the accent colours were deciding independently.
+
+   The light syntax colours are different values, not the dark ones dimmed:
+   Light+ uses a true blue for keywords where Dark+ uses a soft one, and a
+   dark red for strings where Dark+ uses salmon. Reusing the dark set on
+   white would fail contrast on every one of them. */
+:root[data-theme="light"]{
+  --bg:#FFFFFF;      /* editor.background      */
+  --panel:#F8F8F8;   /* sideBar.background     */
+  --panel2:#F3F3F3;  /* input and hover        */
+  --line:#E5E5E5;    /* panel.border           */
+  --line2:#F0F0F0;
+  --fg:#3B3B3B;      /* foreground             */
+  --fg2:#616161;     /* descriptionForeground  */
+  --fg3:#8B8B8B;     /* disabledForeground     */
+
+  --vs-blue:#0000FF;      /* keyword         */
+  --vs-lightblue:#001080; /* variable        */
+  --vs-teal:#267F99;      /* type            */
+  --vs-yellow:#795E26;    /* function        */
+  --vs-green:#008000;     /* comment         */
+  --vs-orange:#A31515;    /* string          */
+  --vs-purple:#AF00DB;    /* control keyword */
+  --vs-red:#CD3131;       /* error           */
+  --vs-sage:#098658;      /* number          */
+  --vs-tan:#800000;       /* attribute       */
+  --vs-accent:#005FB8;    /* button          */
+  --vs-focus:#005FB8;
+
+  --ok:#098658; --bad:#CD3131; --warn:#B5730A;
+
+  --ctl:#FFFFFF; --ctl-hover:#F0F0F0; --ctl-line:#CECECE;
+  --input-bg:#FFFFFF; --input-line:#CECECE;
+  --tab:#F0F0F0; --tab-hover:#E8E8E8;
+  /* The terminal stays dark in both themes. VS Code's light theme does the
+     same: terminal output carries ANSI colours chosen for a dark background,
+     and rendering it on white washes them out. */
+  --term-bg:#1E1E1E; --term-fg:#CCCCCC;
+
+  color-scheme: light;
 }
 
 /* Seven stages, seven colours, in the order work actually happens: blue to
@@ -139,10 +191,12 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 
 /* VS Code controls are flat rectangles with a 2px radius, not pills, and a
    secondary button is a filled grey rather than a tint of the accent. */
+/* The control surfaces are variables too, or the toggle would leave dark
+   grey buttons sitting on a white page. */
 button{font:inherit;font-size:12px;font-weight:400;cursor:pointer;border-radius:2px;
-  border:1px solid transparent;color:var(--fg);padding:4px 13px;
-  background:#313131}
-button:hover:not(:disabled){background:#3C3C3C}
+  border:1px solid var(--ctl-line);color:var(--fg);padding:4px 13px;
+  background:var(--ctl)}
+button:hover:not(:disabled){background:var(--ctl-hover)}
 button:focus-visible{outline:1px solid var(--vs-focus);outline-offset:1px}
 button:disabled{opacity:.4;cursor:not-allowed}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -158,7 +212,7 @@ button.run:hover:not(:disabled){background:#026EC1}
 /* Inputs: the editor's own input surface and border, and a focus ring on
    the border rather than an outline outside it. */
 input[type=text],input[type=password]{font:inherit;font-size:12px;width:100%;padding:4px 8px;
-  border-radius:2px;background:#313131;border:1px solid #3C3C3C;color:var(--fg)}
+  border-radius:2px;background:var(--input-bg);border:1px solid var(--input-line);color:var(--fg)}
 input::placeholder{color:var(--fg3)}
 input:focus{outline:none;border-color:var(--vs-focus)}
 
@@ -171,9 +225,9 @@ input:focus{outline:none;border-color:var(--vs-focus)}
    Each environment keeps its own colour so the tab is identifiable even when
    it is not the one selected. */
 .envtab{padding:6px 14px;border-radius:0;border:none;border-top:2px solid transparent;
-  background:#2D2D2D;cursor:pointer;font-weight:400;font-size:12px;display:flex;gap:7px;
+  background:var(--tab);cursor:pointer;font-weight:400;font-size:12px;display:flex;gap:7px;
   align-items:center;color:var(--fg3)}
-.envtab:hover{background:#333}
+.envtab:hover{background:var(--tab-hover)}
 .envtab[aria-selected="true"]{background:var(--bg);border-top-color:var(--e);color:var(--e)}
 .envtab .n{opacity:.65;font-weight:400;font-size:11px}
 .envbar .fix{font-family:var(--mono);font-size:11px;color:var(--fg3);
@@ -240,7 +294,7 @@ tr.out td{padding:0 12px 8px;border:none;background:var(--panel2)}
 /* The integrated terminal's own colours: it is showing terminal output, so
    it should look like the terminal in the editor this theme comes from.
    No colour-scheme media query — the theme does not follow the system. */
-pre.term{background:#1E1E1E;color:#CCCCCC;border:1px solid var(--line);border-radius:2px;
+pre.term{background:var(--term-bg);color:var(--term-fg);border:1px solid var(--line);border-radius:2px;
   padding:9px 11px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;
   word-break:break-word;max-height:320px;overflow-y:auto;margin:0}
 
@@ -352,6 +406,7 @@ tr.colhead th.h-city{color:var(--c)}
       <span class="right">
         <span class="pill" id="host"></span>
         <span class="pill" id="gate"></span>
+        <button id="theme" title="Switch between the dark and light theme">Theme</button>
         <button id="reset">Reset</button>
         <button id="csv">CSV</button>
       </span>
@@ -417,6 +472,63 @@ tr.colhead th.h-city{color:var(--c)}
 const app = { data: null, env: null, outcomes: {}, output: {}, running: false, open: {} };
 
 const $ = (id) => document.getElementById(id);
+
+// --- theme ----------------------------------------------------------------
+//
+// Dark by default, light on request, remembered. Deliberately not tied to
+// prefers-color-scheme: the system preference is what previously decided the
+// accent colours while the surfaces stayed dark regardless, which put
+// light-theme text on dark panels. One switch decides both, or neither.
+
+const THEME_KEY = "opencli-theme";
+
+function storedTheme() {
+  // ?theme=light wins over what is remembered, so a link can carry the theme
+  // and a screenshot can be taken of either one without clicking anything.
+  try {
+    const search = (window.location && window.location.search) || "";
+    const asked = /[?&]theme=(light|dark)\b/.exec(search);
+    if (asked) return asked[1];
+  } catch (error) { /* fall through to what is stored */ }
+
+  try {
+    return window.localStorage && window.localStorage.getItem(THEME_KEY);
+  } catch (error) {
+    // Private browsing and some embedded views throw on localStorage rather
+    // than returning null. A theme is not worth failing to start over.
+    return null;
+  }
+}
+
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (root) {
+    if (theme === "light") root.setAttribute("data-theme", "light");
+    else root.removeAttribute("data-theme");
+  }
+  const button = $("theme");
+  if (button) {
+    // Name the destination, not the current state: a button labelled "Dark"
+    // while the page is dark reads as a status, and gets pressed by someone
+    // who wanted dark and already had it.
+    button.textContent = theme === "light" ? "Dark theme" : "Light theme";
+    button.title = theme === "light"
+      ? "Switch to the dark theme"
+      : "Switch to the light theme";
+  }
+}
+
+function toggleTheme() {
+  const next = storedTheme() === "light" ? "dark" : "light";
+  try {
+    if (window.localStorage) window.localStorage.setItem(THEME_KEY, next);
+  } catch (error) { /* remembering is a nicety; switching is not */ }
+  applyTheme(next);
+}
+
+// Applied before anything is fetched, so a light-theme reader never sees a
+// dark page flash first.
+applyTheme(storedTheme() === "light" ? "light" : "dark");
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -1110,6 +1222,7 @@ function wire() {
   $("filter").addEventListener("input", renderCommands);
   $("fixture-btn").addEventListener("click", makeFixture);
   $("kind-btn").addEventListener("click", toggleCluster);
+  $("theme").addEventListener("click", toggleTheme);
   $("csv").addEventListener("click", () => { window.location.href = "/api/results.csv"; });
   $("reset").addEventListener("click", async () => {
     await fetch("/api/reset", { method: "POST" });
