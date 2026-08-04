@@ -127,13 +127,14 @@ type Outcome struct {
 }
 
 type console struct {
-	root      string
-	binary    string
-	catalogue *Catalogue
-	spec      *spec.Spec
-	language  *language
-	overview  *Overview
-	redactor  *redact.Redactor
+	root        string
+	binary      string
+	catalogue   *Catalogue
+	spec        *spec.Spec
+	language    *language
+	longRunning *LongRunning
+	overview    *Overview
+	redactor    *redact.Redactor
 
 	mu       sync.Mutex
 	boxes    map[string]*sandbox.Sandbox // one sandbox per environment
@@ -218,11 +219,12 @@ func main() {
 
 	c := &console{
 		root: root, binary: binary, catalogue: catalogue, spec: loaded,
-		language: words,
-		overview: loadOverview(root),
-		redactor: redact.New(),
-		boxes:    map[string]*sandbox.Sandbox{},
-		outcomes: map[string]Outcome{},
+		language:    words,
+		overview:    loadOverview(root),
+		longRunning: loadLongRunning(root),
+		redactor:    redact.New(),
+		boxes:       map[string]*sandbox.Sandbox{},
+		outcomes:    map[string]Outcome{},
 	}
 	c.redactor.AddFromEnv(c.savedCredentials())
 
@@ -535,22 +537,64 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 	// escaping makes that a good idea. Every one of these is read-only by the
 	// contract stated at the top of config/prerequisites.yaml.
 	var result cli.Result
+	// Filled in for a command that never returns, and written out after the
+	// exit line so it reads as an explanation rather than an error.
+	var longRunningNote []string
 	if command, known := c.lookupCommand(env, id); known && command.Shell {
 		write("$ " + command.Ready)
 		write("")
-		// The sandbox environment plus whatever the step's own form supplied.
-		result = runShell(r.Context(), command.Ready, box.Work,
-			append(box.Env(), extra...), c.redactor)
+
+		// The real environment, not the sandbox's.
+		//
+		// A prerequisite check asks "does this machine have git?". Running it
+		// inside the sandbox answers "does the sandbox have git?", which is a
+		// different question with a different answer: the sandbox exists
+		// precisely to have a stripped PATH and its own HOME.
+		//
+		// This was measured rather than reasoned about. The two consoles
+		// disagreed on the same eight checks on the same machine — simple
+		// found mise at ~/.local/bin, ultra found nothing — because their
+		// sandboxes inherited different amounts of the environment. Both
+		// answers were wrong; only one of them looked it.
+		//
+		// The commands the CLI runs still go through the sandbox. Only these
+		// shell checks do not, and they are read-only by the contract at the
+		// top of config/quickstart.yaml.
+		result = runShell(r.Context(), command.Ready, homeDir(),
+			append(os.Environ(), extra...), c.redactor)
 	} else {
 		fields := splitArgs(args)
 		write("$ opencenter " + strings.Join(fields, " "))
 		write("")
 
+		// A foreground scheduler gets a short leash rather than the full
+		// timeout. See config/long-running.yaml: these never return, so
+		// waiting twenty-five seconds to discover that tells nobody anything.
+		timeout := 25 * time.Second
+		scheduler, isScheduler := c.longRunning.Lookup(args)
+		if isScheduler {
+			timeout = c.longRunning.Grace()
+			write("(this one does not return — the bench will stop it after " +
+				timeout.String() + ")")
+			write("")
+		}
+
 		runner := &cli.Runner{
 			Binary: c.binary, Dir: box.Work, Env: box.Env(),
-			Timeout: 25 * time.Second, Redactor: c.redactor,
+			Timeout: timeout, Redactor: c.redactor,
 		}
 		result = runner.Run(r.Context(), fields...)
+
+		if isScheduler {
+			longRunningNote = scheduler.Verdict(result.Stdout+result.Stderr, timeout)
+			// A scheduler stopped on purpose did not time out in the sense
+			// this page means by it, and a red row here would be a lie.
+			result.TimedOut = false
+			if strings.Contains(result.Stdout+result.Stderr, scheduler.Expect) ||
+				scheduler.Expect == "" {
+				result.ExitCode = 0
+			}
+		}
 	}
 
 	for _, line := range splitLines(result.Stdout) {
@@ -569,15 +613,23 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 		write("(no output)")
 	}
 	write("")
-	if result.TimedOut {
+	if len(longRunningNote) > 0 {
+		write(fmt.Sprintf("[stopped after %dms — see below]", result.Duration.Milliseconds()))
+	} else if result.TimedOut {
 		write("[did not return within 25s]")
 	} else {
 		write(fmt.Sprintf("[exit %d · %dms]", result.ExitCode, result.Duration.Milliseconds()))
 	}
 
-	// When it failed, say what went wrong, where, and what usually causes it.
-	// A wall of output and a number is not a diagnosis.
-	if finding := diagnose(result.Stdout, result.Stderr, result.ExitCode, result.TimedOut); finding != nil {
+	// A scheduler that started and was stopped on purpose is not a failure, so
+	// it gets an explanation instead of a diagnosis.
+	if len(longRunningNote) > 0 {
+		for _, line := range longRunningNote {
+			write(line)
+		}
+	} else if finding := diagnose(result.Stdout, result.Stderr, result.ExitCode, result.TimedOut); finding != nil {
+		// When it failed, say what went wrong, where, and what usually causes
+		// it. A wall of output and a number is not a diagnosis.
 		for _, line := range diagnosisLines(finding) {
 			write(line)
 		}
