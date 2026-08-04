@@ -129,20 +129,19 @@ func (c *console) streamShell(w http.ResponseWriter, r *http.Request, env, id, l
 	write("--- this runs on your machine, in your own HOME, not in the sandbox ---")
 	write("")
 
-	// The real environment, not the sandbox's. An install has to land where
-	// the user's shell will find it afterwards.
-	result := runShell(r.Context(), line, homeDir(), os.Environ(), c.redactor)
+	// Streamed as it arrives, not buffered until the end.
+	//
+	// This is not a nicety. Buffering meant the response went completely
+	// silent for however long the command took — twenty-three seconds for the
+	// openstack client — and a silent HTTP response gets dropped by the
+	// Windows-to-WSL localhost relay long before it finishes. The browser
+	// reported "TypeError: Failed to fetch" while the install was in fact
+	// succeeding, which is the worst combination available: it worked, and the
+	// page said it had not.
+	//
+	// curl never saw it, because curl waits. Only the browser did.
+	result := runShellStreaming(r.Context(), line, homeDir(), os.Environ(), c.redactor, write)
 
-	for _, text := range splitLines(result.Stdout) {
-		write(text)
-	}
-	if result.Stderr != "" {
-		write("")
-		write("--- stderr ---")
-		for _, text := range splitLines(result.Stderr) {
-			write(text)
-		}
-	}
 	if result.Stdout == "" && result.Stderr == "" {
 		write("(no output)")
 	}
@@ -193,6 +192,83 @@ func homeDir() string {
 		return home
 	}
 	return "."
+}
+
+// runShellStreaming runs a command and hands each line to emit as it appears.
+//
+// Same contract as runShell — the caller supplies text loaded from
+// config/prerequisites.yaml, never from a request — with the output delivered
+// live so the connection never goes quiet.
+func runShellStreaming(
+	ctx context.Context, line, dir string, env []string,
+	redactor *redact.Redactor, emit func(string),
+) cli.Result {
+	started := time.Now()
+
+	// Installs are slower than checks: fetching a Python toolchain took
+	// twenty-three seconds on this machine, and the check timeout of
+	// twenty-five would have cut it off with nothing to show for the wait.
+	bounded, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+
+	command := exec.CommandContext(bounded, "bash", "-c", line)
+	command.Dir = dir
+	command.Env = env
+	command.Stdin = nil
+	// See runShell: without this a grandchild holding the pipes outlives the
+	// deadline and Run() never returns.
+	command.WaitDelay = 3 * time.Second
+
+	var stdout, stderr strings.Builder
+	command.Stdout = &streamWriter{emit: emit, keep: &stdout, redactor: redactor}
+	command.Stderr = &streamWriter{emit: emit, keep: &stderr, redactor: redactor, prefix: "stderr: "}
+
+	err := command.Run()
+
+	result := cli.Result{
+		Stdout:   stdout.String(),
+		Stderr:   stderr.String(),
+		Duration: time.Since(started),
+	}
+	if exitErr, ok := err.(*exec.ExitError); ok {
+		result.ExitCode = exitErr.ExitCode()
+	} else if err != nil {
+		result.ExitCode = -1
+		emit("could not start: " + err.Error())
+	}
+	if bounded.Err() == context.DeadlineExceeded {
+		result.TimedOut = true
+	}
+	return result
+}
+
+// streamWriter turns writes into whole redacted lines.
+//
+// A partial line is held back rather than emitted, so a progress bar arriving
+// in fragments does not become one output line per fragment — and so redaction
+// never sees half a secret and fails to recognise it.
+type streamWriter struct {
+	emit     func(string)
+	keep     *strings.Builder
+	redactor *redact.Redactor
+	prefix   string
+	pending  string
+}
+
+func (w *streamWriter) Write(data []byte) (int, error) {
+	w.keep.Write(data)
+	w.pending += string(data)
+
+	for {
+		index := strings.IndexByte(w.pending, '\n')
+		if index < 0 {
+			break
+		}
+		text := strings.TrimRight(w.pending[:index], "\r")
+		w.pending = w.pending[index+1:]
+		w.emit(w.prefix + w.redactor.String(text))
+	}
+	return len(data), nil
 }
 
 // lookupCommand finds a command in the loaded catalogue.
