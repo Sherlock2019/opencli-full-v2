@@ -380,6 +380,34 @@ td.rd.has-install{white-space:normal;overflow:visible}
   font-family:var(--mono);font-size:10.5px;white-space:pre-wrap;
   color:#9CDCFE;max-height:260px;overflow:auto}
 .instl-out:empty{display:none}
+
+/* "What is openCenter": collapsed by default, because the fifth visit wants
+   the command table and not the introduction. */
+.about{margin:0 0 12px;border:1px solid var(--line,#2a2a2e);border-radius:6px;
+  background:var(--panel,#1b1b1f);padding:0}
+.about[open]{padding-bottom:12px}
+.about-t{cursor:pointer;user-select:none;padding:11px 14px;font-size:13px;
+  font-weight:700;letter-spacing:.02em;color:var(--fg,#d4d4d4)}
+.about-t:hover{color:#D1D1D6}
+.about-l{margin:0 14px 12px;font-size:12px;line-height:1.55;color:var(--fg2);max-width:80ch}
+.about-fig{margin:0 14px 14px}
+/* Scales down on a narrow window and never forces the page to scroll
+   sideways, which a 1670px diagram otherwise would. */
+.about-img{display:block;width:100%;height:auto;max-width:100%;
+  border-radius:5px;border:1px solid var(--line,#2a2a2e)}
+.about-tbl{width:100%;border-collapse:collapse;margin:0 0 0;font-size:11.5px;
+  table-layout:fixed}
+.about-tbl th{text-align:left;padding:6px 14px;font-size:9.5px;font-weight:700;
+  letter-spacing:.07em;text-transform:uppercase;color:var(--fg2);
+  border-bottom:1px solid var(--line,#2a2a2e)}
+.about-tbl td{padding:6px 14px;border-bottom:1px solid var(--line,#2a2a2e);
+  vertical-align:top;overflow-wrap:anywhere}
+.about-tbl tr:last-child td{border-bottom:none}
+.about-n{width:34px;color:var(--fg2);font-family:var(--mono);font-size:10.5px}
+.about-c{width:23%;font-weight:650;color:var(--fg,#d4d4d4)}
+.about-m{width:24%;font-style:italic;color:#D1D1D6}
+.about-r{color:var(--fg2)}
+
 /* The form beside a step that needs decisions rather than tools. */
 .pform{margin:7px 0 4px;padding:9px 10px;border-radius:4px;white-space:normal;
   background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
@@ -625,6 +653,12 @@ tr.colhead th.h-city{color:var(--c)}
     </div>
 
     <div class="stats" id="stats"></div>
+
+    <!-- What the thing under test actually is, before the numbers about it.
+         Collapsed by default: someone returning for the fifth time wants the
+         command table, not the introduction. -->
+    <details class="about" id="about"></details>
+
     <div class="strip" id="strip"></div>
 
     <!-- How to use the thing, before any of what it is. Someone opening this
@@ -826,6 +860,7 @@ async function start() {
     ? "commands may create real resources"
     : info.mutate_gate + " is not set, so nothing mutating will run";
 
+  renderAbout((app.data || {}).overview);
   renderStats();
   renderStrip();
   renderHowto();
@@ -855,6 +890,50 @@ const HOWTO = [
   { do: "Export the results",
     detail: "CSV, top right. One row per run with the exit code, timing and diagnosis." },
 ];
+
+// renderAbout draws the "What is openCenter" panel.
+//
+// The diagram is optional and the table is not. A console whose front page
+// depends on a picture nobody shipped would show a broken image icon to
+// everyone who cloned the repository, so the image is drawn only when the
+// server says it found one, and the table stands alone otherwise.
+function renderAbout(overview) {
+  const box = clear($("about"));
+  if (!overview) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+
+  box.append(el("summary", "about-t", overview.title || "What is openCenter"));
+  if (overview.lead) box.append(el("p", "about-l", overview.lead));
+
+  if (overview.image_url) {
+    const figure = el("figure", "about-fig");
+    const image = el("img", "about-img");
+    image.src = overview.image_url;
+    image.alt = overview.image_alt || "";
+    image.loading = "lazy";
+    // If the file disappears between the server finding it and the browser
+    // asking for it, drop the figure rather than leaving a broken icon.
+    image.addEventListener("error", () => figure.remove());
+    figure.append(image);
+    box.append(figure);
+  }
+
+  const table = el("table", "about-tbl");
+  const head = el("tr");
+  for (const title of ["", "Platform component", "City metaphor", "Role"]) {
+    head.append(el("th", null, title));
+  }
+  table.append(head);
+  for (const item of overview.components || []) {
+    const row = el("tr");
+    row.append(el("td", "about-n", String(item.n)));
+    row.append(el("td", "about-c", item.name));
+    row.append(el("td", "about-m", item.metaphor));
+    row.append(el("td", "about-r", item.role));
+    table.append(row);
+  }
+  box.append(table);
+}
 
 function renderHowto() {
   const box = clear($("howto"));

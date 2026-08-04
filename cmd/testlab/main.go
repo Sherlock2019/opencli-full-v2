@@ -132,6 +132,7 @@ type console struct {
 	catalogue *Catalogue
 	spec      *spec.Spec
 	language  *language
+	overview  *Overview
 	redactor  *redact.Redactor
 
 	mu       sync.Mutex
@@ -218,6 +219,7 @@ func main() {
 	c := &console{
 		root: root, binary: binary, catalogue: catalogue, spec: loaded,
 		language: words,
+		overview: loadOverview(root),
 		redactor: redact.New(),
 		boxes:    map[string]*sandbox.Sandbox{},
 		outcomes: map[string]Outcome{},
@@ -230,6 +232,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", c.handlePage)
 	mux.HandleFunc("/api/catalogue", c.handleCatalogue)
+	mux.HandleFunc("/assets/city", c.handleAsset)
 	mux.HandleFunc("/api/run", c.handleRun)
 	mux.HandleFunc("/api/fixture", c.handleFixture)
 	mux.HandleFunc("/api/reset", c.handleReset)
@@ -412,6 +415,7 @@ func (c *console) handleCatalogue(w http.ResponseWriter, _ *http.Request) {
 		"outcomes":       outcomes,
 		"what":           whatWeTest(),
 		"stage_language": c.language.Stages,
+		"overview":       c.overview,
 	})
 }
 
