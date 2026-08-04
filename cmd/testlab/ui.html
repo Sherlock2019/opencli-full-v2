@@ -385,6 +385,80 @@ td.rd.has-install{white-space:normal;overflow:visible}
   color:#9CDCFE;max-height:260px;overflow:auto}
 .instl-out:empty{display:none}
 
+/* --- failure triage ---------------------------------------------------- */
+.tsum{margin:0 0 12px;padding:11px 14px;border-radius:6px;
+  background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
+.tsum-build{display:flex;gap:9px;align-items:baseline;margin-bottom:9px;flex-wrap:wrap}
+.tsum-k{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--fg2)}
+.tsum-v{font-family:var(--mono);font-size:11px;color:var(--fg,#d4d4d4)}
+.tsum-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px}
+.tsum-cell{padding:7px 9px;border-radius:4px;background:#0d0d10;
+  border:1px solid var(--line,#2a2a2e);min-width:0}
+.tsum-n{font-size:19px;font-weight:750;line-height:1.1;color:var(--fg,#d4d4d4)}
+.tsum-l{font-size:9.5px;color:var(--fg2);margin-top:2px}
+.tsum-cell.ok .tsum-n{color:#50D267}
+.tsum-cell.bad .tsum-n{color:#FA3C32}
+.tsum-cell.warn .tsum-n{color:#FFCB30}
+.tsum-envs{margin-top:8px;font-size:10.5px;color:var(--fg2)}
+
+.triage{margin:22px 0 0;padding:14px;border-radius:6px;
+  background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
+.tri-h{margin:0 0 12px;font-size:15px;font-weight:750}
+.tri-sub{margin:18px 0 7px;font-size:9.5px;font-weight:700;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--fg2)}
+.tri-note{font-size:10.5px;color:var(--fg2);margin:0 0 8px;line-height:1.45}
+/* The breakdown, as a tree: the total, then whose fault each part is. */
+.tri-break{padding:10px 12px;border-radius:5px;background:#0d0d10;
+  border:1px solid var(--line,#2a2a2e);max-width:520px}
+.tri-break-t{font-size:13px;font-weight:700;margin-bottom:7px}
+.tri-break-r{display:flex;gap:9px;align-items:center;padding:3px 0;font-size:11.5px}
+.tri-break-n{font-family:var(--mono);font-weight:700;min-width:22px;color:var(--fg2)}
+.tri-break-r.act .tri-break-n,.tri-break-r.act .tri-break-c{color:#FA3C32;font-weight:700}
+.tri-flag{font-size:8.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
+  padding:1px 6px;border-radius:2px;background:rgba(250,60,50,.18);color:#FA6B63}
+.tri-causes{margin-top:12px;max-width:520px}
+.tri-cause{display:flex;gap:9px;font-size:11.5px;padding:2px 0;color:var(--fg2)}
+.tri-cause-n{font-family:var(--mono);font-weight:700;min-width:22px;color:var(--fg,#d4d4d4)}
+
+.tri-tbl{width:100%;border-collapse:collapse;font-size:11.5px;table-layout:auto}
+.tri-tbl th{text-align:left;padding:6px 9px;font-size:9px;font-weight:700;
+  letter-spacing:.07em;text-transform:uppercase;color:var(--fg2);
+  border-bottom:1px solid var(--line,#2a2a2e)}
+.tri-tbl td{padding:7px 9px;border-bottom:1px solid var(--line,#2a2a2e);vertical-align:top}
+.tri-cmd{font-family:var(--mono);font-size:11px;color:var(--fg,#d4d4d4);white-space:nowrap}
+.tri-why{color:var(--fg2);line-height:1.4}
+.tri-act{color:var(--fg2);line-height:1.4}
+.tri-reg{font-weight:700}
+.tri-cat{display:inline-block;padding:1px 7px;border-radius:2px;font-size:9.5px;
+  font-weight:700;background:rgba(145,143,148,.2);color:var(--fg2);white-space:nowrap}
+.tri-cat[data-act="1"]{background:rgba(250,60,50,.18);color:#FA6B63}
+.tri-open,.tri-base,.tri-copy{font-family:var(--sans,system-ui);font-size:10px;
+  font-weight:650;padding:3px 9px;border-radius:3px;cursor:pointer;
+  border:1px solid var(--line,#2a2a2e);background:#0d0d10;color:var(--fg,#d4d4d4)}
+.tri-open:hover,.tri-base:hover,.tri-copy:hover{border-color:#D1D1D6}
+.tri-cell{text-align:center;font-size:10px}
+.tri-cell[data-s="pass"]{color:#50D267}
+.tri-cell[data-s="fail"]{color:#FA3C32;font-weight:700}
+.tri-cell[data-s="timeout"]{color:#FFCB30}
+.tri-cell[data-s="not-run"]{color:var(--fg3,var(--fg2));opacity:.6}
+
+.tri-detail td{background:#0a0a0c}
+.tri-d-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px 14px;
+  margin-bottom:10px}
+.tri-d-pair{display:flex;gap:7px;font-size:10.5px;min-width:0}
+.tri-d-k{color:var(--fg2);min-width:74px}
+.tri-d-v{color:var(--fg,#d4d4d4);font-family:var(--mono);overflow-wrap:anywhere}
+.tri-d-h{font-size:9px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--fg2);margin:10px 0 4px}
+.tri-d-pre{margin:0;padding:8px 10px;border-radius:4px;background:#111114;
+  border:1px solid var(--line,#2a2a2e);font-family:var(--mono);font-size:10.5px;
+  white-space:pre-wrap;overflow-wrap:anywhere;color:#9CDCFE;max-height:240px;overflow:auto}
+.tri-d-pre.err{color:#F48771}
+.tri-d-p{font-size:11px;color:var(--fg2);margin:0;line-height:1.45}
+.tri-foot{display:flex;gap:12px;align-items:center;justify-content:space-between;
+  margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#2a2a2e);flex-wrap:wrap}
+
 /* "What is openCenter": collapsed by default, because the fifth visit wants
    the command table and not the introduction. */
 .about{margin:0 0 12px;border:1px solid var(--line,#2a2a2e);border-radius:6px;
@@ -675,6 +749,11 @@ tr.colhead th.h-city{color:var(--c)}
 
     <div class="stats" id="stats"></div>
 
+    <!-- The band a developer reads first after a run. Hidden until something
+         has been run, because a row of zeros above an untouched page is noise
+         pretending to be information. -->
+    <div class="tsum hidden" id="tsum"></div>
+
     <!-- What the thing under test actually is, before the numbers about it.
          Collapsed by default: someone returning for the fifth time wants the
          command table, not the introduction. -->
@@ -748,6 +827,12 @@ tr.colhead th.h-city{color:var(--c)}
         <span class="muted" id="counts"></span>
       </div>
       <div id="commands"></div>
+
+      <!-- The last stage: failure triage. Everything above answers "what does
+           this CLI do"; this answers "what broke, whose fault is it, and how
+           do I see it again", which is the question you have once the running
+           has stopped. -->
+      <section class="triage hidden" id="triage"></section>
 
       <!-- At the end, where you are when the testing is done. There is an
            export in the header too, but nobody scrolls back up to find it. -->
@@ -883,6 +968,7 @@ async function start() {
 
   renderAbout((app.data || {}).overview);
   renderStats();
+  renderTriage();
   renderStrip();
   renderHowto();
   renderTabs();
@@ -1030,6 +1116,263 @@ function renderAbout(overview) {
     table.append(row);
   }
   box.append(table);
+}
+
+// --- failure triage ---------------------------------------------------------
+//
+// The last stage. Everything above answers "what does this CLI do"; this
+// answers "what broke, whose fault is it, and how do I see it again".
+//
+// The number a developer needs is not "4 failed". It is how many of those four
+// are openCenter's problem, which is a different number and has to be worked
+// out rather than counted.
+
+async function renderTriage() {
+  let report;
+  try {
+    report = await (await fetch("/api/results")).json();
+  } catch (error) {
+    return;
+  }
+  app.triage = report;
+
+  const band = $("tsum");
+  const panel = $("triage");
+  // Nothing has run: a row of zeros above an untouched page is noise
+  // pretending to be information.
+  if (!report.summary.executed) {
+    band.classList.add("hidden");
+    panel.classList.add("hidden");
+    return;
+  }
+  band.classList.remove("hidden");
+  panel.classList.remove("hidden");
+
+  renderTriageBand(band, report);
+  renderTriagePanel(panel, report);
+}
+
+function renderTriageBand(band, report) {
+  clear(band);
+  const summary = report.summary;
+
+  const build = el("div", "tsum-build");
+  build.append(el("span", "tsum-k", "Build under test"));
+  build.append(el("code", "tsum-v", report.build.version + " · " + report.build.platform));
+  band.append(build);
+
+  const cells = [
+    ["Executed", summary.executed + " / " + summary.total, ""],
+    ["Passed", String(summary.passed), summary.passed ? "ok" : ""],
+    ["Failed", String(summary.failed), summary.failed ? "bad" : ""],
+    // The two that mean openCenter is at fault, separated from the rest —
+    // this is the whole point of the band.
+    ["Regressions", String(summary.regressions), summary.regressions ? "bad" : ""],
+    ["Product defects", String(summary.product_defects), summary.product_defects ? "bad" : ""],
+    ["Environment", String(summary.environment_issues), summary.environment_issues ? "warn" : ""],
+    ["Expected", String(summary.expected_failures), ""],
+    ["Blocked", String(summary.blocked), ""],
+    ["Duration", Math.round(summary.duration_ms / 1000) + "s", ""],
+  ];
+  const grid = el("div", "tsum-grid");
+  for (const [label, value, tone] of cells) {
+    const cell = el("div", "tsum-cell" + (tone ? " " + tone : ""));
+    cell.append(el("div", "tsum-n", value));
+    cell.append(el("div", "tsum-l", label));
+    grid.append(cell);
+  }
+  band.append(grid);
+
+  if (summary.environments_affected && summary.environments_affected.length) {
+    band.append(el("div", "tsum-envs",
+      "Environments affected: " + summary.environments_affected.join(", ")));
+  }
+}
+
+function renderTriagePanel(panel, report) {
+  clear(panel);
+  panel.append(el("h2", "tri-h", "Test results"));
+
+  // The breakdown, as a sentence rather than a table. "4 failures, 2 of them
+  // ours" is the thing worth reading; the table underneath is the detail.
+  if (report.categories.length) {
+    const breakdown = el("div", "tri-break");
+    breakdown.append(el("div", "tri-break-t",
+      report.summary.failed + (report.summary.failed === 1 ? " failure" : " failures")));
+    for (const entry of report.categories) {
+      const row = el("div", "tri-break-r" + (entry.actionable ? " act" : ""));
+      row.append(el("span", "tri-break-n", String(entry.count)));
+      row.append(el("span", "tri-break-c", entry.category));
+      if (entry.actionable) row.append(el("span", "tri-flag", "investigate"));
+      breakdown.append(row);
+    }
+    panel.append(breakdown);
+  }
+
+  // Failures by cause, which answers "is this four problems or one".
+  if (report.causes.length) {
+    const causes = el("div", "tri-causes");
+    causes.append(el("div", "tri-sub", "Failures by cause"));
+    for (const cause of report.causes) {
+      const row = el("div", "tri-cause");
+      row.append(el("span", "tri-cause-n", String(cause.count)));
+      row.append(el("span", null, cause.group));
+      causes.append(row);
+    }
+    panel.append(causes);
+  }
+
+  // The main developer view.
+  if (report.failures.length) {
+    panel.append(el("div", "tri-sub", "Failed commands"));
+    const table = el("table", "tri-tbl");
+    const head = el("tr");
+    for (const title of ["Command", "Environment", "Cause", "Category",
+                         "Regression", "Suggested action", ""]) {
+      head.append(el("th", null, title));
+    }
+    table.append(head);
+
+    for (const failure of report.failures) {
+      const row = el("tr", "tri-row");
+      row.append(el("td", "tri-cmd", failure.command));
+      row.append(el("td", null, failure.environment + " · " + failure.mode));
+      row.append(el("td", "tri-why", failure.cause));
+      const category = el("td");
+      const chip = el("span", "tri-cat", failure.category);
+      chip.setAttribute("data-act", failure.regression || failure.category === "Product defect" ? "1" : "0");
+      category.append(chip);
+      row.append(category);
+      row.append(el("td", "tri-reg", failure.regression ? "Yes" : "No"));
+      row.append(el("td", "tri-act", failure.action));
+
+      const open = el("td");
+      const button = el("button", "tri-open", "Detail");
+      button.type = "button";
+      open.append(button);
+      row.append(open);
+      table.append(row);
+
+      // The detail panel, hidden until asked for. Everything needed to act on
+      // the failure without leaving the page.
+      const detail = el("tr", "tri-detail hidden");
+      const cell = el("td");
+      cell.colSpan = 7;
+      cell.append(triageDetail(failure));
+      detail.append(cell);
+      table.append(detail);
+
+      button.addEventListener("click", () => {
+        const hidden = detail.classList.contains("hidden");
+        detail.classList.toggle("hidden", !hidden);
+        button.textContent = hidden ? "Hide" : "Detail";
+      });
+    }
+    panel.append(table);
+  }
+
+  // The grid that separates a core defect from a provider-specific one.
+  if (report.matrix.length) {
+    panel.append(el("div", "tri-sub", "Environment matrix"));
+    panel.append(el("p", "tri-note",
+      "Only commands that failed somewhere. A row failing everywhere is a core " +
+      "defect; one failing in a single column is that provider's."));
+    const grid = el("table", "tri-tbl");
+    const head = el("tr");
+    head.append(el("th", null, "Command"));
+    for (const environment of report.environments) head.append(el("th", null, environment));
+    head.append(el("th", null, "Reading"));
+    grid.append(head);
+
+    for (const row of report.matrix) {
+      const line = el("tr");
+      line.append(el("td", "tri-cmd", row.command));
+      for (const environment of report.environments) {
+        const state = row.cells[environment] || "not run";
+        const cell = el("td", "tri-cell");
+        cell.setAttribute("data-s", state.replace(" ", "-"));
+        cell.append(el("span", null, state));
+        line.append(cell);
+      }
+      line.append(el("td", "tri-why", row.verdict));
+      grid.append(line);
+    }
+    panel.append(grid);
+  }
+
+  // Cleanup, and the control that decides what counts as a regression.
+  const foot = el("div", "tri-foot");
+  foot.append(el("span", "tri-note", report.cleanup.note));
+  const baseline = el("button", "tri-base", "Save as regression baseline");
+  baseline.type = "button";
+  baseline.title = "The next run compares against these results. A command that " +
+    "passes now and fails later is then reported as a regression.";
+  baseline.addEventListener("click", async () => {
+    baseline.disabled = true;
+    baseline.textContent = "Saving…";
+    try {
+      await fetch("/api/baseline", { method: "POST" });
+      baseline.textContent = "Baseline saved";
+    } catch (error) {
+      baseline.textContent = "Could not save";
+    }
+    setTimeout(() => {
+      baseline.disabled = false;
+      baseline.textContent = "Save as regression baseline";
+    }, 2000);
+  });
+  foot.append(baseline);
+  panel.append(foot);
+}
+
+function triageDetail(failure) {
+  const box = el("div", "tri-d");
+
+  const identity = el("div", "tri-d-grid");
+  for (const [key, value] of [
+    ["Test ID", failure.test_id],
+    ["Stage", failure.stage],
+    ["Exit code", String(failure.exit_code)],
+    ["Expected", failure.expected],
+    ["Actual", failure.actual],
+    ["Duration", failure.millis + "ms"],
+    ["Cause group", failure.cause_group],
+    ["Where", failure.where || "—"],
+  ]) {
+    const pair = el("div", "tri-d-pair");
+    pair.append(el("span", "tri-d-k", key));
+    pair.append(el("span", "tri-d-v", value));
+    identity.append(pair);
+  }
+  box.append(identity);
+
+  box.append(el("div", "tri-d-h", "Command executed"));
+  box.append(el("pre", "tri-d-pre", failure.executed));
+
+  if (failure.stdout) {
+    box.append(el("div", "tri-d-h", "stdout"));
+    box.append(el("pre", "tri-d-pre", failure.stdout));
+  }
+  if (failure.stderr) {
+    box.append(el("div", "tri-d-h", "stderr"));
+    box.append(el("pre", "tri-d-pre err", failure.stderr));
+  }
+
+  box.append(el("div", "tri-d-h", "Reproduce"));
+  const repro = el("pre", "tri-d-pre", failure.reproduce);
+  box.append(repro);
+  const copy = el("button", "tri-copy", "Copy");
+  copy.type = "button";
+  copy.addEventListener("click", () => {
+    navigator.clipboard.writeText(failure.reproduce);
+    copy.textContent = "Copied";
+    setTimeout(() => { copy.textContent = "Copy"; }, 1200);
+  });
+  box.append(copy);
+
+  box.append(el("div", "tri-d-h", "Suggested action"));
+  box.append(el("p", "tri-d-p", failure.action));
+  return box;
 }
 
 function renderHowto() {
@@ -1811,6 +2154,10 @@ async function runCommand(command) {
     updateOutcome(command.id, app.outcomes[key]);
     setRunButtons(false);
     paint();
+    // The triage view is a separate element from the table, so redrawing it
+    // does not disturb the scroll — but it does have to keep up, or the
+    // summary at the top would describe the run before this one.
+    renderTriage();
   }
 }
 

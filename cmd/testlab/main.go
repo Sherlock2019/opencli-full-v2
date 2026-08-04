@@ -241,6 +241,8 @@ func main() {
 	mux.HandleFunc("/api/reset", c.handleReset)
 	mux.HandleFunc("/api/credentials", c.handleCredentials)
 	mux.HandleFunc("/api/results.csv", c.handleCSV)
+	mux.HandleFunc("/api/results", c.handleResults)
+	mux.HandleFunc("/api/baseline", c.handleBaseline)
 	mux.HandleFunc("/api/kind", c.handleKind)
 
 	listener, err := net.Listen("tcp", *address)
@@ -667,11 +669,35 @@ func (c *console) handleCSV(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="opencenter-commands-`+
 		time.Now().Format("20060102-150405")+`.csv"`)
 
+	// The triage classification, so the export carries the same judgement the
+	// page shows. A CSV that omits it would leave whoever opens it doing the
+	// classification again by eye, which is the work this bench exists to do.
+	report := c.triage()
+	triaged := map[string]Failure{}
+	for _, failure := range report.Failures {
+		triaged[failure.Environment+"|"+failure.Command] = failure
+	}
+	environmentName := map[string]string{}
+	for _, environment := range c.catalogue.Environments {
+		environmentName[environment.ID] = environment.Name
+	}
+
 	writer := csv.NewWriter(w)
 	defer writer.Flush()
-	_ = writer.Write([]string{"at", "environment", "command", "invocation", "exit_code",
-		"result", "millis", "cause", "category", "location", "possible_causes",
-		"stdout", "stderr"})
+
+	// Every field the triage view shows, so the export is the whole report
+	// rather than a summary of it: build identity on each row, because a
+	// result is only meaningful against the binary that produced it and a
+	// spreadsheet gets separated from its context immediately.
+	_ = writer.Write([]string{
+		"at", "cli_version", "cli_commit", "platform",
+		"environment", "mode", "stage", "command", "invocation",
+		"exit_code", "result", "millis",
+		"triage_category", "cause_group", "cause", "suggested_action",
+		"regression", "expected", "actual", "reproduce",
+		"diagnosis_cause", "diagnosis_category", "location", "possible_causes",
+		"stdout", "stderr",
+	})
 
 	for _, outcome := range outcomes {
 		verdict := "ok"
@@ -693,14 +719,61 @@ func (c *console) handleCSV(w http.ResponseWriter, _ *http.Request) {
 			possible = strings.Join(reasons, " | ")
 		}
 
+		// A passing row has no triage entry, and that is correct — it carries
+		// empty judgement columns rather than a fabricated verdict.
+		failure := triaged[environmentName[outcome.Env]+"|"+outcome.Command]
+		regression := ""
+		if verdict != "ok" {
+			regression = "no"
+			if failure.Regression {
+				regression = "yes"
+			}
+		}
+		reproduce := failure.Reproduce
+		if reproduce == "" {
+			reproduce = c.binary + " " + outcome.Args
+		}
+
 		_ = writer.Write([]string{
-			outcome.At.Format(time.RFC3339), outcome.Env, outcome.Command,
-			"opencenter " + outcome.Args, strconv.Itoa(outcome.ExitCode), verdict,
+			outcome.At.Format(time.RFC3339),
+			report.Build.Version, report.Build.Commit, report.Build.Platform,
+			outcome.Env, failure.Mode, failure.Stage, outcome.Command,
+			"opencenter " + outcome.Args,
+			strconv.Itoa(outcome.ExitCode), verdict,
 			strconv.FormatInt(outcome.Millis, 10),
+			string(failure.Category), string(failure.CauseGroup),
+			c.redactor.String(failure.Cause), failure.Action,
+			regression, failure.Expected, failure.Actual,
+			c.redactor.String(reproduce),
 			cause, category, location, possible,
 			oneLine(c.redactor.String(outcome.Stdout)),
 			oneLine(c.redactor.String(outcome.Stderr)),
 		})
+	}
+
+	// A trailing summary block, so a reader who opens the file in a spreadsheet
+	// sees the totals without having to derive them from 97 rows.
+	_ = writer.Write(nil)
+	_ = writer.Write([]string{"SUMMARY"})
+	for _, line := range [][2]string{
+		{"cli version", report.Build.Version},
+		{"commit", report.Build.Commit},
+		{"binary", report.Build.Binary},
+		{"platform", report.Build.Platform},
+		{"executed", fmt.Sprintf("%d / %d", report.Summary.Executed, report.Summary.Total)},
+		{"passed", strconv.Itoa(report.Summary.Passed)},
+		{"failed", strconv.Itoa(report.Summary.Failed)},
+		{"regressions", strconv.Itoa(report.Summary.Regressions)},
+		{"product defects", strconv.Itoa(report.Summary.ProductDefects)},
+		{"environment issues", strconv.Itoa(report.Summary.EnvironmentIssues)},
+		{"expected failures", strconv.Itoa(report.Summary.ExpectedFailures)},
+		{"test bench defects", strconv.Itoa(report.Summary.BenchDefects)},
+		{"blocked", strconv.Itoa(report.Summary.Blocked)},
+		{"environments affected", strings.Join(report.Summary.Environments, "; ")},
+		{"duration ms", strconv.FormatInt(report.Summary.DurationMS, 10)},
+		{"sandboxes still on disk", strconv.Itoa(report.Cleanup.SandboxesOpen)},
+	} {
+		_ = writer.Write([]string{line[0], line[1]})
 	}
 }
 
