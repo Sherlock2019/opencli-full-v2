@@ -271,17 +271,20 @@ input:focus{outline:none;border-color:var(--vs-focus)}
 /* --- the command table -------------------------------------------------- */
 /* The stage colour runs down the left edge and through its heading, so which
    stage a row belongs to is answerable without reading anything. */
-.stage{border:1px solid var(--line);border-left:3px solid var(--c);border-radius:4px;
+.stage{border:1px solid var(--line);border-left:3px solid var(--fill);border-radius:4px;
   margin-bottom:8px;overflow:hidden;background:var(--panel)}
-.stage>summary{cursor:pointer;padding:6px 12px;font-weight:650;
-  background:color-mix(in srgb,var(--c) 13%,var(--panel2));
+/* The section band is a solid fill of the stage's colour, the same one its
+   step in the rail uses, so the eye can follow one to the other. */
+.stage>summary{cursor:pointer;padding:7px 12px;font-weight:700;
+  background:var(--fill);color:var(--on-fill);
   font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;display:flex;gap:9px;
-  align-items:center;list-style:none;color:var(--c)}
+  align-items:center;list-style:none}
 .stage>summary::-webkit-details-marker{display:none}
-.stage>summary::before{content:"▸";font-size:9px;color:var(--c);opacity:.75}
+.stage>summary::before{content:"▸";font-size:9px;color:var(--on-fill);opacity:.8}
 .stage[open]>summary::before{content:"▾"}
-.stage>summary .n{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none;
-  font-size:10.5px;color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);
+.stage>summary .n{margin-left:auto;font-weight:700;letter-spacing:0;text-transform:none;
+  font-size:10.5px;color:var(--on-fill);
+  background:color-mix(in srgb,var(--on-fill) 20%,transparent);
   padding:1px 8px;border-radius:2px}
 
 table{width:100%;border-collapse:collapse;table-layout:fixed}
@@ -393,14 +396,21 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
    are saturated mid-tones — bright enough to lose white, dark enough to
    trouble black — so each gets a very dark tint of its own hue, which reads
    as part of the colour rather than as ink dropped on it. */
-.step[data-stage="init"]      {--fill:#5AC8FA; --on-fill:#062231}
-.step[data-stage="configure"] {--fill:#1B7CFA; --on-fill:#03142C}
-.step[data-stage="validate"]  {--fill:#FFCB30; --on-fill:#332600}
-.step[data-stage="generate"]  {--fill:#FF9A2E; --on-fill:#331A00}
-.step[data-stage="deploy"]    {--fill:#50D267; --on-fill:#082C12}
-.step[data-stage="operate"]   {--fill:#FA2D5C; --on-fill:#30020E}
-.step[data-stage="teardown"]  {--fill:#FA3C32; --on-fill:#2E0502}
-.step                         {--fill:#918F94; --on-fill:#17161A}
+/* Set on any element carrying data-stage, so the rail step and the table's
+   section band for the same stage are the same colour. They were the rail in
+   iOS fills and the bands in VS Code tints, which made the two look like
+   unrelated things. */
+/* The fallback goes FIRST. `.step` and `[data-stage="init"]` have the same
+   specificity, so a fallback written last wins over every named stage and
+   turns the whole rail grey. That has now happened twice in this file. */
+.step,.stage             {--fill:#918F94; --on-fill:#17161A}
+[data-stage="init"]      {--fill:#5AC8FA; --on-fill:#062231}
+[data-stage="configure"] {--fill:#1B7CFA; --on-fill:#03142C}
+[data-stage="validate"]  {--fill:#FFCB30; --on-fill:#332600}
+[data-stage="generate"]  {--fill:#FF9A2E; --on-fill:#331A00}
+[data-stage="deploy"]    {--fill:#50D267; --on-fill:#082C12}
+[data-stage="operate"]   {--fill:#FA2D5C; --on-fill:#30020E}
+[data-stage="teardown"]  {--fill:#FA3C32; --on-fill:#2E0502}
 /* On a solid fill the number is a hole punched in it rather than another
    colour: a coloured chip on a coloured field is two colours competing. */
 .step .no{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;

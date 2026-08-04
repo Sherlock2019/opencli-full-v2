@@ -236,6 +236,22 @@ global.fetch = async (url) => ({
   if (/1[\s\S]*init/.test(flow)) ok("the steps are numbered");
   else fail("the steps are not numbered");
 
+  // A fallback --fill written after the named stages has the same specificity
+  // and wins over all of them, turning every stage grey. It has happened
+  // twice, both times found by looking at a screenshot rather than by any
+  // check, so the ordering is asserted here.
+  const css = html.split("<style>")[1].split("</style>")[0];
+  const fallbackAt = css.search(/\.step\s*,\s*\.stage\s*\{[^}]*--fill/);
+  const firstNamedAt = css.search(/\[data-stage="init"\]\s*\{[^}]*--fill/);
+  if (fallbackAt < 0 || firstNamedAt < 0) {
+    fail("could not find the stage fill rules", "the check needs updating");
+  } else if (fallbackAt < firstNamedAt) {
+    ok("the stage fill fallback is declared before the named stages");
+  } else {
+    fail("the stage fill fallback is declared AFTER the named stages",
+      "same specificity, so it wins and every stage renders grey");
+  }
+
   // The theme toggle has to switch, label itself by where it goes, and
   // remember. Pressing it is the only way to know it is wired.
   const themeButton = byId("theme");
