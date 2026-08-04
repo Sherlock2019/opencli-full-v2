@@ -161,6 +161,34 @@ steps:
     metaphor: >-
       The archive the finished drawings are filed in. Everyone building reads
       from it, so it has to exist before anything is drawn.
+    inputs:
+      - env: OPENCLI_GIT_PROVIDER
+        label: Git provider
+        kind: select
+        options: [github, gitlab, gitea, local]
+        default: local
+      - env: OPENCLI_GIT_REPOSITORY
+        label: GitOps repository URL
+        placeholder: file:///tmp/opencli-bench-gitops.git
+        default: file:///tmp/opencli-bench-gitops.git
+        help: >-
+          A file:// path needs no account and is the quickest way to see what
+          generation produces.
+      - env: OPENCLI_GIT_BRANCH
+        label: Branch
+        default: main
+      - env: OPENCLI_GIT_SSH_KEY
+        label: SSH key path
+        placeholder: ~/.ssh/id_ed25519
+        help: >-
+          Used for a git@ or ssh:// remote. Add the matching .pub to the
+          provider as a deploy key.
+      - env: OPENCLI_GIT_TOKEN
+        label: Write token
+        kind: secret
+        help: >-
+          Only for an https remote. An SSH remote uses the key above. Never
+          echoed back, and redacted from all output.
     check: |
       repo="${OPENCLI_GIT_REPOSITORY:-}"
       if [ -z "$repo" ]; then
@@ -196,6 +224,27 @@ steps:
     metaphor: >-
       Registering the plot. Whose name is on the deeds, what the street address
       is, and which district it sits in. It is filed once and does not move.
+    inputs:
+      - env: OPENCLI_ORG
+        label: Organisation name
+        default: myorg
+        help: >-
+          Permanent. A cluster cannot be moved to another organisation once
+          created.
+      - env: OPENCLI_CLUSTER
+        label: Cluster name
+        default: cluster1
+        help: Lowercase letters, digits and hyphens — it becomes a directory and a DNS label.
+      - env: OPENCLI_ENVIRONMENT
+        label: Environment
+        kind: select
+        options: [dev, staging, prod]
+        default: dev
+      - env: OPENCLI_PROVIDER
+        label: Target provider
+        kind: select
+        options: [openstack, kind, vsphere, baremetal, aws]
+        default: openstack
     check: |
       org="${OPENCLI_ORG:-myorg}"
       cluster="${OPENCLI_CLUSTER:-cluster1}"
@@ -235,6 +284,25 @@ steps:
     metaphor: >-
       The utilities you ask for before the street is dug up. Cheap to add on
       the plan, expensive to retrofit once the road is laid.
+    inputs:
+      - env: OS_REGION_NAME
+        label: Region
+        default: iad3
+        help: The service URLs are built from the cluster name and this.
+      - env: KEYCLOAK_ADMIN_PASSWORD
+        label: Keycloak admin password
+        kind: secret
+        help: Required before validate will pass, if Keycloak is enabled.
+      - env: GRAFANA_ADMIN_PASSWORD
+        label: Grafana admin password
+        kind: secret
+      - env: HARBOR_ADMIN_PASSWORD
+        label: Harbor admin password
+        kind: secret
+      - env: OPENCLI_SERVICE_URL_SUFFIX
+        label: URL suffix
+        default: k8s.opencenter.cloud
+        help: Headlamp needs no password; its URL is derived like the others.
     check: |
       org="${OPENCLI_ORG:-myorg}"
       cluster="${OPENCLI_CLUSTER:-cluster1}"

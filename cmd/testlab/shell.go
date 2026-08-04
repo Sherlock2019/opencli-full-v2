@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/opencenter-cloud/opencli-testbench/internal/cli"
+	"github.com/opencenter-cloud/opencli-testbench/internal/experimental"
 	"github.com/opencenter-cloud/opencli-testbench/internal/redact"
 )
 
@@ -96,7 +97,9 @@ func runShell(
 // deleted at the end of the run would be an elaborate way to achieve nothing.
 //
 // The text is always the catalogue's, never the caller's.
-func (c *console) streamShell(w http.ResponseWriter, r *http.Request, env, id, line string) {
+func (c *console) streamShell(
+	w http.ResponseWriter, r *http.Request, env, id, line string, extra []string,
+) {
 	c.mu.Lock()
 	if c.running {
 		c.mu.Unlock()
@@ -140,7 +143,8 @@ func (c *console) streamShell(w http.ResponseWriter, r *http.Request, env, id, l
 	// page said it had not.
 	//
 	// curl never saw it, because curl waits. Only the browser did.
-	result := runShellStreaming(r.Context(), line, homeDir(), os.Environ(), c.redactor, write)
+	result := runShellStreaming(
+		r.Context(), line, homeDir(), append(os.Environ(), extra...), c.redactor, write)
 
 	if result.Stdout == "" && result.Stderr == "" {
 		write("(no output)")
@@ -269,6 +273,62 @@ func (w *streamWriter) Write(data []byte) (int, error) {
 		w.emit(w.prefix + w.redactor.String(text))
 	}
 	return len(data), nil
+}
+
+// inputEnv turns the values a caller submitted into environment entries.
+//
+// This is the security boundary for the whole forms feature, and it works by
+// allowlist: a value is accepted only for a variable the step itself declares.
+// Without that, a request could set PATH, LD_PRELOAD or BASH_ENV and take over
+// the shell the command runs in — the values would still never be spliced into
+// the command text, and it would still be a complete compromise.
+//
+// Values are never interpreted. They are handed over as environment variables,
+// which the commands read with ${OPENCLI_ORG:-myorg}. A cluster name of
+// "; rm -rf ~" is a cluster name with an odd spelling, not a second command.
+func inputEnv(command Command, submitted map[string]string, redactor *redact.Redactor) []string {
+	if len(command.Inputs) == 0 || len(submitted) == 0 {
+		return nil
+	}
+
+	allowed := make(map[string]experimental.Input, len(command.Inputs))
+	for _, input := range command.Inputs {
+		allowed[input.Env] = input
+	}
+
+	var out []string
+	for name, value := range submitted {
+		input, ok := allowed[name]
+		if !ok {
+			// Silently dropped rather than refused: a page from a slightly
+			// older build may still send a field that has since been removed,
+			// and failing the whole run over it helps nobody.
+			continue
+		}
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		// A newline would let one value become several environment entries.
+		if strings.ContainsAny(value, "\x00\n\r") {
+			continue
+		}
+		if input.Secret() {
+			// Registered before the command runs, so it cannot appear in the
+			// streamed output even if the command echoes it back.
+			redactor.Add(value)
+		}
+		out = append(out, name+"="+value)
+	}
+	return out
+}
+
+// inputEnvFor is inputEnv for a caller that has not looked the command up yet.
+func inputEnvFor(c *console, env, id string, submitted map[string]string) []string {
+	command, known := c.lookupCommand(env, id)
+	if !known {
+		return nil
+	}
+	return inputEnv(command, submitted, c.redactor)
 }
 
 // lookupCommand finds a command in the loaded catalogue.

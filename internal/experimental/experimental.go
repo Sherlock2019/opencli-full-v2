@@ -59,7 +59,42 @@ type Command struct {
 	// the stored text up by id, because a shell string supplied by a caller
 	// and executed by the server is remote code execution, not a test bench.
 	Shell bool `yaml:"shell" json:"shell,omitempty"`
+	// Inputs are fields shown above the command, whose values are handed to it
+	// as environment variables.
+	//
+	// Environment variables rather than substitution into the command text,
+	// and that is the whole design. A cluster name typed into a form and
+	// spliced into a shell line is command injection with extra steps; the
+	// same value in the environment is inert, and the commands already read
+	// ${OPENCLI_ORG:-myorg} and friends. Nothing a user types ever becomes
+	// part of a command.
+	Inputs []Input `yaml:"inputs" json:"inputs,omitempty"`
 }
+
+// Input is one form field beside a command.
+type Input struct {
+	// Env is the variable the value is passed as, and doubles as the field's
+	// identity. The server accepts a value only for a variable the step itself
+	// declares — an allowlist, so a request cannot set PATH or LD_PRELOAD.
+	Env         string   `yaml:"env"         json:"env"`
+	Label       string   `yaml:"label"       json:"label"`
+	Kind        string   `yaml:"kind"        json:"kind,omitempty"`
+	Default     string   `yaml:"default"     json:"default,omitempty"`
+	Placeholder string   `yaml:"placeholder" json:"placeholder,omitempty"`
+	Options     []string `yaml:"options"     json:"options,omitempty"`
+	Help        string   `yaml:"help"        json:"help,omitempty"`
+}
+
+// Field kinds. A secret is masked, never echoed back to the page, and
+// registered for redaction before the command runs.
+const (
+	InputText   = "text"
+	InputSelect = "select"
+	InputSecret = "secret"
+)
+
+// Secret reports whether a field holds credential material.
+func (i Input) Secret() bool { return i.Kind == InputSecret }
 
 // Stage is an added band in the command table.
 type Stage struct {

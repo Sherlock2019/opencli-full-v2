@@ -380,6 +380,20 @@ td.rd.has-install{white-space:normal;overflow:visible}
   font-family:var(--mono);font-size:10.5px;white-space:pre-wrap;
   color:#9CDCFE;max-height:260px;overflow:auto}
 .instl-out:empty{display:none}
+/* The form beside a step that needs decisions rather than tools. */
+.pform{margin:7px 0 4px;padding:9px 10px;border-radius:4px;white-space:normal;
+  background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
+.pform-h{font-family:var(--sans,system-ui);font-size:10px;font-weight:700;
+  letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);margin-bottom:7px}
+.pfield{display:block;margin-bottom:8px}
+.pfield-l{display:block;font-family:var(--sans,system-ui);font-size:10.5px;
+  font-weight:600;color:var(--fg,#d4d4d4);margin-bottom:3px}
+.pfield-i{width:100%;box-sizing:border-box;padding:5px 7px;border-radius:3px;
+  border:1px solid var(--line,#2a2a2e);background:#0d0d10;color:var(--fg,#d4d4d4);
+  font-family:var(--mono);font-size:11px}
+.pfield-i:focus{outline:none;border-color:#D1D1D6}
+.pfield-h{display:block;font-family:var(--sans,system-ui);font-size:9.5px;
+  color:var(--fg2);margin-top:3px;line-height:1.4}
 /* Prerequisite tags, coloured by name and reusing the task palette. */
 .need{display:inline-block;padding:0 7px;border-radius:2px;font-size:9.5px;font-weight:650;
   margin-right:3px;white-space:nowrap;color:var(--n);
@@ -1299,6 +1313,56 @@ function commandRows(command, outcome) {
 
   // The fix, beside the check that finds it missing. Shown and never run:
   // these are the only lines on the page that need root.
+  // Form fields for the steps that need decisions rather than tools.
+  //
+  // Values go to the server as environment variables, keyed by the name the
+  // field declares, and the commands read them with ${OPENCLI_ORG:-myorg}.
+  // Nothing typed here is ever spliced into a command, so a cluster name of
+  // "; rm -rf ~" is a badly-chosen name and not a second command.
+  if ((command.inputs || []).length) {
+    ready.classList.add("has-install");
+    const form = el("div", "pform");
+    form.append(el("div", "pform-h", "Fill these in, then Run"));
+
+    for (const input of command.inputs) {
+      const field = el("label", "pfield");
+      field.append(el("span", "pfield-l", input.label || input.env));
+
+      let control;
+      if (input.kind === "select") {
+        control = el("select", "pfield-i");
+        for (const option of input.options || []) {
+          const node = el("option", null, option);
+          node.value = option;
+          if (option === input.default) node.selected = true;
+          control.append(node);
+        }
+      } else {
+        control = el("input", "pfield-i");
+        // A secret is masked, has no default, and is never sent back to the
+        // page by the server — a default on a password field is a password
+        // that leaks by construction.
+        control.type = input.kind === "secret" ? "password" : "text";
+        control.placeholder = input.placeholder || "";
+        if (input.kind !== "secret" && input.default) control.value = input.default;
+      }
+      control.setAttribute("data-env", input.env);
+      field.append(control);
+      if (input.help) field.append(el("span", "pfield-h", input.help));
+      form.append(field);
+    }
+    ready.append(form);
+    // Read at press time rather than on change, so a half-typed field never
+    // becomes a stored value.
+    ready.__inputs = () => {
+      const values = {};
+      for (const node of form.querySelectorAll("[data-env]")) {
+        if (node.value) values[node.getAttribute("data-env")] = node.value;
+      }
+      return values;
+    };
+  }
+
   if (command.install) {
     ready.classList.add("has-install");
     const fix = el("details", "instl");
@@ -1344,6 +1408,7 @@ function commandRows(command, outcome) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             env: app.env, command: command.id, args: command.ready, part: "install",
+            inputs: ready.__inputs ? ready.__inputs() : {},
           }),
         });
         out.textContent = await streamInto(response, out);

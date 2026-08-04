@@ -56,6 +56,7 @@ type stageStep struct {
 	Setup    string   `yaml:"setup"`
 	Risk     string   `yaml:"risk"`
 	Needs    []string `yaml:"needs"`
+	Inputs   []Input  `yaml:"inputs"`
 }
 
 // Risk levels for a setup command.
@@ -152,6 +153,7 @@ func loadQuickstart(root string) (*Stage, error) {
 			Install:  strings.TrimRight(step.Setup, "\n"),
 			Risk:     risk,
 			Shell:    true,
+			Inputs:   step.Inputs,
 		})
 	}
 	return stage, nil

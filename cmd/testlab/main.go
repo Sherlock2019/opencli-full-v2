@@ -105,6 +105,10 @@ type Command struct {
 	// read the same, which is the wrong amount of hesitation for "install
 	// mise" and for "apt install as root" to share.
 	Risk string `json:"risk,omitempty"`
+
+	// Inputs are the form fields shown above this row's commands. Their values
+	// are passed as environment variables, never substituted into the command.
+	Inputs []experimental.Input `json:"inputs,omitempty"`
 }
 
 // Outcome is what happened when a command was run.
@@ -356,6 +360,7 @@ func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 					Install: command.Install,
 					Shell:   command.Shell,
 					Risk:    command.Risk,
+					Inputs:  command.Inputs,
 				})
 			}
 		}
@@ -444,6 +449,10 @@ func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
 		// "check" (the default) or "install". A name, not a command — the
 		// text still comes from the catalogue.
 		Part string `json:"part"`
+		// Inputs are the form values beside a prerequisite step, keyed by the
+		// environment variable each one is passed as. Filtered against the
+		// step's own declared fields before any of it reaches a process.
+		Inputs map[string]string `json:"inputs"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -470,15 +479,17 @@ func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
 		// precise message rather than hanging. Refusing to try turned a
 		// working button into no button on the guess that it might not work.
 		// The output explains the sudo case when it comes up.
-		c.streamShell(w, r, request.Env, request.Command, command.Install)
+		c.streamShell(w, r, request.Env, request.Command, command.Install,
+			inputEnv(command, request.Inputs, c.redactor))
 		return
 	}
 
-	c.stream(w, r, request.Env, request.Command, request.Args)
+	c.stream(w, r, request.Env, request.Command, request.Args,
+		inputEnvFor(c, request.Env, request.Command, request.Inputs)...)
 }
 
 // stream runs one command and writes its output as it arrives.
-func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args string) {
+func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args string, extra ...string) {
 	c.mu.Lock()
 	if c.running {
 		c.mu.Unlock()
@@ -522,7 +533,9 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 	if command, known := c.lookupCommand(env, id); known && command.Shell {
 		write("$ " + command.Ready)
 		write("")
-		result = runShell(r.Context(), command.Ready, box.Work, box.Env(), c.redactor)
+		// The sandbox environment plus whatever the step's own form supplied.
+		result = runShell(r.Context(), command.Ready, box.Work,
+			append(box.Env(), extra...), c.redactor)
 	} else {
 		fields := splitArgs(args)
 		write("$ opencenter " + strings.Join(fields, " "))
