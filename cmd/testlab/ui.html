@@ -1761,7 +1761,20 @@ async function runCommand(command) {
     app.running = false;
     const info = await (await fetch("/api/catalogue")).json();
     app.outcomes = info.outcomes || {};
+
+    // Rebuilding the table replaces every node in it, including the row being
+    // read, so the browser loses the element its scroll position was anchored
+    // to and drops to the top of the document. The top is stage 1, which is
+    // now Prerequisites — so pressing Run on anything appeared to throw you
+    // back to the start of the page. It did that before Prerequisites existed
+    // too; it just landed on Init and looked less wrong.
+    //
+    // Hold the position across the rebuild, and put the output back.
+    const y = (typeof window !== "undefined" && window.scrollY) ||
+      (document.documentElement && document.documentElement.scrollTop) || 0;
     renderCommands();
+    if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, y);
+    paint();
   }
 }
 
