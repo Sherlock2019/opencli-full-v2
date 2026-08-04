@@ -124,12 +124,12 @@
 [data-stage="validate"]  {--c:var(--vs-teal)}
 [data-stage="generate"]  {--c:var(--vs-yellow)}
 [data-stage="deploy"]    {--c:var(--vs-sage)}
-[data-stage="operate"]   {--c:#0E0E11}
+[data-stage="operate"]   {--c:#FA3C32}
 [data-stage="teardown"]  {--c:var(--vs-red)}
 
-/* Operate is black, so unlike the other stages it has no contrast against
+/* Teardown is black, so unlike the other stages it has no contrast against
    a dark rail. A hairline keeps its shape. */
-[data-stage="operate"]{border-color:#33333A}  /* operate-edge */
+[data-stage="teardown"]{border-color:#33333A}  /* black-stage-edge */
 
 /* Tasks are coloured by name so the same task keeps its colour in every
    stage — the colour means something rather than being decoration. Ten
@@ -553,8 +553,8 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 [data-stage="validate"]  {--fill:#FFCB30; --on-fill:#332600}
 [data-stage="generate"]  {--fill:#FF9A2E; --on-fill:#331A00}
 [data-stage="deploy"]    {--fill:#50D267; --on-fill:#082C12}
-[data-stage="operate"]   {--fill:#0E0E11; --on-fill:#EDEDF0}
-[data-stage="teardown"]  {--fill:#FA3C32; --on-fill:#2E0502}
+[data-stage="operate"]   {--fill:#FA3C32; --on-fill:#FFF1F0}
+[data-stage="teardown"]  {--fill:#0E0E11; --on-fill:#EDEDF0}
 /* Added by config/experimental-stages.yaml rather than read out of the
    binary, so it takes a colour outside the seven and says EXPERIMENTAL. */
 [data-stage="kafka"]     {--fill:#BF5AF2; --on-fill:#2A0838}
@@ -615,9 +615,9 @@ tr.colhead th.h-city{color:var(--c)}
 .howto .gate-note{margin:7px 0 0;font-size:11px;color:var(--fg3);
   border-top:1px dashed var(--line);padding-top:6px}
 @media(max-width:900px){.howto ol{columns:1}}
-.step .cnt{float:right;font-size:10px;font-weight:700;color:var(--on-fill);
+.step .cnt{float:right;font-size:9px;font-weight:700;color:var(--on-fill);
   background:color-mix(in srgb,var(--on-fill) 20%,transparent);
-  border-radius:2px;padding:0 7px}
+  border-radius:2px;padding:0 4px}
 .flow-head{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--fg3);
   font-weight:700;margin:0 0 6px}
 
@@ -1641,8 +1641,15 @@ function commandRows(command, outcome) {
 
   const action = el("td", "ac");
   const run = el("button", "run primary", "Run");
+  // type="button" explicitly. A <button> with no type defaults to submit, and
+  // one of those inside a form navigates the page.
+  run.type = "button";
   run.disabled = app.running || (command.mutating && !app.data.mutate_allowed);
   if (command.mutating && !app.data.mutate_allowed) run.title = "needs " + app.data.mutate_gate + "=1";
+  // Tagged so a run can disable and re-enable the buttons in place rather than
+  // rebuilding the table to do it.
+  run.setAttribute("data-run-for", command.id);
+  if (command.mutating && !app.data.mutate_allowed) run.setAttribute("data-gated", "1");
   run.addEventListener("click", () => runCommand(command));
   action.append(run);
   row.append(action);
@@ -1712,11 +1719,34 @@ function renderDiagnosis(diagnosis) {
   return box;
 }
 
+// setRunButtons enables or disables every Run button in place.
+//
+// One command runs at a time, so pressing Run has to grey out the rest. Doing
+// that by rebuilding the table was the whole bug: it replaced every node the
+// instant you clicked, the document collapsed, the browser clamped the scroll
+// to the top, and the top is stage 1 — Prerequisites.
+function setRunButtons(disabled) {
+  const buttons = [];
+  const visit = (node) => {
+    if (!node) return;
+    if (node.getAttribute && node.getAttribute("data-run-for")) buttons.push(node);
+    for (const child of (node.children || [])) visit(child);
+  };
+  visit($("commands"));
+  for (const button of buttons) {
+    // A row that needs the mutation gate stays disabled either way; re-enabling
+    // it here would offer a button the server is going to refuse.
+    if (button.getAttribute("data-gated") === "1") { button.disabled = true; continue; }
+    button.disabled = disabled;
+  }
+}
+
 async function runCommand(command) {
   const key = app.env + "|" + command.id;
   app.running = true;
   app.output[key] = "";
-  renderCommands();
+  // In place. Nothing is destroyed, so the page stays where it is.
+  setRunButtons(true);
 
   const paint = () => {
     const rows = collectDetailRows();
@@ -1779,6 +1809,7 @@ async function runCommand(command) {
     // dot, and the counts in the header. Both are updated in place, nothing is
     // destroyed, and there is no scroll position to lose.
     updateOutcome(command.id, app.outcomes[key]);
+    setRunButtons(false);
     paint();
   }
 }
