@@ -196,6 +196,15 @@ button.big{padding:9px 16px;font-size:13.5px;font-weight:600}
 .stats .s .v{font-size:20px;font-weight:750;letter-spacing:-.02em;
   font-variant-numeric:tabular-nums;color:var(--c,var(--fg))}
 .stats .s .k{font-size:11px;color:var(--fg3);margin-top:1px}
+
+/* The export bar at the foot of the page. */
+.endbar{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:20px 0 10px;
+  padding:15px 17px;background:var(--panel);border:1px solid var(--line);
+  border-top:3px solid var(--accent);border-radius:4px}
+.endbar-text{flex:1;min-width:0}
+.endbar-text b{display:block;font-size:13.5px;font-weight:650}
+.endbar-text span{display:block;font-size:11.5px;color:var(--fg2);margin-top:2px}
+.endbar button{white-space:nowrap}
 .title .ver{font-family:var(--mono);font-size:11px;color:var(--fg3)}
 .title .right{margin-left:auto;display:flex;gap:8px;align-items:center}
 
@@ -617,6 +626,16 @@ tr.colhead th.h-city{color:var(--c)}
         <span class="muted" id="counts"></span>
       </div>
       <div id="commands"></div>
+
+      <!-- At the end, where you are when the testing is done. There is an
+           export in the header too, but nobody scrolls back up to find it. -->
+      <div class="endbar">
+        <div class="endbar-text">
+          <b>Export all test results</b>
+          <span id="export-summary"></span>
+        </div>
+        <button class="primary big" id="export-all">⤓  Export all test results (CSV)</button>
+      </div>
     </section>
   </main>
 </div>
@@ -1146,6 +1165,18 @@ function renderCommands() {
   }
 
   $("counts").textContent = shown + " shown · " + ok + " ok · " + bad + " failed";
+
+  // Say what the export will contain, so pressing it is not a guess.
+  const ran = Object.keys(app.outcomes || {}).length;
+  const summary = $("export-summary");
+  if (summary) {
+    summary.textContent = ran
+      ? "One row per run: " + ran + " so far, with the exit code, timing, and the " +
+        "cause and possible causes of anything that failed."
+      : "Nothing has run yet. Press Run on any command above.";
+  }
+  const exportButton = $("export-all");
+  if (exportButton) exportButton.disabled = ran === 0;
 }
 
 function commandRows(command, outcome) {
@@ -1440,6 +1471,7 @@ function wire() {
     }
   });
   $("csv").addEventListener("click", () => { window.location.href = "/api/results.csv"; });
+  $("export-all").addEventListener("click", () => { window.location.href = "/api/results.csv"; });
   $("reset").addEventListener("click", async () => {
     await fetch("/api/reset", { method: "POST" });
     app.outcomes = {}; app.output = {};
