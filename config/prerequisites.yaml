@@ -2,8 +2,10 @@
 #
 # `check` is run live by the console and by `bench preflight`. Every check is
 # read-only: it asks whether something is present or reachable and changes
-# nothing. `install` is the command that fixes it, shown but never run for you
-# unless `install_safe: true`.
+# nothing. `install` is the command that fixes it, and it is runnable too —
+# from the command table's prerequisites stage, in your own HOME rather than
+# in the sandbox. `risk` says what it will touch and is derived from the
+# command text when this file does not say: safe, host, or root.
 #
 # `needed_for` maps an item to the environments in config/environments.yaml.
 # An environment refuses to start when one of its required items is missing,
@@ -17,16 +19,19 @@ stage:
   name: Prerequisites
   # Ahead of init: none of the seven lifecycle stages can run without these.
   before: init
-  # Outside the user's seven-colour lifecycle palette, deliberately. This
-  # stage is about the machine rather than about the cluster, and a colour
-  # from the lifecycle run would imply it is part of one.
-  colour: "#30B0C7"
-  on_colour: "#04222A"
+  # Light grey, outside the seven-colour lifecycle run. This stage is about
+  # the machine rather than about the cluster, and a lifecycle colour would
+  # imply it is a step in one. Lighter than the #918F94 fallback so
+  # "prerequisites" and "stage we could not identify" stay distinguishable.
+  colour: "#D1D1D6"
+  on_colour: "#1C1C1E"
   summary: >-
-    What has to exist on this machine before stage 1. Every row's Run button
-    runs a read-only check that answers "have I got this?". The install
-    command beside it is shown, never run — those need root, and a test bench
-    is not a package manager.
+    What has to exist on this machine before stage 1. Every row has two
+    commands and both run: the check answers "have I got this?", and the
+    setup beside it installs or configures the thing. Setup runs in your own
+    HOME rather than the sandbox, because installing a tool into a directory
+    that is deleted at the end of the run would achieve nothing. The button
+    says what it will touch.
 
 groups:
   - id: toolchain

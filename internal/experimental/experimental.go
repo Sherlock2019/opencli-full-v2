@@ -39,6 +39,18 @@ type Command struct {
 	// thing than a test bench. The check beside it is runnable precisely
 	// because it only ever reads.
 	Install string `yaml:"install" json:"install,omitempty"`
+	// Risk says what running the install command would touch, and decides the
+	// wording on its button:
+	//
+	//   safe  — reads only. "Run".
+	//   host  — writes under $HOME: a tool into ~/.local, a line into
+	//           ~/.bashrc, a key into ~/.ssh. "Run on the host".
+	//   root  — needs sudo. No Run button at all; the console has no terminal
+	//           to type a password into, so a button here would hang and then
+	//           fail, which is a worse answer than not offering one.
+	//
+	// Derived from the command text when the file does not say.
+	Risk string `yaml:"risk" json:"risk,omitempty"`
 	// Shell marks a command that is a shell line rather than arguments to the
 	// opencenter binary. Prerequisite checks are the only ones: asking
 	// "is kubectl installed?" cannot be phrased as an opencenter subcommand.
@@ -51,18 +63,18 @@ type Command struct {
 
 // Stage is an added band in the command table.
 type Stage struct {
-	ID           string    `yaml:"id"           json:"id"`
-	Name         string    `yaml:"name"         json:"name"`
-	Experimental bool      `yaml:"experimental" json:"experimental"`
-	After        string    `yaml:"after"        json:"after"`
+	ID           string `yaml:"id"           json:"id"`
+	Name         string `yaml:"name"         json:"name"`
+	Experimental bool   `yaml:"experimental" json:"experimental"`
+	After        string `yaml:"after"        json:"after"`
 	// Before places a stage ahead of the one it names. Prerequisites use it:
 	// checking whether git and kubectl exist belongs in front of `init`, not
 	// after teardown, because none of the seven stages can run without them.
-	Before string `yaml:"before" json:"before"`
-	Colour       string    `yaml:"colour"       json:"colour"`
-	OnColour     string    `yaml:"on_colour"    json:"on_colour"`
-	Summary      string    `yaml:"summary"      json:"summary"`
-	Commands     []Command `yaml:"commands"     json:"commands"`
+	Before   string    `yaml:"before" json:"before"`
+	Colour   string    `yaml:"colour"       json:"colour"`
+	OnColour string    `yaml:"on_colour"    json:"on_colour"`
+	Summary  string    `yaml:"summary"      json:"summary"`
+	Commands []Command `yaml:"commands"     json:"commands"`
 }
 
 type file struct {

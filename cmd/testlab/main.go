@@ -99,6 +99,12 @@ type Command struct {
 	// arguments, so the page does not print "opencenter command -v git" and
 	// the server does not try to run it as one.
 	Shell bool `json:"shell,omitempty"`
+
+	// Risk says what this row's install command would touch — safe, host or
+	// root — and decides the wording on its button. Without it every button
+	// read the same, which is the wrong amount of hesitation for "install
+	// mise" and for "apt install as root" to share.
+	Risk string `json:"risk,omitempty"`
 }
 
 // Outcome is what happened when a command was run.
@@ -349,6 +355,7 @@ func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 					// Shown beside the check, never wired to Run.
 					Install: command.Install,
 					Shell:   command.Shell,
+					Risk:    command.Risk,
 				})
 			}
 		}
@@ -433,6 +440,10 @@ func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
 		Env     string `json:"env"`
 		Command string `json:"command"`
 		Args    string `json:"args"`
+		// Part selects which of a prerequisite row's two commands to run:
+		// "check" (the default) or "install". A name, not a command — the
+		// text still comes from the catalogue.
+		Part string `json:"part"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -443,6 +454,26 @@ func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
 			mutateGate+"=1 to allow it.", http.StatusForbidden)
 		return
 	}
+
+	if request.Part == "install" {
+		command, known := c.lookupCommand(request.Env, request.Command)
+		if !known || command.Install == "" {
+			http.Error(w, "no install command for "+request.Command, http.StatusNotFound)
+			return
+		}
+		// Every prerequisite runs, including the ones needing root.
+		//
+		// The first version refused those, reasoning that the console has no
+		// terminal for a password prompt. That was wrong twice over: sudo is
+		// frequently passwordless on a lab machine, in which case it simply
+		// works; and where it is not, sudo fails in milliseconds with a
+		// precise message rather than hanging. Refusing to try turned a
+		// working button into no button on the guess that it might not work.
+		// The output explains the sudo case when it comes up.
+		c.streamShell(w, r, request.Env, request.Command, command.Install)
+		return
+	}
+
 	c.stream(w, r, request.Env, request.Command, request.Args)
 }
 

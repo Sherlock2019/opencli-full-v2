@@ -118,7 +118,7 @@
    they are assigned by hand. Comment green is deliberately dim in this theme
    and unreadable as a heading, so deploy takes number-sage instead. */
 .stage,.step             {--c:var(--vs-lightblue)}
-[data-stage="prerequisites"] {--c:var(--vs-teal)}
+[data-stage="prerequisites"] {--c:#D1D1D6}
 [data-stage="init"]      {--c:var(--vs-blue)}
 [data-stage="configure"] {--c:var(--vs-purple)}
 [data-stage="validate"]  {--c:var(--vs-teal)}
@@ -364,6 +364,22 @@ td.rd.has-install{white-space:normal;overflow:visible}
   font-family:var(--mono);font-size:10.5px;white-space:pre-wrap;
   color:var(--fg,#d4d4d4);overflow-x:auto}
 .instl-note{color:var(--fg2);font-size:10px;font-style:italic}
+.instl-bar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.instl-btn{font-family:var(--sans,system-ui);font-size:10.5px;font-weight:650;
+  padding:4px 10px;border-radius:3px;cursor:pointer;
+  border:1px solid var(--line,#2a2a2e);background:var(--panel,#1b1b1f);color:var(--fg,#d4d4d4)}
+.instl-btn:hover{border-color:#D1D1D6}
+.instl-btn:disabled{opacity:.55;cursor:default}
+/* Near-black on a vivid fill. White on these would fail contrast, which this
+   page has already had to be corrected for twice. */
+.instl-btn.go[data-risk="safe"]{background:#D1D1D6;color:#1C1C1E;border-color:#D1D1D6}
+.instl-btn.go[data-risk="host"]{background:#FFCB30;color:#332600;border-color:#FFCB30}
+.instl-btn.go[data-risk="root"]{background:#FA3C32;color:#FFF1F0;border-color:#FA3C32}
+.instl-out{margin:4px 0 0;padding:8px 10px;border-radius:4px;min-height:0;
+  background:#0d0d10;border:1px solid var(--line,#2a2a2e);
+  font-family:var(--mono);font-size:10.5px;white-space:pre-wrap;
+  color:#9CDCFE;max-height:260px;overflow:auto}
+.instl-out:empty{display:none}
 /* Prerequisite tags, coloured by name and reusing the task palette. */
 .need{display:inline-block;padding:0 7px;border-radius:2px;font-size:9.5px;font-weight:650;
   margin-right:3px;white-space:nowrap;color:var(--n);
@@ -472,7 +488,7 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 /* Outside the seven-colour lifecycle run on purpose: this stage is about the
    machine, not about the cluster, and a lifecycle colour would imply it is a
    step in one. */
-[data-stage="prerequisites"] {--fill:#30B0C7; --on-fill:#04222A}
+[data-stage="prerequisites"] {--fill:#D1D1D6; --on-fill:#1C1C1E}
 [data-stage="init"]      {--fill:#5AC8FA; --on-fill:#062231}
 [data-stage="configure"] {--fill:#1B7CFA; --on-fill:#03142C}
 [data-stage="validate"]  {--fill:#FFCB30; --on-fill:#332600}
@@ -1245,6 +1261,33 @@ function commandRows(command, outcome) {
   name.title = command.short || command.id;
   row.append(name);
 
+  // streamInto writes a streaming response into a node as it arrives.
+  //
+  // Same shape as the main Run button's reader, and the same fallback for the
+  // same reason: response.body is null in more situations than it looks, and
+  // when getReader() threw, the throw was swallowed and the button appeared
+  // dead. Output arriving all at once is a far smaller problem than output
+  // never arriving.
+  async function streamInto(response, node) {
+    if (!response.ok) {
+      return await response.text();
+    }
+    if (response.body && typeof response.body.getReader === "function") {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        text += decoder.decode(chunk.value, { stream: true });
+        node.textContent = text;
+        node.scrollTop = node.scrollHeight;
+      }
+      return text;
+    }
+    return await response.text();
+  }
+
   // A prerequisite check is a shell line, so it must not be printed as though
   // it were a subcommand: "opencenter command -v git" is not a thing anyone
   // could run, and showing it would teach the wrong command to whoever copies
@@ -1259,12 +1302,71 @@ function commandRows(command, outcome) {
   if (command.install) {
     ready.classList.add("has-install");
     const fix = el("details", "instl");
-    fix.append(el("summary", null, "how to install it"));
-    const block = el("pre", "instl-cmd", command.install.trim());
-    fix.append(block);
-    const note = el("div", "instl-note",
-      "Copy and run this yourself. The console will not run it for you.");
-    fix.append(note);
+    fix.append(el("summary", null, "set it up"));
+    fix.append(el("pre", "instl-cmd", command.install.trim()));
+
+    // Every one of these runs. The button says what it will touch, because
+    // "install mise" and "apt install as root" deserve different amounts of
+    // hesitation from whoever is about to press them.
+    const bar = el("div", "instl-bar");
+
+    const copy = el("button", "instl-btn", "Copy");
+    copy.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigator.clipboard.writeText(command.install.trim());
+      copy.textContent = "Copied";
+      setTimeout(() => { copy.textContent = "Copy"; }, 1200);
+    });
+    bar.append(copy);
+
+    const risk = command.risk || "host";
+    const label = risk === "root" ? "Run — needs root"
+      : risk === "host" ? "Run on the host"
+      : "Run";
+    const run = el("button", "instl-btn go", label);
+    run.setAttribute("data-risk", risk);
+    run.title = risk === "root"
+      ? "Uses sudo. Works if sudo is passwordless here; otherwise the output tells you to run it in your own terminal."
+      : "Runs on this machine, in your own HOME — not in the throwaway sandbox.";
+
+    const out = el("pre", "instl-out", "");
+    run.addEventListener("click", async (event) => {
+      event.preventDefault();
+      run.disabled = true;
+      const was = run.textContent;
+      run.textContent = "Running…";
+      out.textContent = "";
+      try {
+        // `part` names which of the row's two commands to run. The text
+        // itself is never sent — the server looks it up by id.
+        const response = await fetch("/api/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            env: app.env, command: command.id, args: command.ready, part: "install",
+          }),
+        });
+        out.textContent = await streamInto(response, out);
+      } catch (error) {
+        out.textContent = String(error);
+      } finally {
+        run.disabled = false;
+        run.textContent = was;
+      }
+    });
+    bar.append(run);
+
+    const copyOut = el("button", "instl-btn", "Copy output");
+    copyOut.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigator.clipboard.writeText(out.textContent || "");
+      copyOut.textContent = "Copied";
+      setTimeout(() => { copyOut.textContent = "Copy output"; }, 1200);
+    });
+    bar.append(copyOut);
+
+    fix.append(bar);
+    fix.append(out);
     ready.append(fix);
   }
   row.append(ready);

@@ -3,7 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/opencenter-cloud/opencli-testbench/internal/cli"
@@ -39,9 +44,28 @@ func runShell(
 	command.Dir = dir
 	command.Env = env
 
+	// Nothing to read. An install script that asks a question — and several
+	// do — gets EOF and fails immediately, instead of waiting for an answer
+	// from a terminal that does not exist.
+	command.Stdin = nil
+
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr
+
+	// Without this, the timeout does not reliably end the call.
+	//
+	// CommandContext kills the direct child on cancellation, but Run() then
+	// waits for the output pipes to close, and any grandchild that inherited
+	// them holds them open. `mise install kind` spawns a downloader; killing
+	// bash leaves the downloader with the pipe, and Run() blocks past the
+	// deadline indefinitely. This was measured, not theorised: the first
+	// version of this hung a test past four hundred seconds on a
+	// twenty-five second timeout.
+	//
+	// WaitDelay gives those pipes a bounded grace period and then gives up on
+	// them, so the deadline is real.
+	command.WaitDelay = 3 * time.Second
 
 	err := command.Run()
 
@@ -62,6 +86,113 @@ func runShell(
 		result.TimedOut = true
 	}
 	return result
+}
+
+// streamShell runs an install command and streams its output.
+//
+// Separate from stream() because an install is the one thing on this page that
+// deliberately changes the machine, and it runs in the user's own HOME rather
+// than in the throwaway sandbox — installing mise into a directory that is
+// deleted at the end of the run would be an elaborate way to achieve nothing.
+//
+// The text is always the catalogue's, never the caller's.
+func (c *console) streamShell(w http.ResponseWriter, r *http.Request, env, id, line string) {
+	c.mu.Lock()
+	if c.running {
+		c.mu.Unlock()
+		http.Error(w, "a command is already running", http.StatusConflict)
+		return
+	}
+	c.running = true
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.running = false
+		c.mu.Unlock()
+	}()
+
+	flusher, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+
+	write := func(text string) {
+		_, _ = io.WriteString(w, c.redactor.String(text)+"\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+
+	write("$ " + line)
+	write("")
+	write("--- this runs on your machine, in your own HOME, not in the sandbox ---")
+	write("")
+
+	// The real environment, not the sandbox's. An install has to land where
+	// the user's shell will find it afterwards.
+	result := runShell(r.Context(), line, homeDir(), os.Environ(), c.redactor)
+
+	for _, text := range splitLines(result.Stdout) {
+		write(text)
+	}
+	if result.Stderr != "" {
+		write("")
+		write("--- stderr ---")
+		for _, text := range splitLines(result.Stderr) {
+			write(text)
+		}
+	}
+	if result.Stdout == "" && result.Stderr == "" {
+		write("(no output)")
+	}
+	write("")
+	if result.TimedOut {
+		write("[did not return within 25s — an install that needs longer belongs in your own terminal]")
+	} else {
+		write(fmt.Sprintf("[exit %d · %dms]", result.ExitCode, result.Duration.Milliseconds()))
+	}
+	// sudo with no terminal fails in milliseconds with a message that reads
+	// like a bug in the bench unless somebody explains it. This is the one
+	// failure that is expected rather than exceptional.
+	combined := result.Stdout + result.Stderr
+	if strings.Contains(combined, "no tty present") ||
+		strings.Contains(combined, "a terminal is required") ||
+		strings.Contains(combined, "askpass") {
+		write("")
+		write("--- what happened ---")
+		write("sudo needs a password and the console has no terminal to type it into.")
+		write("Copy the command above into your own terminal and run it there, then")
+		write("press Run on the check to confirm. Everything that does not need root")
+		write("runs from here.")
+	}
+
+	if result.ExitCode == 0 {
+		write("")
+		write("Now press Run on the check above to confirm it took effect.")
+		// A shell that has already started will not see a new PATH entry, and
+		// somebody watching a successful install followed by a failing check
+		// deserves to know why before they conclude the install lied.
+		write("A new tool on PATH may need a new shell before the check finds it.")
+	}
+
+	c.mu.Lock()
+	c.outcomes[env+"|"+id+"|install"] = Outcome{
+		Command: id + " (install)", Env: env, Args: line,
+		Stdout: result.Stdout, Stderr: result.Stderr,
+		ExitCode: result.ExitCode, Millis: result.Duration.Milliseconds(),
+		TimedOut: result.TimedOut, At: time.Now(),
+	}
+	c.mu.Unlock()
+}
+
+// homeDir is where an install runs. Falls back to the working directory rather
+// than failing: a missing HOME is odd but not a reason to refuse.
+func homeDir() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return home
+	}
+	return "."
 }
 
 // lookupCommand finds a command in the loaded catalogue.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -59,6 +60,44 @@ type prerequisiteItem struct {
 	NeededFor []string `yaml:"needed_for"`
 	Check     string   `yaml:"check"`
 	Install   string   `yaml:"install"`
+	Risk      string   `yaml:"risk"`
+}
+
+// Risk levels for an install command.
+const (
+	RiskSafe = "safe"
+	RiskHost = "host"
+	RiskRoot = "root"
+)
+
+// riskOf decides what an install command would touch.
+//
+// Derived rather than required, so twenty-two items did not each need
+// annotating by hand and a new one is classified correctly the moment it is
+// added. The file can still say `risk:` explicitly and that wins.
+//
+// The sudo test is deliberately crude and errs towards root: mistaking a safe
+// command for one needing a password shows a copy block instead of a button,
+// which is a small annoyance. The other mistake offers a button that hangs
+// waiting for a password nobody can type.
+func riskOf(install string) string {
+	if install == "" {
+		return RiskSafe
+	}
+	for _, line := range strings.Split(install, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if strings.Contains(trimmed, "sudo ") || strings.Contains(trimmed, "apt install") ||
+			strings.Contains(trimmed, "apt-get install") || strings.Contains(trimmed, "xcode-select") {
+			return RiskRoot
+		}
+	}
+	// Everything left writes under the user's own home: mise into ~/.local, a
+	// key into ~/.ssh, a profile line into ~/.bashrc. Runnable, but the button
+	// says so.
+	return RiskHost
 }
 
 // LoadPrerequisites builds the stage from config/prerequisites.yaml.
@@ -119,6 +158,10 @@ func LoadPrerequisites(root string) (*Stage, error) {
 			if item.Check == "" {
 				continue
 			}
+			risk := item.Risk
+			if risk == "" {
+				risk = riskOf(item.Install)
+			}
 			stage.Commands = append(stage.Commands, Command{
 				ID:    "prereq-" + item.ID,
 				Task:  group.Name,
@@ -132,6 +175,7 @@ func LoadPrerequisites(root string) (*Stage, error) {
 				Needs:    item.NeededFor,
 				Mutating: false,
 				Install:  item.Install,
+				Risk:     risk,
 				// A shell line, not opencenter arguments. `command -v kubectl`
 				// is not a subcommand of anything.
 				Shell: true,
