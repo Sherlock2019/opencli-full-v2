@@ -12,37 +12,48 @@
    opens this — below the fold. Here the four panels are one short strip and
    the command table starts immediately under it. */
 :root{
-  /* The iOS system palette, dark variant. Each stage, task and environment
-     gets its own colour from it, so the table reads as lit-up bands rather
-     than eighty identical grey rows. */
-  --ios-red:#FF453A;    --ios-orange:#FF9F0A; --ios-yellow:#FFD60A;
-  --ios-green:#30D158;  --ios-mint:#63E6E2;   --ios-teal:#40C8E0;
-  --ios-cyan:#64D2FF;   --ios-blue:#0A84FF;   --ios-indigo:#5E5CE6;
-  --ios-purple:#BF5AF2; --ios-pink:#FF375F;   --ios-brown:#AC8E68;
+  /* VS Code, Dark Modern. Surfaces first: editor, side bar, activity bar,
+     the two border weights, and the three text weights VS Code actually
+     uses — foreground, description, and disabled. */
+  --bg:#1F1F1F;      /* editor.background          */
+  --panel:#181818;   /* sideBar.background         */
+  --panel2:#252526;  /* input and hover surfaces   */
+  --line:#2B2B2B;    /* panel.border               */
+  --line2:#252526;   /* the quieter row rule       */
+  --fg:#CCCCCC;      /* foreground                 */
+  --fg2:#9D9D9D;     /* descriptionForeground      */
+  --fg3:#6E7681;     /* disabledForeground         */
 
-  --bg:#000000; --panel:#1C1C1E; --panel2:#2C2C2E; --line:#38383A; --line2:#2C2C2E;
-  --fg:#FFFFFF; --fg2:#EBEBF5C4; --fg3:#EBEBF58F;
-  --accent:var(--ios-blue); --ink:#FFFFFF;
-  --ok:var(--ios-green); --bad:var(--ios-red); --warn:var(--ios-orange);
-  --mono:"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  /* The colours are the syntax palette, so anyone who has looked at code in
+     this editor already knows what they mean: blue is a keyword, teal a
+     type, orange a string, green a comment, red an error. Reusing them for
+     stages and tasks means the page reads in a vocabulary you already have,
+     rather than in one it invents. */
+  --vs-blue:#569CD6;      /* keyword            */
+  --vs-lightblue:#9CDCFE; /* variable           */
+  --vs-teal:#4EC9B0;      /* type               */
+  --vs-yellow:#DCDCAA;    /* function           */
+  --vs-green:#6A9955;     /* comment            */
+  --vs-orange:#CE9178;    /* string             */
+  --vs-purple:#C586C0;    /* control keyword    */
+  --vs-red:#F44747;       /* error              */
+  --vs-sage:#B5CEA8;      /* number             */
+  --vs-tan:#D7BA7D;       /* regex / attribute  */
+  --vs-accent:#0078D4;    /* button.background  */
+  --vs-focus:#2F81F7;     /* focusBorder        */
+
+  --accent:var(--vs-accent); --ink:#FFFFFF;
+  /* Terminal green rather than comment green: comment green is deliberately
+     low-contrast, which is wrong for a pass indicator. */
+  --ok:#4EC9B0; --bad:var(--vs-red); --warn:var(--vs-tan);
+  --mono:"Cascadia Code","Consolas","Droid Sans Mono",monospace;
   --row:26px;
-}
-@media (prefers-color-scheme:light){:root{
-  /* The light variants are different hex values in Apple's palette, not the
-     same colours dimmed — the dark ones wash out on white. */
-  --ios-red:#FF3B30;    --ios-orange:#FF9500; --ios-yellow:#E6B400;
-  --ios-green:#34C759;  --ios-mint:#00C7BE;   --ios-teal:#30B0C7;
-  --ios-cyan:#32ADE6;   --ios-blue:#007AFF;   --ios-indigo:#5856D6;
-  --ios-purple:#AF52DE; --ios-pink:#FF2D55;   --ios-brown:#A2845E;
 
-  --bg:#F2F2F7; --panel:#FFFFFF; --panel2:#F2F2F7; --line:#D1D1D6; --line2:#E5E5EA;
-  /* Apple's secondary and tertiary label colours are 60% and 30% alpha.
-     Tertiary is meant for placeholder text, and at 30% it made the strip
-     bullets and the counts unreadable on white — so both are darkened here
-     rather than used as-is. */
-  --fg:#000000; --fg2:#3C3C43C4; --fg3:#3C3C438F;
-  --accent:var(--ios-blue); --ink:#FFFFFF;
-  --ok:var(--ios-green); --bad:var(--ios-red); --warn:var(--ios-orange);}}
+  /* Always dark. This is the editor's dark theme, not a theme that follows
+     the system — and it tells the browser to render scrollbars, form fields
+     and autofill dark to match, which no amount of CSS on the inputs does. */
+  color-scheme: dark;
+}
 
 /* Seven stages, seven colours, in the order work actually happens: blue to
    green as a cluster goes from nothing to running, red at teardown. */
@@ -50,28 +61,33 @@
    stage is the same colour in both places.
    The fallback goes first: these all have the same specificity, so a later
    .stage rule would win over [data-stage="init"] and turn everything cyan. */
-.stage,.step             {--c:var(--ios-cyan)}
-[data-stage="init"]      {--c:var(--ios-blue)}
-[data-stage="configure"] {--c:var(--ios-indigo)}
-[data-stage="validate"]  {--c:var(--ios-purple)}
-[data-stage="generate"]  {--c:var(--ios-teal)}
-[data-stage="deploy"]    {--c:var(--ios-green)}
-[data-stage="operate"]   {--c:var(--ios-orange)}
-[data-stage="teardown"]  {--c:var(--ios-red)}
+/* Seven stages, seven distinct syntax colours. The straight rename collapsed
+   several of these onto purple — indigo, purple and pink all map there — so
+   they are assigned by hand. Comment green is deliberately dim in this theme
+   and unreadable as a heading, so deploy takes number-sage instead. */
+.stage,.step             {--c:var(--vs-lightblue)}
+[data-stage="init"]      {--c:var(--vs-blue)}
+[data-stage="configure"] {--c:var(--vs-purple)}
+[data-stage="validate"]  {--c:var(--vs-teal)}
+[data-stage="generate"]  {--c:var(--vs-yellow)}
+[data-stage="deploy"]    {--c:var(--vs-sage)}
+[data-stage="operate"]   {--c:var(--vs-orange)}
+[data-stage="teardown"]  {--c:var(--vs-red)}
 
 /* Tasks are coloured by name so the same task keeps its colour in every
-   stage — the colour means something rather than being decoration. */
-.task[data-hue="0"]{--t:var(--ios-pink)}   .task[data-hue="1"]{--t:var(--ios-orange)}
-.task[data-hue="2"]{--t:var(--ios-yellow)} .task[data-hue="3"]{--t:var(--ios-green)}
-.task[data-hue="4"]{--t:var(--ios-mint)}   .task[data-hue="5"]{--t:var(--ios-cyan)}
-.task[data-hue="6"]{--t:var(--ios-blue)}   .task[data-hue="7"]{--t:var(--ios-indigo)}
-.task[data-hue="8"]{--t:var(--ios-purple)} .task[data-hue="9"]{--t:var(--ios-brown)}
-.task{--t:var(--ios-blue)}
+   stage — the colour means something rather than being decoration. Ten
+   distinct values, for the same reason as above. */
+.task[data-hue="0"]{--t:var(--vs-purple)}    .task[data-hue="1"]{--t:var(--vs-orange)}
+.task[data-hue="2"]{--t:var(--vs-yellow)}    .task[data-hue="3"]{--t:var(--vs-sage)}
+.task[data-hue="4"]{--t:var(--vs-teal)}      .task[data-hue="5"]{--t:var(--vs-lightblue)}
+.task[data-hue="6"]{--t:var(--vs-blue)}      .task[data-hue="7"]{--t:var(--vs-tan)}
+.task[data-hue="8"]{--t:var(--vs-red)}       .task[data-hue="9"]{--t:var(--vs-green)}
+.task{--t:var(--vs-blue)}
 
 /* One colour per environment, carried by the tab and the fixture bar. */
-.envtab[data-hue="0"]{--e:var(--ios-blue)}   .envtab[data-hue="1"]{--e:var(--ios-purple)}
-.envtab[data-hue="2"]{--e:var(--ios-orange)} .envtab[data-hue="3"]{--e:var(--ios-green)}
-.envtab{--e:var(--ios-blue)}
+.envtab[data-hue="0"]{--e:var(--vs-blue)}   .envtab[data-hue="1"]{--e:var(--vs-purple)}
+.envtab[data-hue="2"]{--e:var(--vs-orange)} .envtab[data-hue="3"]{--e:var(--vs-green)}
+.envtab{--e:var(--vs-blue)}
 
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;height:100%}
@@ -89,16 +105,16 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 .title .right{margin-left:auto;display:flex;gap:8px;align-items:center}
 
 .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
-  border:none;border-radius:10px;overflow:visible}
+  border:none;border-radius:4px;overflow:visible}
 /* What · Why · Where · How each take a colour, matching the four
    environment tabs so the whole page uses one vocabulary. */
-.strip section{background:var(--panel);padding:9px 12px 10px;border-radius:10px;
+.strip section{background:var(--panel);padding:9px 12px 10px;border-radius:4px;
   border:1px solid var(--line);border-top:3px solid var(--s)}
-.strip section:nth-child(1){--s:var(--ios-blue)}
-.strip section:nth-child(2){--s:var(--ios-purple)}
-.strip section:nth-child(3){--s:var(--ios-orange)}
-.strip section:nth-child(4){--s:var(--ios-green)}
-.strip section{--s:var(--ios-blue)}
+.strip section:nth-child(1){--s:var(--vs-blue)}
+.strip section:nth-child(2){--s:var(--vs-purple)}
+.strip section:nth-child(3){--s:var(--vs-orange)}
+.strip section:nth-child(4){--s:var(--vs-green)}
+.strip section{--s:var(--vs-blue)}
 .strip h2{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--s);
   margin:0 0 4px;font-weight:700}
 .strip li::marker{color:var(--s)}
@@ -109,54 +125,56 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 
 /* Every badge on the page is tinted, never grey. A grey badge next to six
    coloured ones reads as switched off. */
-.pill{display:inline-block;padding:1px 9px;border-radius:20px;font-size:10.5px;
+.pill{display:inline-block;padding:1px 9px;border-radius:2px;font-size:10.5px;
   font-weight:600;white-space:nowrap;border:1px solid transparent;
   color:var(--p);background:color-mix(in srgb,var(--p) 18%,transparent)}
-.pill{--p:var(--ios-blue)}
+.pill{--p:var(--vs-blue)}
 .pill.ok{--p:var(--ok)}
 .pill.bad{--p:var(--bad)}
 .pill.warn{--p:var(--warn)}
 /* The host badge and the read-only badge are facts about the machine, not
    results, so they take their own colours rather than the pass/fail ones. */
-.pill.host{--p:var(--ios-teal)}
-.pill.gate-off{--p:var(--ios-mint)}
+.pill.host{--p:var(--vs-teal)}
+.pill.gate-off{--p:var(--vs-teal)}
 
-/* iOS controls are pill-shaped and tinted rather than outlined. */
-button{font:inherit;font-size:12px;font-weight:600;cursor:pointer;border-radius:20px;
-  border:1px solid transparent;color:var(--accent);padding:4px 13px;
-  background:color-mix(in srgb,var(--accent) 15%,transparent)}
-button:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 26%,transparent)}
-button:active:not(:disabled){transform:scale(.96)}
-button:disabled{opacity:.35;cursor:not-allowed}
+/* VS Code controls are flat rectangles with a 2px radius, not pills, and a
+   secondary button is a filled grey rather than a tint of the accent. */
+button{font:inherit;font-size:12px;font-weight:400;cursor:pointer;border-radius:2px;
+  border:1px solid transparent;color:var(--fg);padding:4px 13px;
+  background:#313131}
+button:hover:not(:disabled){background:#3C3C3C}
+button:focus-visible{outline:1px solid var(--vs-focus);outline-offset:1px}
+button:disabled{opacity:.4;cursor:not-allowed}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button.primary:hover:not(:disabled){filter:brightness(1.1)}
-/* Filled, not tinted. As a tint this was green text on pale green — 1.8:1,
-   where 4.5:1 is the floor for text this size — on the one control that
-   appears on every row. */
-/* Filled, not tinted. As a tint this was green text on pale green - 1.8:1,
-   where 4.5:1 is the floor for text this size - on the one control that
-   appears on every row.
-   The label is near-black, not white: iOS green is a bright fill, and white
-   on it measures 2.0:1 while near-black measures about 10:1. */
-button.run{padding:2px 12px;font-size:11.5px;min-width:48px;
-  color:#052E13;background:var(--ios-green)}
-button.run:hover:not(:disabled){background:var(--ios-green);filter:brightness(1.12)}
-input[type=text],input[type=password]{font:inherit;font-size:12px;width:100%;padding:5px 10px;
-  border-radius:9px;background:var(--panel2);border:1px solid var(--line);color:var(--fg)}
-input:focus{outline:1.5px solid var(--accent);outline-offset:-1px}
+button.primary:hover:not(:disabled){background:#026EC1}
+/* Run is the primary action on every row, so it takes the accent fill the
+   editor uses for a primary button. It was previously a green fill, which
+   in this palette is comment-green — deliberately dim, and wrong for the
+   one control you are meant to press. */
+button.run{padding:2px 12px;font-size:11.5px;min-width:48px;font-weight:400;
+  color:#fff;background:var(--accent)}
+button.run:hover:not(:disabled){background:#026EC1}
+
+/* Inputs: the editor's own input surface and border, and a focus ring on
+   the border rather than an outline outside it. */
+input[type=text],input[type=password]{font:inherit;font-size:12px;width:100%;padding:4px 8px;
+  border-radius:2px;background:#313131;border:1px solid #3C3C3C;color:var(--fg)}
+input::placeholder{color:var(--fg3)}
+input:focus{outline:none;border-color:var(--vs-focus)}
 
 /* --- environment bar ---------------------------------------------------- */
 .envbar{position:sticky;top:0;z-index:10;background:var(--bg);
   border-bottom:1px solid var(--line);padding:8px 20px}
 .envbar .inner{max-width:1720px;margin:0 auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-/* Fully rounded, the way iOS segments are. Each environment keeps its own
-   colour whether selected or not, so the tab you are on is unmistakable. */
-.envtab{padding:5px 14px;border-radius:20px;border:1px solid var(--line);background:var(--panel);
-  cursor:pointer;font-weight:600;font-size:12px;display:flex;gap:7px;align-items:center;
-  color:var(--e)}
-.envtab:hover{background:color-mix(in srgb,var(--e) 12%,var(--panel))}
-.envtab[aria-selected="true"]{background:var(--e);border-color:var(--e);color:#fff;
-  box-shadow:0 1px 6px color-mix(in srgb,var(--e) 45%,transparent)}
+/* Editor tabs: square, flush, and the selected one marked by a coloured top
+   border and a lighter surface — exactly how VS Code shows the active file.
+   Each environment keeps its own colour so the tab is identifiable even when
+   it is not the one selected. */
+.envtab{padding:6px 14px;border-radius:0;border:none;border-top:2px solid transparent;
+  background:#2D2D2D;cursor:pointer;font-weight:400;font-size:12px;display:flex;gap:7px;
+  align-items:center;color:var(--fg3)}
+.envtab:hover{background:#333}
+.envtab[aria-selected="true"]{background:var(--bg);border-top-color:var(--e);color:var(--e)}
 .envtab .n{opacity:.65;font-weight:400;font-size:11px}
 .envbar .fix{font-family:var(--mono);font-size:11px;color:var(--fg3);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px}
@@ -171,7 +189,7 @@ input:focus{outline:1.5px solid var(--accent);outline-offset:-1px}
 /* --- the command table -------------------------------------------------- */
 /* The stage colour runs down the left edge and through its heading, so which
    stage a row belongs to is answerable without reading anything. */
-.stage{border:1px solid var(--line);border-left:3px solid var(--c);border-radius:10px;
+.stage{border:1px solid var(--line);border-left:3px solid var(--c);border-radius:4px;
   margin-bottom:8px;overflow:hidden;background:var(--panel)}
 .stage>summary{cursor:pointer;padding:6px 12px;font-weight:650;
   background:color-mix(in srgb,var(--c) 13%,var(--panel2));
@@ -182,7 +200,7 @@ input:focus{outline:1.5px solid var(--accent);outline-offset:-1px}
 .stage[open]>summary::before{content:"▾"}
 .stage>summary .n{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none;
   font-size:10.5px;color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);
-  padding:1px 8px;border-radius:20px}
+  padding:1px 8px;border-radius:2px}
 
 table{width:100%;border-collapse:collapse;table-layout:fixed}
 tr.task td{padding:7px 12px 3px;font-size:10px;letter-spacing:.09em;text-transform:uppercase;
@@ -197,18 +215,18 @@ td.nm{width:200px;font-family:var(--mono);font-size:11.5px;overflow:hidden;
 td.rd{font-family:var(--mono);font-size:11.5px;color:var(--fg2);overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 /* Prerequisite tags, coloured by name and reusing the task palette. */
-.need{display:inline-block;padding:0 7px;border-radius:20px;font-size:9.5px;font-weight:650;
+.need{display:inline-block;padding:0 7px;border-radius:2px;font-size:9.5px;font-weight:650;
   margin-right:3px;white-space:nowrap;color:var(--n);
   background:color-mix(in srgb,var(--n) 17%,transparent)}
-.need[data-hue="0"]{--n:var(--ios-pink)}   .need[data-hue="1"]{--n:var(--ios-orange)}
-.need[data-hue="2"]{--n:var(--ios-yellow)} .need[data-hue="3"]{--n:var(--ios-green)}
-.need[data-hue="4"]{--n:var(--ios-mint)}   .need[data-hue="5"]{--n:var(--ios-cyan)}
-.need[data-hue="6"]{--n:var(--ios-blue)}   .need[data-hue="7"]{--n:var(--ios-indigo)}
-.need[data-hue="8"]{--n:var(--ios-purple)} .need[data-hue="9"]{--n:var(--ios-brown)}
-.need{--n:var(--ios-blue)}
+.need[data-hue="0"]{--n:var(--vs-purple)}   .need[data-hue="1"]{--n:var(--vs-orange)}
+.need[data-hue="2"]{--n:var(--vs-yellow)} .need[data-hue="3"]{--n:var(--vs-green)}
+.need[data-hue="4"]{--n:var(--vs-teal)}   .need[data-hue="5"]{--n:var(--vs-lightblue)}
+.need[data-hue="6"]{--n:var(--vs-blue)}   .need[data-hue="7"]{--n:var(--vs-purple)}
+.need[data-hue="8"]{--n:var(--vs-purple)} .need[data-hue="9"]{--n:var(--vs-tan)}
+.need{--n:var(--vs-blue)}
 /* The mutation gate is always red — it is the one that can touch real
    infrastructure, and it should not blend in with the others. */
-.need.gate{--n:var(--ios-red)}
+.need.gate{--n:var(--vs-red)}
 td.nd{width:130px;color:var(--fg3);font-size:10.5px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 td.ac{width:60px;text-align:right;padding-right:12px}
@@ -219,52 +237,54 @@ td.ac{width:60px;text-align:right;padding-right:12px}
 .dot.bad{background:var(--bad);box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 22%,transparent)}
 .dot.warn{background:var(--warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 22%,transparent)}
 tr.out td{padding:0 12px 8px;border:none;background:var(--panel2)}
-pre.term{background:#000;color:#EBEBF5;border:1px solid var(--line);border-radius:9px;
+/* The integrated terminal's own colours: it is showing terminal output, so
+   it should look like the terminal in the editor this theme comes from.
+   No colour-scheme media query — the theme does not follow the system. */
+pre.term{background:#1E1E1E;color:#CCCCCC;border:1px solid var(--line);border-radius:2px;
   padding:9px 11px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;
   word-break:break-word;max-height:320px;overflow-y:auto;margin:0}
-@media(prefers-color-scheme:light){pre.term{background:#1C1C1E;color:#EBEBF5}}
 
 /* --- the diagnosis under a failed command ------------------------------- */
-.diag{margin-top:8px;border:1px solid var(--line);border-left:3px solid var(--ios-red);
-  border-radius:10px;padding:9px 12px 10px;
-  background:color-mix(in srgb,var(--ios-red) 7%,var(--panel))}
+.diag{margin-top:8px;border:1px solid var(--line);border-left:3px solid var(--vs-red);
+  border-radius:4px;padding:9px 12px 10px;
+  background:color-mix(in srgb,var(--vs-red) 7%,var(--panel))}
 .diag .lbl{display:block;font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;
   color:var(--fg3);font-weight:700;margin-bottom:3px}
-.diag .lbl .cat{margin-left:7px;padding:0 7px;border-radius:9px;letter-spacing:.04em;
-  font-weight:600;color:var(--ios-orange);
-  background:color-mix(in srgb,var(--ios-orange) 18%,transparent)}
-.diag-cause .txt{color:var(--ios-red);font-size:12.5px;font-family:var(--mono);
+.diag .lbl .cat{margin-left:7px;padding:0 7px;border-radius:2px;letter-spacing:.04em;
+  font-weight:600;color:var(--vs-orange);
+  background:color-mix(in srgb,var(--vs-orange) 18%,transparent)}
+.diag-cause .txt{color:var(--vs-red);font-size:12.5px;font-family:var(--mono);
   word-break:break-word;display:block}
 /* What · Where · Why get three different colours, so the three answers are
    distinguishable before any of them is read. */
-.diag-cause .lbl{color:var(--ios-red)}
-.diag-loc .lbl{color:var(--ios-yellow)}
-.diag-why .lbl{color:var(--ios-mint)}
+.diag-cause .lbl{color:var(--vs-red)}
+.diag-loc .lbl{color:var(--vs-yellow)}
+.diag-why .lbl{color:var(--vs-teal)}
 .diag-loc{margin-top:9px}
 .loc-grid{display:grid;grid-template-columns:max-content 1fr;gap:1px 12px;font-size:11.5px}
 .loc-grid .k{color:var(--fg3)}
-.loc-grid .v{font-family:var(--mono);color:var(--ios-yellow);word-break:break-all}
+.loc-grid .v{font-family:var(--mono);color:var(--vs-yellow);word-break:break-all}
 .diag-why{margin-top:9px}
 .diag-why ol{margin:0;padding-left:17px;font-size:12px}
 .diag-why li{margin-bottom:5px}
-.diag-why li::marker{color:var(--ios-mint);font-weight:700}
+.diag-why li::marker{color:var(--vs-teal);font-weight:700}
 .diag-why .why{color:var(--fg)}
 .diag-why .chk{margin-top:1px}
 .diag-why .chk .c{font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;
   color:var(--fg3);margin-right:6px}
-.diag-why .chk code{font-family:var(--mono);font-size:11px;color:var(--ios-cyan);
-  background:color-mix(in srgb,var(--ios-cyan) 12%,transparent);
-  padding:1px 6px;border-radius:6px;word-break:break-all}
+.diag-why .chk code{font-family:var(--mono);font-size:11px;color:var(--vs-lightblue);
+  background:color-mix(in srgb,var(--vs-lightblue) 12%,transparent);
+  padding:1px 6px;border-radius:4px;word-break:break-all}
 
-details.fold{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-top:14px}
+details.fold{border:1px solid var(--line);border-radius:4px;background:var(--panel);margin-top:14px}
 details.fold>summary{padding:8px 12px;cursor:pointer;font-weight:650;font-size:12px;color:var(--fg2)}
 details.fold .body{padding:0 12px 12px}
 .creds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
 .creds .n{display:block;font-family:var(--mono);font-size:10.5px;color:var(--fg3);margin-bottom:2px}
 /* Above the table rather than below it, so it reads as a prerequisite. */
 details.fold.creds-fold{margin-top:0;margin-bottom:12px;
-  border-left:3px solid var(--ios-teal)}
-details.fold.creds-fold>summary{color:var(--ios-teal)}
+  border-left:3px solid var(--vs-teal)}
+details.fold.creds-fold>summary{color:var(--vs-teal)}
 .muted{color:var(--fg3);font-size:11.5px}
 .hidden{display:none!important}
 
@@ -273,7 +293,7 @@ details.fold.creds-fold>summary{color:var(--ios-teal)}
 @media(max-width:1250px){.flow{grid-template-columns:repeat(4,1fr)}}
 @media(max-width:760px){.flow{grid-template-columns:repeat(2,1fr)}}
 .step{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--c);
-  border-radius:10px;padding:7px 10px 8px;cursor:pointer;text-align:left;font:inherit;
+  border-radius:4px;padding:7px 10px 8px;cursor:pointer;text-align:left;font:inherit;
   display:block;width:100%}
 .step:hover{background:color-mix(in srgb,var(--c) 9%,var(--panel))}
 .step .no{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;
@@ -302,56 +322,23 @@ tr.colhead th.h-plain{color:var(--fg2)}
 tr.colhead th.h-city{color:var(--c)}
 
 /* --- how to use this ---------------------------------------------------- */
-.howto{margin-top:10px;border:1px solid var(--line);border-left:3px solid var(--ios-cyan);
-  border-radius:10px;background:var(--panel);padding:9px 14px 10px}
+.howto{margin-top:10px;border:1px solid var(--line);border-left:3px solid var(--vs-lightblue);
+  border-radius:4px;background:var(--panel);padding:9px 14px 10px}
 .howto h2{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
-  color:var(--ios-cyan);margin:0 0 5px;font-weight:700}
+  color:var(--vs-lightblue);margin:0 0 5px;font-weight:700}
 .howto ol{margin:0;padding-left:18px;columns:2;column-gap:26px;font-size:11.5px;
   line-height:1.45;color:var(--fg2)}
 .howto li{margin-bottom:3px;break-inside:avoid}
 .howto li b{color:var(--fg);font-weight:650}
-.howto li::marker{color:var(--ios-cyan);font-weight:700}
+.howto li::marker{color:var(--vs-lightblue);font-weight:700}
 .howto .gate-note{margin:7px 0 0;font-size:11px;color:var(--fg3);
   border-top:1px dashed var(--line);padding-top:6px}
 @media(max-width:900px){.howto ol{columns:1}}
 .step .cnt{float:right;font-size:10px;font-weight:600;color:var(--c);
-  background:color-mix(in srgb,var(--c) 16%,transparent);border-radius:20px;padding:0 7px}
+  background:color-mix(in srgb,var(--c) 16%,transparent);border-radius:2px;padding:0 7px}
 .flow-head{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--fg3);
   font-weight:700;margin:0 0 6px}
 
-/* --- light-mode contrast ------------------------------------------------- */
-/* Last in the file on purpose. These rules have the same specificity as the
-   ones they correct, so anything after them would win.
-
-   The vivid colours are chosen to sit on black. Put the same hue as text on
-   a near-white tint and the contrast collapses — iOS yellow on pale yellow
-   is about 1.8:1, where small text needs 4.5:1. Mixing each hue toward black
-   keeps it recognisable and makes it readable, without hand-picking a second
-   value for all twelve. Dark mode is left alone: a vivid colour on near-black
-   is already well past the threshold. */
-@media (prefers-color-scheme:light){
-  .stage>summary       {color:color-mix(in srgb,var(--c) 72%,#000)}
-  .step .nm            {color:color-mix(in srgb,var(--c) 72%,#000)}
-  .step .cnt           {color:color-mix(in srgb,var(--c) 72%,#000)}
-  .step .knw b         {color:color-mix(in srgb,var(--ok) 66%,#000)}
-  tr.task td           {color:color-mix(in srgb,var(--t) 66%,#000)}
-  .need                {color:color-mix(in srgb,var(--n) 62%,#000)}
-  .envtab              {color:color-mix(in srgb,var(--e) 78%,#000)}
-  .strip h2            {color:color-mix(in srgb,var(--s) 80%,#000)}
-  .diag .lbl .cat      {color:color-mix(in srgb,var(--ios-orange) 62%,#000)}
-  .diag-loc .lbl       {color:color-mix(in srgb,var(--ios-yellow) 60%,#000)}
-  .loc-grid .v         {color:color-mix(in srgb,var(--ios-yellow) 52%,#000)}
-  .diag-why .lbl       {color:color-mix(in srgb,var(--ios-mint) 62%,#000)}
-  .diag-why li::marker {color:color-mix(in srgb,var(--ios-mint) 62%,#000)}
-  .diag-why .chk code  {color:color-mix(in srgb,var(--ios-cyan) 62%,#000)}
-  /* A selected tab and the Run button are solid fills, so they keep white.
-     iOS green is a light green: white on it is 2.2:1. Apple's own filled
-     green buttons use the dark variant, and that is what makes the label
-     readable rather than merely visible. */
-  .envtab[aria-selected="true"]{color:#fff}
-  button.run{color:#fff;background:#1E7B34}
-  button.run:hover:not(:disabled){background:#1E7B34;filter:brightness(1.15)}
-}
 </style>
 </head>
 <body>
@@ -454,7 +441,7 @@ async function boot() {
     // A throw in here used to leave a blank page with the reason only in the
     // browser console, which is the last place anyone looks.
     const banner = el("div");
-    banner.style.cssText = "margin:14px 20px;padding:10px 14px;border-radius:6px;" +
+    banner.style.cssText = "margin:14px 20px;padding:10px 14px;border-radius:4px;" +
       "background:rgba(240,104,95,.14);color:var(--bad);font-size:13px";
     banner.textContent = "The page failed to load: " + error +
       "  — if the binary was built before the last change, restart ./start.sh";
