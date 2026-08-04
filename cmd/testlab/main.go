@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/opencenter-cloud/opencli-testbench/internal/cli"
+	"github.com/opencenter-cloud/opencli-testbench/internal/experimental"
 	"github.com/opencenter-cloud/opencli-testbench/internal/redact"
 	"github.com/opencenter-cloud/opencli-testbench/internal/sandbox"
 	"github.com/opencenter-cloud/opencli-testbench/internal/spec"
@@ -82,6 +83,12 @@ type Command struct {
 	// command list changes.
 	Plain    string `json:"plain,omitempty"`
 	Metaphor string `json:"metaphor,omitempty"`
+
+	// Experimental marks a command that came from
+	// config/experimental-stages.yaml rather than from the binary's command
+	// tree. The page says which, so nobody mistakes the bench's opinion for
+	// the CLI's own structure.
+	Experimental bool `json:"experimental,omitempty"`
 }
 
 // Outcome is what happened when a command was run.
@@ -130,6 +137,14 @@ func main() {
 	}
 
 	catalogue, err := loadCatalogue(filepath.Join(root, "config", "commands.json"))
+	if err == nil {
+		if extra := addExperimental(catalogue, root); len(extra) > 0 {
+			for _, stage := range extra {
+				fmt.Printf("  experimental stage %q added after %q (%d commands)\n",
+					stage.Name, stage.After, len(stage.Commands))
+			}
+		}
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot read config/commands.json:", err)
 		fmt.Fprintln(os.Stderr, "generate it first:")
@@ -154,8 +169,16 @@ func main() {
 		for ci := range catalogue.Environments[ei].Commands {
 			command := &catalogue.Environments[ei].Commands[ci]
 			said := words.forCommand(command.ID)
-			command.Plain = said.Plain
-			command.Metaphor = said.Metaphor
+			// Only when the language file has something. An experimental
+			// command carries its own wording inline, and this loop used to
+			// overwrite it with an empty string — the descriptions were
+			// written, loaded, and then thrown away one step later.
+			if said.Plain != "" {
+				command.Plain = said.Plain
+			}
+			if said.Metaphor != "" {
+				command.Metaphor = said.Metaphor
+			}
 		}
 	}
 
@@ -205,8 +228,21 @@ func main() {
 		fmt.Printf("  %s=1 — commands may create real resources\n", mutateGate)
 	}
 	// A command added to the CLI tomorrow gets two blank columns. Say so here
-	// rather than letting them be quietly empty on the page.
-	if unwritten := words.missing(catalogue); len(unwritten) > 0 {
+	// rather than letting them be quietly empty on the page. Asked of the
+	// commands as loaded, so one carrying its wording inline does not get
+	// reported as missing it.
+	var unwritten []string
+	seenCommand := map[string]bool{}
+	for _, environment := range catalogue.Environments {
+		for _, command := range environment.Commands {
+			if seenCommand[command.ID] || command.Plain != "" {
+				continue
+			}
+			seenCommand[command.ID] = true
+			unwritten = append(unwritten, command.ID)
+		}
+	}
+	if len(unwritten) > 0 {
 		fmt.Printf("  %d command(s) have no plain-language description yet: %s\n",
 			len(unwritten), strings.Join(unwritten, ", "))
 	}
@@ -234,6 +270,54 @@ func loadCatalogue(path string) (*Catalogue, error) {
 		return nil, fmt.Errorf("no environments in the catalogue")
 	}
 	return catalogue, nil
+}
+
+// addExperimental folds config/experimental-stages.yaml into the catalogue:
+// extra bands in the table, in the position each one asks for.
+//
+// They are added rather than generated, so they carry Experimental and the
+// page can say which parts came from the binary and which came from us.
+func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
+	stages := experimental.Load(root)
+	if len(stages) == 0 {
+		return nil
+	}
+	catalogue.StageOrder = experimental.InsertOrder(catalogue.StageOrder, stages)
+
+	for ei := range catalogue.Environments {
+		environment := &catalogue.Environments[ei]
+		for _, stage := range stages {
+			for _, command := range stage.Commands {
+				catalogue.Environments[ei].Commands = append(environment.Commands, Command{
+					ID:    command.ID,
+					Name:  command.ID,
+					Task:  command.Task,
+					Stage: stage.ID,
+					Short: command.Short,
+					Needs: command.Needs,
+					// Nothing in an experimental stage may quietly mutate: it
+					// says so in the file, and the gate still decides.
+					Mutating: command.Mutating,
+					Ready: experimental.Reference(
+						command.Ready, catalogue.Org, environment.Cluster),
+					Plain:        command.Plain,
+					Metaphor:     command.Metaphor,
+					Experimental: true,
+				})
+			}
+		}
+	}
+	catalogue.TotalCommands = 0
+	seen := map[string]bool{}
+	for _, environment := range catalogue.Environments {
+		for _, command := range environment.Commands {
+			if !seen[command.ID] {
+				seen[command.ID] = true
+				catalogue.TotalCommands++
+			}
+		}
+	}
+	return stages
 }
 
 // --- handlers ---------------------------------------------------------------

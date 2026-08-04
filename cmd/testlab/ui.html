@@ -461,6 +461,15 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 [data-stage="deploy"]    {--fill:#50D267; --on-fill:#082C12}
 [data-stage="operate"]   {--fill:#FA2D5C; --on-fill:#30020E}
 [data-stage="teardown"]  {--fill:#FA3C32; --on-fill:#2E0502}
+/* Added by config/experimental-stages.yaml rather than read out of the
+   binary, so it takes a colour outside the seven and says EXPERIMENTAL. */
+[data-stage="kafka"]     {--fill:#BF5AF2; --on-fill:#2A0838}
+.stage>summary .exp{font-size:8.5px;font-weight:800;letter-spacing:.09em;
+  padding:1px 6px;border-radius:2px;margin-left:8px;
+  background:color-mix(in srgb,var(--on-fill) 26%,transparent);color:var(--on-fill)}
+.step .exp{font-size:8.5px;font-weight:800;letter-spacing:.08em;margin-left:6px;
+  padding:0 5px;border-radius:2px;
+  background:color-mix(in srgb,var(--on-fill) 24%,transparent);color:var(--on-fill)}
 /* On a solid fill the number is a hole punched in it rather than another
    colour: a coloured chip on a coloured field is two colours competing. */
 .step .no{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;
@@ -943,6 +952,10 @@ const STAGE_HELP = {
     do: "Remove everything that was built, and prove it is gone.",
     known: "destroy exits 0 and the provider lists nothing left behind.",
   },
+  kafka: {
+    do: "Enable Kafka, check the config holds, render the files, turn it off.",
+    known: "validate exits 0 with Kafka on, and the manifests validate.",
+  },
 };
 
 // --- the Kind cluster the deploy and day-two commands need ----------------
@@ -1061,6 +1074,12 @@ function renderFlow() {
     step.append(el("span", "nm", stage));
 
     const help = STAGE_HELP[stage];
+    // The rail row for an added stage carries the same mark as its band.
+    if ((environment().commands || []).some(
+        (command) => command.stage === stage && command.experimental)) {
+      step.append(el("span", "exp", "EXPERIMENTAL"));
+    }
+
     if (help) {
       step.append(el("span", "do", help.do));
       const known = el("span", "knw");
@@ -1117,6 +1136,11 @@ function renderCommands() {
 
     const summary = el("summary");
     summary.append(document.createTextNode(stage));
+    // A stage the binary did not declare says so. Someone reading this page
+    // should be able to tell the CLI's own structure from ours.
+    if (inStage.some((command) => command.experimental)) {
+      summary.append(el("span", "exp", "EXPERIMENTAL"));
+    }
     summary.append(el("span", "n", inStage.length));
     block.append(summary);
 
