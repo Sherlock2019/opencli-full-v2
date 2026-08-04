@@ -661,7 +661,7 @@ tr.colhead th.h-city{color:var(--c)}
     <!-- What the thing under test actually is, before the numbers about it.
          Collapsed by default: someone returning for the fifth time wants the
          command table, not the introduction. -->
-    <details class="about" id="about"></details>
+    <details class="about" id="about" open></details>
 
     <div class="strip" id="strip"></div>
 
@@ -905,6 +905,26 @@ function renderAbout(overview) {
   const box = clear($("about"));
   if (!overview) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
+
+  // Open unless the reader has closed it before.
+  //
+  // It was collapsed by default, on the reasoning that a fifth visit wants the
+  // command table rather than the introduction. That was wrong: the panel
+  // exists to be looked at, and somebody arriving for the first time found a
+  // heading and no diagram. Open by default, and a deliberate close is
+  // remembered — which serves the fifth visit too.
+  if (!box.__wired) {
+    box.__wired = true;
+    box.addEventListener("toggle", () => {
+      try { localStorage.setItem("about-open", box.open ? "1" : "0"); } catch (error) {}
+    });
+  }
+  let want = true;
+  try {
+    const stored = localStorage.getItem("about-open");
+    if (stored !== null) want = stored === "1";
+  } catch (error) {}
+  box.open = want;
 
   box.append(el("summary", "about-t", overview.title || "What is openCenter"));
   if (overview.lead) box.append(el("p", "about-l", overview.lead));
