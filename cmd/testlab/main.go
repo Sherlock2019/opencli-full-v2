@@ -233,6 +233,7 @@ func main() {
 	mux.HandleFunc("/", c.handlePage)
 	mux.HandleFunc("/api/catalogue", c.handleCatalogue)
 	mux.HandleFunc("/assets/city", c.handleAsset)
+	mux.HandleFunc("/api/city-image", c.handleAssetUpload)
 	mux.HandleFunc("/api/run", c.handleRun)
 	mux.HandleFunc("/api/fixture", c.handleFixture)
 	mux.HandleFunc("/api/reset", c.handleReset)

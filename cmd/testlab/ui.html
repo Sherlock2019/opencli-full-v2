@@ -390,7 +390,20 @@ td.rd.has-install{white-space:normal;overflow:visible}
   font-weight:700;letter-spacing:.02em;color:var(--fg,#d4d4d4)}
 .about-t:hover{color:#D1D1D6}
 .about-l{margin:0 14px 12px;font-size:12px;line-height:1.55;color:var(--fg2);max-width:80ch}
-.about-fig{margin:0 14px 14px}
+.about-fig{margin:0 14px 14px;border:1px solid var(--line,#2a2a2e);border-radius:5px}
+.about-figt{cursor:pointer;user-select:none;padding:7px 10px;font-size:10px;
+  font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--fg2)}
+.about-figt:hover{color:#D1D1D6}
+.about-shell{padding:0 10px 10px}
+.about-up{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:9px}
+.about-up-l{font-size:10.5px;font-weight:600;color:var(--fg2)}
+.about-up-i{font-size:10.5px;color:var(--fg2);max-width:100%}
+.about-up-i::file-selector-button{font-family:var(--sans,system-ui);font-size:10.5px;
+  font-weight:650;padding:4px 10px;margin-right:8px;border-radius:3px;cursor:pointer;
+  border:1px solid var(--line,#2a2a2e);background:var(--panel,#1b1b1f);color:var(--fg,#d4d4d4)}
+.about-up-i::file-selector-button:hover{border-color:#D1D1D6}
+.about-up-s{font-size:10px;color:var(--fg2);margin-top:6px;min-height:1em}
+.about-img.hidden{display:none}
 /* Scales down on a narrow window and never forces the page to scroll
    sideways, which a 1670px diagram otherwise would. */
 .about-img{display:block;width:100%;height:auto;max-width:100%;
@@ -929,18 +942,74 @@ function renderAbout(overview) {
   box.append(el("summary", "about-t", overview.title || "What is openCenter"));
   if (overview.lead) box.append(el("p", "about-l", overview.lead));
 
-  if (overview.image_url) {
-    const figure = el("figure", "about-fig");
-    const image = el("img", "about-img");
-    image.src = overview.image_url;
-    image.alt = overview.image_alt || "";
-    image.loading = "lazy";
-    // If the file disappears between the server finding it and the browser
-    // asking for it, drop the figure rather than leaving a broken icon.
-    image.addEventListener("error", () => figure.remove());
-    figure.append(image);
-    box.append(figure);
+  // The diagram: its own collapsible block, so it can be folded away without
+  // losing the table, and replaceable from here without touching the disk.
+  const fig = el("details", "about-fig");
+  fig.open = (() => {
+    try {
+      const stored = localStorage.getItem("about-img-open");
+      return stored === null ? true : stored === "1";
+    } catch (error) { return true; }
+  })();
+  fig.addEventListener("toggle", () => {
+    try { localStorage.setItem("about-img-open", fig.open ? "1" : "0"); } catch (error) {}
+  });
+  fig.append(el("summary", "about-figt", "Diagram"));
+
+  const shell = el("div", "about-shell");
+  const image = el("img", "about-img");
+  const status = el("div", "about-up-s", "");
+
+  function show(url) {
+    // The query defeats the cache. Without it, replacing the picture leaves
+    // the old one on screen and the upload looks like it did nothing.
+    image.src = url + "?v=" + Date.now();
+    image.classList.remove("hidden");
   }
+  image.alt = overview.image_alt || "";
+  image.loading = "lazy";
+  image.addEventListener("error", () => {
+    image.classList.add("hidden");
+    if (!status.textContent) {
+      status.textContent = "No diagram yet — choose an image below.";
+    }
+  });
+  if (overview.image_url) show(overview.image_url);
+  else {
+    image.classList.add("hidden");
+    status.textContent = "No diagram yet — choose an image below.";
+  }
+  shell.append(image);
+
+  const bar = el("div", "about-up");
+  const picker = el("input", "about-up-i");
+  picker.type = "file";
+  picker.accept = "image/png,image/jpeg,image/webp";
+  picker.addEventListener("change", async () => {
+    const file = picker.files && picker.files[0];
+    if (!file) return;
+    status.textContent = "Uploading " + file.name + "…";
+    try {
+      // The bytes and nothing else. The server names the file; there is no
+      // filename in this request to be tricked by.
+      const response = await fetch("/api/city-image", { method: "POST", body: file });
+      const text = await response.text();
+      if (!response.ok) { status.textContent = text.trim() || "Upload failed."; return; }
+      status.textContent = "Saved. " + Math.round(file.size / 1024) + " KB.";
+      show("/assets/city");
+      fig.open = true;
+    } catch (error) {
+      status.textContent = String(error);
+    } finally {
+      picker.value = "";
+    }
+  });
+  bar.append(el("span", "about-up-l", "Replace the diagram"));
+  bar.append(picker);
+  shell.append(bar);
+  shell.append(status);
+  fig.append(shell);
+  box.append(fig);
 
   const table = el("table", "about-tbl");
   const head = el("tr");
