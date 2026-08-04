@@ -170,9 +170,53 @@ global.window = { CSS: null, location: {} };
   if (shown >= 70) ok("the table shows " + shown + " commands");
   else fail("the table shows only " + counts, "expected the whole environment");
 
-  const readyLines = (body.match(/opencenter /g) || []).length;
-  if (readyLines >= 70) ok(readyLines + " ready-to-run lines rendered");
-  else fail("only " + readyLines + " ready-to-run lines", "every command needs one");
+  // Two kinds of ready line now, and they have to be counted separately.
+  //
+  // This used to count occurrences of "opencenter " and call the total "ready
+  // -to-run lines". That was accurate while every row invoked the binary. The
+  // prerequisites stage runs shell — `command -v git` is not a subcommand of
+  // anything — so those rows deliberately carry no prefix, and the old count
+  // silently fell short of the row count while still passing its own
+  // threshold. A check whose name stops matching what it measures is worse
+  // than no check: it reports success about something it is not looking at.
+  const cliLines = (body.match(/opencenter /g) || []).length;
+  if (cliLines >= 70) ok(cliLines + " opencenter invocations rendered");
+  else fail("only " + cliLines + " opencenter invocations", "every CLI command needs one");
+
+  // The prerequisite rows, which nothing verified until now.
+  //
+  // Asserted against the catalogue rather than against the served HTML: the
+  // command table is rendered in the browser from /api/catalogue, so none of
+  // these lines are in the document this check downloaded. That the rows
+  // reach the page at all is covered by check-run-button.js counting the
+  // buttons; what is checked here is that the data behind them is coherent.
+  const shellRows = first.commands.filter((c) => c.shell);
+  if (!shellRows.length) {
+    fail("no shell rows in the catalogue", "the prerequisites stage should supply them");
+  } else {
+    ok(shellRows.length + " prerequisite checks are shell lines, not CLI arguments");
+
+    // Every one offers both commands, which is the whole point of the stage.
+    const withoutInstall = shellRows.filter((c) => !c.install);
+    if (!withoutInstall.length) ok("every prerequisite offers a setup command too");
+    else fail(withoutInstall.length + " prerequisites have no setup command",
+      withoutInstall.slice(0, 3).map((c) => c.id).join(", "));
+
+    // Without a risk level every Run button reads the same, which is the
+    // wrong amount of hesitation for "install mise" and "apt install as root"
+    // to share. This shipped broken once already.
+    const unclassified = shellRows.filter((c) => !c.risk);
+    if (!unclassified.length) ok("every prerequisite setup declares what it touches");
+    else fail(unclassified.length + " prerequisites have no risk level",
+      "their Run buttons cannot say what they will change");
+
+    // A prerequisite check must never mutate: it is the one thing on the page
+    // that runs before anybody has agreed to anything.
+    const mutating = shellRows.filter((c) => c.mutating);
+    if (!mutating.length) ok("no prerequisite check is marked mutating");
+    else fail(mutating.length + " prerequisite checks claim to mutate",
+      mutating.slice(0, 3).map((c) => c.id).join(", "));
+  }
 
   // Commands are asked for per env, per stage AND per task. Stage was already
   // checked above; task was not, and a heading that is never asserted is a
