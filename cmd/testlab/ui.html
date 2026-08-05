@@ -458,6 +458,52 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .tri-d-p{font-size:11px;color:var(--fg2);margin:0;line-height:1.45}
 .tri-foot{display:flex;gap:12px;align-items:center;justify-content:space-between;
   margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#2a2a2e);flex-wrap:wrap}
+/* --- environment mode ---------------------------------------------------- */
+.envmode{margin:0 0 12px;padding:12px 14px;border-radius:6px;
+  background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
+.env-head{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.env-t{font-size:12px;font-weight:750}
+.env-badge{font-size:9px;font-weight:800;letter-spacing:.09em;padding:2px 8px;
+  border-radius:3px;background:rgba(145,143,148,.22);color:var(--fg2)}
+/* Emulated never wears the same colour as a passing real run. */
+.env-badge[data-emu="1"]{background:rgba(255,203,48,.2);color:#FFCB30}
+.env-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:7px}
+.env-opt{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:4px;
+  background:#0d0d10;border:1px solid var(--line,#2a2a2e);cursor:pointer}
+.env-opt.on{border-color:#FFCB30}
+.env-opt-t{display:flex;flex-direction:column;min-width:0}
+.env-opt-n{font-size:11.5px;font-weight:650;color:var(--fg,#d4d4d4)}
+.env-opt-d{font-size:10px;color:var(--fg2);line-height:1.35;margin-top:2px}
+.env-note{font-size:10.5px;color:var(--fg2);margin:9px 0 0}
+.env-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;
+  margin-top:11px}
+.env-pick-l{font-size:9.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--fg2);margin-bottom:4px}
+.env-sel{width:100%;padding:5px 7px;border-radius:3px;background:#0d0d10;
+  color:var(--fg,#d4d4d4);border:1px solid var(--line,#2a2a2e);font-size:11px}
+.env-pick-d{font-size:10px;color:var(--fg2);margin-top:4px;line-height:1.4}
+/* The warning. Yellow, full width, never collapsed. */
+.env-warn{margin-top:12px;padding:11px 13px;border-radius:5px;
+  background:rgba(255,203,48,.07);border:1px solid rgba(255,203,48,.35)}
+.env-warn-t{font-size:9.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
+  color:#FFCB30;margin-bottom:6px}
+.env-warn-l{font-size:11px;color:var(--fg,#d4d4d4);margin:0 0 9px;line-height:1.5;max-width:78ch}
+.env-facts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.env-fact{display:flex;gap:6px;padding:3px 9px;border-radius:3px;background:#0d0d10;
+  border:1px solid var(--line,#2a2a2e);font-size:10px}
+.env-fact-k{color:var(--fg2)}
+.env-fact-v{font-weight:700;color:#FA6B63}
+.env-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+.env-col-t{font-size:9.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--fg2);margin-bottom:5px}
+.env-y{font-size:10.5px;color:#50D267;line-height:1.5}
+.env-n{font-size:10.5px;color:var(--fg2);line-height:1.5;margin-bottom:2px}
+.env-n b{color:#FA6B63;font-weight:650}
+.env-ack{display:flex;gap:8px;align-items:flex-start;margin-top:11px;padding-top:10px;
+  border-top:1px solid rgba(255,203,48,.25);font-size:11px;
+  color:var(--fg,#d4d4d4);cursor:pointer;line-height:1.45}
+.env-block{margin-top:7px;font-size:10.5px;font-weight:650;color:#FA6B63}
+
 .tsum-bp{display:inline-flex;gap:5px;align-items:baseline;margin-right:14px}
 .tsum-bk{font-size:9px;color:var(--fg2);text-transform:uppercase;letter-spacing:.06em}
 /* Generated artifacts, and how they changed. */
@@ -775,6 +821,10 @@ tr.colhead th.h-city{color:var(--c)}
          pretending to be information. -->
     <div class="tsum hidden" id="tsum"></div>
 
+    <!-- Environment mode. Sits above everything a run touches, because it
+         changes what every result below it means. -->
+    <div class="envmode hidden" id="envmode"></div>
+
     <!-- What the thing under test actually is, before the numbers about it.
          Collapsed by default: someone returning for the fifth time wants the
          command table, not the introduction. -->
@@ -989,6 +1039,7 @@ async function start() {
 
   renderAbout((app.data || {}).overview);
   renderStats();
+  renderEnvMode();
   renderTriage();
   renderStrip();
   renderHowto();
@@ -1137,6 +1188,170 @@ function renderAbout(overview) {
     table.append(row);
   }
   box.append(table);
+}
+
+// --- environment mode -------------------------------------------------------
+//
+// What emulated mode is, said plainly because the panel below depends on not
+// overstating it: the real CLI, run with no provider credentials and no
+// provider endpoint. It does not simulate OpenStack. It proves configuration,
+// validation and generation, and it proves nothing about a real cloud.
+//
+// The warning is a panel, not a tooltip, and the acknowledgement is required
+// rather than advisory. A result that gets read later as "OpenStack passed"
+// when no OpenStack was ever contacted is the failure this exists to prevent.
+
+async function renderEnvMode() {
+  let data;
+  try {
+    data = await (await fetch("/api/emulation")).json();
+  } catch (error) {
+    return;
+  }
+  if (!data || !data.config || !data.state) return;
+  app.emulation = data;
+
+  const box = $("envmode");
+  if (!box) return;
+  clear(box).classList.remove("hidden");
+
+  const config = data.config;
+  const state = data.state;
+
+  const head = el("div", "env-head");
+  head.append(el("span", "env-t", "Environment mode"));
+  const badge = el("span", "env-badge", state.badge || "REAL");
+  badge.setAttribute("data-emu", state.emulated ? "1" : "0");
+  head.append(badge);
+  box.append(head);
+
+  // The four modes.
+  const modes = el("div", "env-modes");
+  for (const mode of config.modes) {
+    const option = el("label", "env-opt" + (mode.id === state.mode ? " on" : ""));
+    const radio = el("input", null);
+    radio.type = "radio";
+    radio.name = "envmode";
+    radio.checked = mode.id === state.mode;
+    radio.addEventListener("change", () => setEnvMode({ mode: mode.id }));
+    option.append(radio);
+    const text = el("span", "env-opt-t");
+    text.append(el("span", "env-opt-n", mode.name));
+    text.append(el("span", "env-opt-d", mode.detail));
+    option.append(text);
+    modes.append(option);
+  }
+  box.append(modes);
+
+  if (!state.emulated) {
+    box.append(el("p", "env-note",
+      "Commands run against the environment selected in the tabs below, with " +
+      "the credentials you have supplied."));
+    return;
+  }
+
+  // Provider and scenario, only once emulated is chosen.
+  const picks = el("div", "env-picks");
+  picks.append(pickerFor("Provider to emulate", config.providers, state.provider,
+    (id) => setEnvMode({ provider: id })));
+  picks.append(pickerFor("Scenario", config.scenarios, state.scenario,
+    (id) => setEnvMode({ scenario: id })));
+  box.append(picks);
+
+  box.append(warningPanel(config.warning, state));
+}
+
+function pickerFor(label, options, selected, onPick) {
+  const wrap = el("div", "env-pick");
+  wrap.append(el("div", "env-pick-l", label));
+  const select = el("select", "env-sel");
+  for (const option of options) {
+    const node = el("option", null, option.name);
+    node.value = option.id;
+    if (option.id === selected) node.selected = true;
+    select.append(node);
+  }
+  select.addEventListener("change", () => onPick(select.value));
+  wrap.append(select);
+  const chosen = options.filter((o) => o.id === selected)[0];
+  if (chosen && chosen.detail) wrap.append(el("div", "env-pick-d", chosen.detail));
+  return wrap;
+}
+
+// The warning. Shown in full, never behind a disclosure, because the whole
+// point is that it is read before anything runs.
+function warningPanel(warning, state) {
+  const panel = el("div", "env-warn");
+  panel.append(el("div", "env-warn-t", warning.title));
+  panel.append(el("p", "env-warn-l", warning.lead));
+
+  const facts = el("div", "env-facts");
+  for (const fact of warning.facts || []) {
+    const cell = el("div", "env-fact");
+    cell.append(el("span", "env-fact-k", fact.label));
+    cell.append(el("span", "env-fact-v", fact.value));
+    facts.append(cell);
+  }
+  panel.append(facts);
+
+  const columns = el("div", "env-cols");
+
+  const good = el("div", "env-col");
+  good.append(el("div", "env-col-t", "Tested reliably"));
+  for (const item of warning.reliable || []) {
+    good.append(el("div", "env-y", "✓ " + item));
+  }
+  columns.append(good);
+
+  const bad = el("div", "env-col");
+  bad.append(el("div", "env-col-t", "Not proven"));
+  for (const item of warning.not_proven || []) {
+    const row = el("div", "env-n");
+    row.append(el("b", null, "— " + item.label + ". "));
+    row.append(document.createTextNode(item.why));
+    bad.append(row);
+  }
+  columns.append(bad);
+  panel.append(columns);
+
+  // The gate. Every Run button stays disabled until this is ticked, and the
+  // server refuses independently — the checkbox is a courtesy, not the
+  // control.
+  const gate = el("label", "env-ack");
+  const tick = el("input", null);
+  tick.type = "checkbox";
+  tick.checked = !!state.acknowledged;
+  tick.addEventListener("change", () => setEnvMode({ acknowledged: tick.checked }));
+  gate.append(tick);
+  gate.append(el("span", null, warning.acknowledgement));
+  panel.append(gate);
+
+  if (!state.acknowledged) {
+    panel.append(el("div", "env-block",
+      "Commands are refused until this is acknowledged."));
+  }
+  return panel;
+}
+
+async function setEnvMode(change) {
+  const current = (app.emulation && app.emulation.state) || {};
+  const body = {
+    mode: change.mode !== undefined ? change.mode : current.mode,
+    provider: change.provider !== undefined ? change.provider : current.provider,
+    scenario: change.scenario !== undefined ? change.scenario : current.scenario,
+    acknowledged: change.acknowledged !== undefined
+      ? change.acknowledged : current.acknowledged,
+  };
+  try {
+    await fetch("/api/emulation", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (error) { /* the panel redraws from the server below regardless */ }
+  await renderEnvMode();
+  // Changing the mode drops the sandboxes, so the outcomes shown are no
+  // longer about the environment now selected.
+  renderTriage();
 }
 
 // --- failure triage ---------------------------------------------------------

@@ -133,8 +133,11 @@ type console struct {
 	spec        *spec.Spec
 	language    *language
 	longRunning *LongRunning
-	overview    *Overview
-	redactor    *redact.Redactor
+	// Environment mode: real, kind, emulated or configuration-only.
+	emulation      *Emulation
+	emulationState EmulationState
+	overview       *Overview
+	redactor       *redact.Redactor
 
 	mu       sync.Mutex
 	boxes    map[string]*sandbox.Sandbox // one sandbox per environment
@@ -222,6 +225,7 @@ func main() {
 		language:    words,
 		overview:    loadOverview(root),
 		longRunning: loadLongRunning(root),
+		emulation:   loadEmulation(root),
 		redactor:    redact.New(),
 		boxes:       map[string]*sandbox.Sandbox{},
 		outcomes:    map[string]Outcome{},
@@ -243,6 +247,7 @@ func main() {
 	mux.HandleFunc("/api/results.csv", c.handleCSV)
 	mux.HandleFunc("/api/results", c.handleResults)
 	mux.HandleFunc("/api/baseline", c.handleBaseline)
+	mux.HandleFunc("/api/emulation", c.handleEmulation)
 	mux.HandleFunc("/api/kind", c.handleKind)
 
 	listener, err := net.Listen("tcp", *address)
@@ -467,6 +472,15 @@ func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	// The environment mode can refuse a command before the gate is even
+	// consulted: an emulated run has nothing for a deploy to deploy to.
+	if command, known := c.lookupCommand(request.Env, request.Command); known {
+		if blocked, why := c.emulationBlocked(command); blocked {
+			http.Error(w, why, http.StatusForbidden)
+			return
+		}
+	}
+
 	if isMutating(request.Args) && os.Getenv(mutateGate) != "1" {
 		http.Error(w, "this command can change real infrastructure. Restart with "+
 			mutateGate+"=1 to allow it.", http.StatusForbidden)
@@ -563,7 +577,7 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 		// shell checks do not, and they are read-only by the contract at the
 		// top of config/quickstart.yaml.
 		result = runShell(r.Context(), command.Ready, homeDir(),
-			append(os.Environ(), extra...), c.redactor)
+			append(append(os.Environ(), c.emulationEnv()...), extra...), c.redactor)
 	} else {
 		fields := splitArgs(args)
 		write("$ opencenter " + strings.Join(fields, " "))
@@ -582,7 +596,10 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 		}
 
 		runner := &cli.Runner{
-			Binary: c.binary, Dir: box.Work, Env: box.Env(),
+			Binary: c.binary, Dir: box.Work,
+			// The emulated environment goes last so its blanked credentials
+			// win over anything the sandbox inherited.
+			Env:     append(box.Env(), c.emulationEnv()...),
 			Timeout: timeout, Redactor: c.redactor,
 		}
 		result = runner.Run(r.Context(), fields...)

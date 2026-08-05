@@ -80,6 +80,14 @@ const (
 // against a specific binary, so this travels with the report rather than
 // being something a reader has to remember.
 type Build struct {
+	// Mode is the environment the run happened in. A result that does not say
+	// whether a provider was contacted is a result nobody can weigh.
+	Mode     string `json:"mode"`
+	Badge    string `json:"badge"`
+	Emulated bool   `json:"emulated"`
+	Provider string `json:"emulated_provider,omitempty"`
+	Scenario string `json:"scenario,omitempty"`
+
 	Version  string `json:"version"`
 	Commit   string `json:"commit"`
 	Binary   string `json:"binary"`
@@ -337,8 +345,22 @@ func (c *console) triage() *Triage {
 
 	previous := c.previousRun()
 
+	// The mode the run happened in, so a reader can weigh the result. A report
+	// that does not say whether a provider was ever contacted is a report
+	// nobody can act on.
+	modeID, providerID, scenarioID, _ := c.emulationState.Current()
+	mode := Mode{ID: modeID, Badge: "REAL"}
+	if c.emulation != nil {
+		mode = c.emulation.Mode(modeID)
+	}
+
 	report := &Triage{
 		Build: Build{
+			Mode:     mode.Name,
+			Badge:    mode.Badge,
+			Emulated: mode.Emulated,
+			Provider: providerID,
+			Scenario: scenarioID,
 			Version:  c.catalogue.Version,
 			Commit:   commitOf(c.catalogue.Version),
 			Binary:   c.binary,
