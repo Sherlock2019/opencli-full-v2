@@ -458,6 +458,27 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .tri-d-p{font-size:11px;color:var(--fg2);margin:0;line-height:1.45}
 .tri-foot{display:flex;gap:12px;align-items:center;justify-content:space-between;
   margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#2a2a2e);flex-wrap:wrap}
+.tsum-bp{display:inline-flex;gap:5px;align-items:baseline;margin-right:14px}
+.tsum-bk{font-size:9px;color:var(--fg2);text-transform:uppercase;letter-spacing:.06em}
+/* Generated artifacts, and how they changed. */
+.tri-arts{max-height:200px;overflow:auto;border:1px solid var(--line,#2a2a2e);
+  border-radius:4px;background:#111114;padding:6px 8px}
+.tri-art{display:flex;gap:8px;align-items:baseline;padding:1px 0;font-size:10.5px}
+.tri-art-p{font-family:var(--mono);color:#9CDCFE;overflow-wrap:anywhere}
+.tri-art-b{color:var(--fg2);font-size:9.5px;margin-left:auto;white-space:nowrap}
+.tri-art-c{font-size:8.5px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;
+  padding:0 5px;border-radius:2px;white-space:nowrap}
+.tri-art-c[data-c="added"]{background:rgba(80,210,103,.18);color:#50D267}
+.tri-art-c[data-c="removed"]{background:rgba(250,60,50,.18);color:#FA6B63}
+.tri-art-c[data-c="changed"]{background:rgba(255,203,48,.18);color:#FFCB30}
+/* Cleanup: created / removed / remaining. */
+.tri-clean{display:flex;gap:8px;flex-wrap:wrap}
+.tri-clean-c{padding:7px 12px;border-radius:4px;background:#0d0d10;
+  border:1px solid var(--line,#2a2a2e);min-width:110px}
+.tri-clean-n{font-size:17px;font-weight:750;color:var(--fg,#d4d4d4)}
+.tri-clean-l{font-size:9.5px;color:var(--fg2);margin-top:2px}
+.tri-clean-p{margin-top:7px;display:flex;flex-direction:column;gap:3px;
+  font-family:var(--mono);font-size:10px;color:var(--fg2)}
 
 /* "What is openCenter": collapsed by default, because the fifth visit wants
    the command table and not the introduction. */
@@ -1174,9 +1195,22 @@ function renderTriageBand(band, report) {
   clear(band);
   const summary = report.summary;
 
+  // Build identity first, because a result without the binary that produced
+  // it is not reproducible — and this band gets screenshotted into tickets.
   const build = el("div", "tsum-build");
   build.append(el("span", "tsum-k", "Build under test"));
-  build.append(el("code", "tsum-v", report.build.version + " · " + report.build.platform));
+  for (const [key, value] of [
+    ["version", report.build.version],
+    ["commit", report.build.commit],
+    ["platform", report.build.platform],
+    ["binary", report.build.binary],
+  ]) {
+    if (!value) continue;
+    const pair = el("span", "tsum-bp");
+    pair.append(el("span", "tsum-bk", key));
+    pair.append(el("code", "tsum-v", value));
+    build.append(pair);
+  }
   band.append(build);
 
   const cells = [
@@ -1190,7 +1224,9 @@ function renderTriageBand(band, report) {
     ["Environment", String(summary.environment_issues), summary.environment_issues ? "warn" : ""],
     ["Expected", String(summary.expected_failures), ""],
     ["Blocked", String(summary.blocked), ""],
-    ["Duration", Math.round(summary.duration_ms / 1000) + "s", ""],
+    // "08m 42s", not "522s". The server formats it, so the CSV and the page
+    // cannot disagree about it.
+    ["Duration", summary.duration || "0s", ""],
   ];
   const grid = el("div", "tsum-grid");
   for (const [label, value, tone] of cells) {
@@ -1318,7 +1354,30 @@ function renderTriagePanel(panel, report) {
     panel.append(grid);
   }
 
-  // Cleanup, and the control that decides what counts as a regression.
+  // Cleanup: created against removed against still there. One number does not
+  // say whether two sandboxes is a leak or a session in progress.
+  panel.append(el("div", "tri-sub", "Cleanup"));
+  const clean = el("div", "tri-clean");
+  for (const [label, value] of [
+    ["Resources created", String(report.cleanup.resources_created || 0)],
+    ["Removed", String(report.cleanup.resources_removed || 0)],
+    ["Remaining", String(report.cleanup.resources_remaining || 0)],
+  ]) {
+    const cell = el("div", "tri-clean-c");
+    cell.append(el("div", "tri-clean-n", value));
+    cell.append(el("div", "tri-clean-l", label));
+    clean.append(cell);
+  }
+  panel.append(clean);
+  if (report.cleanup.remaining_paths && report.cleanup.remaining_paths.length) {
+    const paths = el("div", "tri-clean-p");
+    for (const path of report.cleanup.remaining_paths) {
+      paths.append(el("code", null, path));
+    }
+    panel.append(paths);
+  }
+
+  // The control that decides what counts as a regression.
   const foot = el("div", "tri-foot");
   foot.append(el("span", "tri-note", report.cleanup.note));
   const baseline = el("button", "tri-base", "Save as regression baseline");
@@ -1346,9 +1405,16 @@ function renderTriagePanel(panel, report) {
 function triageDetail(failure) {
   const box = el("div", "tri-d");
 
+  // Identity, in the order the specification asks for it: what broke, on
+  // which build, where. A failure pasted into a ticket carries all of it.
   const identity = el("div", "tri-d-grid");
   for (const [key, value] of [
     ["Test ID", failure.test_id],
+    ["CLI version", failure.cli_version || "—"],
+    ["Commit", failure.commit || "—"],
+    ["Provider", failure.provider || "—"],
+    ["Environment", failure.environment + " · " + failure.mode],
+    ["Platform", failure.platform || "—"],
     ["Stage", failure.stage],
     ["Exit code", String(failure.exit_code)],
     ["Expected", failure.expected],
@@ -1374,6 +1440,28 @@ function triageDetail(failure) {
   if (failure.stderr) {
     box.append(el("div", "tri-d-h", "stderr"));
     box.append(el("pre", "tri-d-pre err", failure.stderr));
+  }
+
+  // The files it wrote. For a generate or GitOps failure this is the first
+  // thing worth seeing: the error names a file that is missing, and the
+  // question straight after is which files were actually written.
+  if (failure.artifacts && failure.artifacts.length) {
+    box.append(el("div", "tri-d-h",
+      "Generated artifacts (" + failure.artifacts.length + ")"));
+    const list = el("div", "tri-arts");
+    for (const artifact of failure.artifacts) {
+      const row = el("div", "tri-art");
+      if (artifact.change) {
+        const tag = el("span", "tri-art-c");
+        tag.setAttribute("data-c", artifact.change);
+        tag.textContent = artifact.change;
+        row.append(tag);
+      }
+      row.append(el("code", "tri-art-p", artifact.path));
+      if (artifact.bytes) row.append(el("span", "tri-art-b", artifact.bytes + " B"));
+      list.append(row);
+    }
+    box.append(list);
   }
 
   box.append(el("div", "tri-d-h", "Reproduce"));

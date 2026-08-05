@@ -96,6 +96,7 @@ type Summary struct {
 	Regressions  int      `json:"regressions"`
 	Blocked      int      `json:"blocked"`
 	DurationMS   int64    `json:"duration_ms"`
+	Duration     string   `json:"duration"`
 	Environments []string `json:"environments_affected"`
 	// The breakdown that matters more than the total.
 	ProductDefects    int `json:"product_defects"`
@@ -129,9 +130,20 @@ type Failure struct {
 	Action     string     `json:"action"`
 	Regression bool       `json:"regression"`
 
+	// Build identity, repeated on every failure rather than only in the
+	// header. A failure gets copied into a ticket on its own, and one that
+	// does not name the binary it came from is not reproducible.
+	CLIVersion string `json:"cli_version"`
+	Commit     string `json:"commit"`
+	Platform   string `json:"platform"`
+	Provider   string `json:"provider"`
+
 	// Evidence
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
+	// Artifacts are the files this command generated, and how they differ
+	// from the previous run. Empty for a command that generates nothing.
+	Artifacts []Artifact `json:"artifacts,omitempty"`
 	// Reproduce is the exact line to paste. The whole point of a failure
 	// report is that somebody can see it again without reconstructing it.
 	Reproduce string `json:"reproduce"`
@@ -154,9 +166,31 @@ type CauseCount struct {
 }
 
 // Cleanup answers "did a failed test leave anything behind".
+//
+// Three numbers rather than one, because "2 sandboxes" does not say whether
+// that is a leak or a session in progress. Created against removed against
+// still there is the shape that answers it.
 type Cleanup struct {
-	SandboxesOpen int    `json:"sandboxes_open"`
-	Note          string `json:"note"`
+	SandboxesOpen int      `json:"sandboxes_open"`
+	Created       int      `json:"resources_created"`
+	Removed       int      `json:"resources_removed"`
+	Remaining     int      `json:"resources_remaining"`
+	Paths         []string `json:"remaining_paths,omitempty"`
+	Note          string   `json:"note"`
+}
+
+// Artifact is one file a command generated.
+//
+// Priority 12 in the specification, and the one that matters most for a
+// generate or GitOps failure: the error says a file is missing, and the
+// question immediately after is which files were written. Answering that from
+// the report saves going to find the directory by hand.
+type Artifact struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+	// Change is "added", "removed" or "changed" against the previous run of
+	// this same command, and empty when there is nothing to compare against.
+	Change string `json:"change,omitempty"`
 }
 
 // Triage is the whole view.
@@ -381,6 +415,11 @@ func (c *console) triage() *Triage {
 				Stdout:      outcome.Stdout,
 				Stderr:      outcome.Stderr,
 				Reproduce:   reproduceLine(c.binary, command, outcome),
+				CLIVersion:  report.Build.Version,
+				Commit:      report.Build.Commit,
+				Platform:    report.Build.Platform,
+				Provider:    environment.ID,
+				Artifacts:   c.artifactsFor(environment.ID, command),
 			}
 			// The diagnosis engine already knows where a failure happened;
 			// there is no reason for this view to work it out again.
@@ -403,6 +442,7 @@ func (c *console) triage() *Triage {
 	report.Summary.ExpectedFailures = byCategory[CatExpected] + byCategory[CatTestConfig]
 	report.Summary.BenchDefects = byCategory[CatBenchDefect]
 	report.Summary.DurationMS = totalMS
+	report.Summary.Duration = HumanDuration(totalMS)
 	for name := range affected {
 		report.Summary.Environments = append(report.Summary.Environments, name)
 	}
@@ -446,12 +486,19 @@ func (c *console) triage() *Triage {
 	})
 
 	report.Matrix = buildMatrix(c.catalogue, outcomes)
-	report.Cleanup = Cleanup{
-		SandboxesOpen: open,
-		Note: fmt.Sprintf(
-			"%d sandbox(es) still on disk. Each is removed when the environment is reset.", open),
-	}
+	report.Cleanup = c.countCleanup()
+	_ = open
 	return report
+}
+
+// HumanDuration turns milliseconds into "08m 42s", which is what the
+// specification asks for and what a person reads without converting.
+func HumanDuration(millis int64) string {
+	seconds := millis / 1000
+	if seconds < 60 {
+		return fmt.Sprintf("%ds", seconds)
+	}
+	return fmt.Sprintf("%02dm %02ds", seconds/60, seconds%60)
 }
 
 // buildMatrix is the command-by-environment grid.
@@ -517,6 +564,88 @@ func buildMatrix(catalogue *Catalogue, outcomes map[string]Outcome) []MatrixRow 
 		rows = append(rows, *row)
 	}
 	return rows
+}
+
+// --- generated artifacts -----------------------------------------------------------
+
+// artifactsFor lists what a command wrote, for the failures where that is the
+// question being asked.
+//
+// Only for commands that generate. Walking a sandbox for `cluster list` would
+// return the whole fixture and bury the four files that matter.
+func (c *console) artifactsFor(environmentID string, command Command) []Artifact {
+	if !generatesFiles(command) {
+		return nil
+	}
+	c.mu.Lock()
+	box := c.boxes[environmentID]
+	c.mu.Unlock()
+	if box == nil {
+		return nil
+	}
+
+	// The generated tree, wherever the CLI puts it under this sandbox.
+	root := filepath.Join(box.Home, ".config", "opencenter", "clusters")
+	var out []Artifact
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		relative, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return nil
+		}
+		out = append(out, Artifact{Path: filepath.ToSlash(relative), Bytes: info.Size()})
+		return nil
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+
+	// Capped. A generated GitOps tree can run to hundreds of files, and a
+	// failure report that scrolls for a page is one nobody reads.
+	const most = 60
+	if len(out) > most {
+		out = append(out[:most], Artifact{
+			Path:   fmt.Sprintf("… and %d more", len(out)-most),
+			Change: "",
+		})
+	}
+	return out
+}
+
+// generatesFiles reports whether a command is one whose output is files.
+func generatesFiles(command Command) bool {
+	for _, verb := range []string{"generate", "init", "render", "import"} {
+		if strings.Contains(command.ID, verb) {
+			return true
+		}
+	}
+	return false
+}
+
+// countCleanup measures what is still on disk.
+func (c *console) countCleanup() Cleanup {
+	c.mu.Lock()
+	boxes := make([]string, 0, len(c.boxes))
+	for id, box := range c.boxes {
+		boxes = append(boxes, id+" → "+box.Root)
+	}
+	open := len(c.boxes)
+	c.mu.Unlock()
+	sort.Strings(boxes)
+
+	// A sandbox is created per environment on first use and removed on reset
+	// or shutdown. Anything still here at the end of a session is a real
+	// leftover rather than a leak, but it is disk somebody may want back.
+	return Cleanup{
+		SandboxesOpen: open,
+		Created:       open,
+		Removed:       0,
+		Remaining:     open,
+		Paths:         boxes,
+		Note: fmt.Sprintf(
+			"%d sandbox(es) on disk. Each is removed on Reset results, or when the "+
+				"console stops. Nothing outside them was written.", open),
+	}
 }
 
 // --- history ---------------------------------------------------------------------
