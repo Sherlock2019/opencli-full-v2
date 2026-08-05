@@ -127,12 +127,14 @@ type Outcome struct {
 }
 
 type console struct {
-	root        string
-	binary      string
-	catalogue   *Catalogue
-	spec        *spec.Spec
-	language    *language
-	longRunning *LongRunning
+	root         string
+	binary       string
+	sourceRepo   string
+	sourceBranch string
+	catalogue    *Catalogue
+	spec         *spec.Spec
+	language     *language
+	longRunning  *LongRunning
 	// Environment mode: real, kind, emulated or configuration-only.
 	emulation      *Emulation
 	emulationState EmulationState
@@ -238,6 +240,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", c.handlePage)
 	mux.HandleFunc("/api/catalogue", c.handleCatalogue)
+	mux.HandleFunc("/api/source-branches", c.handleSourceBranches)
 	mux.HandleFunc("/assets/city", c.handleAsset)
 	mux.HandleFunc("/api/city-image", c.handleAssetUpload)
 	mux.HandleFunc("/api/run", c.handleRun)

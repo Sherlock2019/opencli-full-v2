@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -145,6 +146,12 @@ func (c *console) streamShell(
 	// curl never saw it, because curl waits. Only the browser did.
 	result := runShellStreaming(
 		r.Context(), line, homeDir(), append(os.Environ(), extra...), c.redactor, write)
+	if result.ExitCode == 0 && id == "prereq-opencenter" {
+		if active := c.activateOpenCLI(extra); active != "" {
+			write("")
+			write("Now testing " + active)
+		}
+	}
 
 	if result.Stdout == "" && result.Stderr == "" {
 		write("(no output)")
@@ -187,6 +194,39 @@ func (c *console) streamShell(
 		TimedOut: result.TimedOut, At: time.Now(),
 	}
 	c.mu.Unlock()
+}
+
+func (c *console) activateOpenCLI(extra []string) string {
+	binary := filepath.Join(homeDir(), "openCenter-cli", "bin", "opencenter")
+	out, err := exec.Command(binary, "version").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	version := strings.TrimSpace(string(out))
+	if index := strings.IndexByte(version, '\n'); index >= 0 {
+		version = version[:index]
+	}
+	repo, branch := openCLIRepository, "main"
+	for _, item := range extra {
+		key, value, ok := strings.Cut(item, "=")
+		if !ok {
+			continue
+		}
+		if key == "OPENCLI_REPO" {
+			repo = value
+		}
+		if key == "OPENCLI_BRANCH" {
+			branch = value
+		}
+	}
+	c.mu.Lock()
+	c.binary = binary
+	c.catalogue.Binary = binary
+	c.catalogue.Version = version
+	c.sourceRepo = repo
+	c.sourceBranch = branch
+	c.mu.Unlock()
+	return version + " from " + branch
 }
 
 // homeDir is where an install runs. Falls back to the working directory rather

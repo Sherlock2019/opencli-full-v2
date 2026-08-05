@@ -128,6 +128,22 @@ func loadQuickstart(root string) (*Stage, error) {
 	if len(parsed.Steps) == 0 {
 		return nil, fmt.Errorf("config/quickstart.yaml declares a stage but no steps")
 	}
+	// Git and the pinned toolchain are the only dependencies of the source
+	// build, so keep those three first even if the YAML is edited later.
+	var ordered []stageStep
+	for _, id := range []string{"git", "mise", "opencenter"} {
+		for _, step := range parsed.Steps {
+			if step.ID == id {
+				ordered = append(ordered, step)
+			}
+		}
+	}
+	for _, step := range parsed.Steps {
+		if step.ID != "git" && step.ID != "mise" && step.ID != "opencenter" {
+			ordered = append(ordered, step)
+		}
+	}
+	parsed.Steps = ordered
 
 	stage := newStage(parsed.Stage)
 	for index, step := range parsed.Steps {

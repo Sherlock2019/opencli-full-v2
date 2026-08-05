@@ -21,33 +21,11 @@ stage:
   colour: "#D1D1D6"
   on_colour: "#1C1C1E"
   summary: >-
-    Six things, in the order you would do them. Run the check to see whether
+    Eight things, in the order you would do them. Run the check to see whether
     you have it; run the setup beside it if you do not. Setup runs in your own
     HOME inside WSL, not in the throwaway sandbox.
 
 steps:
-  - id: mise
-    name: Mise
-    detail: Tool version manager and task runner
-    why: >-
-      Pins the tool versions this project was built against, and runs its
-      build. Everything after this assumes it is present.
-    metaphor: >-
-      The tool crib. It hands out the right version of each tool, so two crews
-      never build to different standards.
-    check: |
-      command -v mise && mise --version
-    setup: |
-      # Linux
-      curl https://mise.run | sh
-      echo 'eval "$($HOME/.local/bin/mise activate bash)"' >> ~/.bashrc
-
-      # macOS
-      # brew install mise
-
-      # then, in a new shell:
-      mise --version
-
   - id: git
     name: Git
     detail: Version control
@@ -84,8 +62,8 @@ steps:
       cat ~/.ssh/id_ed25519.pub
 
   - id: opencenter
-    name: openCenter CLI
-    detail: The binary this bench tests
+    name: Clone openCenter CLI
+    detail: Choose a branch, clone it, build it, and test that exact binary
     why: >-
       Initialises cluster configuration, validates it, generates the GitOps
       repository and deploys the platform. Nothing else here can run without
@@ -149,6 +127,28 @@ steps:
       cd ..
 
       ./openCenter-cli/bin/opencenter version
+
+  - id: mise
+    name: Mise
+    detail: Tool version manager and task runner
+    why: >-
+      Pins the tool versions this project was built against, and runs its
+      build. Everything after this assumes it is present.
+    metaphor: >-
+      The tool crib. It hands out the right version of each tool, so two crews
+      never build to different standards.
+    check: |
+      command -v mise && mise --version
+    setup: |
+      # Linux
+      curl https://mise.run | sh
+      echo 'eval "$($HOME/.local/bin/mise activate bash)"' >> ~/.bashrc
+
+      # macOS
+      # brew install mise
+
+      # then, in a new shell:
+      mise --version
 
   - id: infrastructure
     name: Infrastructure access

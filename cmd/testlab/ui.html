@@ -186,6 +186,8 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
   margin-top:10px;padding:10px 12px;border:1px solid var(--line);
   border-left:4px solid var(--accent);border-radius:5px;background:var(--bg);
   font-family:var(--mono);color:var(--fg)}
+.listing .build-id .build-label{flex-basis:100%;font-family:var(--sans,system-ui);
+  font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
 .listing .build-id .build-version{font-size:19px;font-weight:800;color:var(--fg)}
 .listing .build-id .build-repo{font-size:16px;font-weight:750;color:var(--accent);
   text-decoration:none}
@@ -1000,7 +1002,8 @@ tr.colhead th.h-city{color:var(--c)}
 <script>
 "use strict";
 
-const app = { data: null, env: null, outcomes: {}, output: {}, running: false, open: {} };
+const app = { data: null, env: null, outcomes: {}, output: {}, running: false,
+  open: {}, sourceBranches: ["main"] };
 
 const $ = (id) => document.getElementById(id);
 
@@ -1095,6 +1098,12 @@ async function boot() {
 
 async function start() {
   const info = await (await fetch("/api/catalogue")).json();
+  try {
+    const source = await (await fetch("/api/source-branches")).json();
+    if (Array.isArray(source.branches) && source.branches.length) {
+      app.sourceBranches = source.branches;
+    }
+  } catch (error) { /* main remains available when the network is offline */ }
   app.data = info;
   if (!Array.isArray(info.what)) {
     throw new Error("the server sent an old shape for the top strip; rebuild with ./start.sh");
@@ -1140,6 +1149,7 @@ function renderBuildIdentity() {
     binary: (app.data && app.data.binary) || catalogue.binary || "",
   };
   const box = clear($("ver"));
+  box.append(el("span", "build-label", "Current Version Tested"));
   box.append(el("span", "build-version", source.version || "OpenCLI version unknown"));
 
   if (source.repository) {
@@ -1369,9 +1379,11 @@ function prerequisiteCard(command) {
       const field = el("label", "pq-field");
       field.append(el("span", "pq-field-l", input.label || input.env));
       let control;
-      if (input.kind === "select") {
+      if (input.kind === "select" || input.env === "OPENCLI_BRANCH") {
         control = el("select", "pq-field-i");
-        for (const option of input.options || []) {
+        const options = input.env === "OPENCLI_BRANCH"
+          ? app.sourceBranches : (input.options || []);
+        for (const option of options) {
           const node = el("option", null, option);
           node.value = option;
           if (option === input.default) node.selected = true;
@@ -1430,7 +1442,8 @@ function pqButtons(command, card, out, part, state) {
   const run = el("button", "pq-run" + (isInstall ? " go" : ""));
   run.type = "button";
   run.textContent = isInstall
-    ? (risk === "root" ? "Install — needs your password" : "Install")
+    ? (command.id === "prereq-opencenter" ? "Clone & build" :
+      (risk === "root" ? "Install — needs your password" : "Install"))
     : "Check";
   if (isInstall) run.setAttribute("data-risk", risk);
   run.title = isInstall
@@ -1458,6 +1471,10 @@ function pqButtons(command, card, out, part, state) {
         const good = text.indexOf("[exit 0") >= 0;
         state.textContent = good ? "installed" : "missing";
         state.setAttribute("data-s", good ? "ok" : "bad");
+        if (good && isInstall && command.id === "prereq-opencenter") {
+          app.data = await (await fetch("/api/catalogue")).json();
+          renderBuildIdentity();
+        }
       }
     } catch (error) {
       out.textContent = String(error);

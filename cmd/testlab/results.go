@@ -107,6 +107,12 @@ type Build struct {
 // that decides it: change the field and the header follows, rather than the
 // two drifting apart and the page claiming a branch nobody built.
 func (c *console) sourceOf() (string, string) {
+	c.mu.Lock()
+	selectedRepo, selectedBranch := c.sourceRepo, c.sourceBranch
+	c.mu.Unlock()
+	if selectedRepo != "" || selectedBranch != "" {
+		return selectedRepo, selectedBranch
+	}
 	repo, branch := "", ""
 	for _, environment := range c.catalogue.Environments {
 		for _, command := range environment.Commands {

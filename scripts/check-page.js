@@ -193,7 +193,8 @@ global.fetch = async (url) => ({
   else fail("the strip has no points");
 
   // Every result is meaningful only for the exact binary named at the top.
-  if (byId("ver").textContent.includes("opencenter version: test") &&
+  if (byId("ver").textContent.includes("Current Version Tested") &&
+      byId("ver").textContent.includes("opencenter version: test") &&
       byId("ver").textContent.includes("GitHub: example/openCenter-cli") &&
       byId("ver").textContent.includes("feature/source-picker") &&
       byId("ver").textContent.includes("1234567890ab")) {
