@@ -787,6 +787,13 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 [data-stage="deploy"]    {--fill:#50D267; --on-fill:#082C12}
 [data-stage="operate"]   {--fill:#FA3C32; --on-fill:#FFF1F0}
 [data-stage="teardown"]  {--fill:#0E0E11; --on-fill:#EDEDF0}
+/* Results is white: it is the one stage that reports rather than acts, and a
+   white card among the coloured ones reads as a summary rather than a step.
+   Near-black text on it, because white on white is not a colour scheme. */
+[data-stage="results"]   {--fill:#F4F4F6; --on-fill:#141417}
+/* GitHub Actions Integration is blue, and sits right after results — the
+   verdict, then what follows from it. */
+[data-stage="github-actions-gitops"] {--fill:#1B7CFA; --on-fill:#FFFFFF}
 /* Added by config/experimental-stages.yaml rather than read out of the
    binary, so it takes a colour outside the seven and says EXPERIMENTAL. */
 [data-stage="kafka"]     {--fill:#BF5AF2; --on-fill:#2A0838}

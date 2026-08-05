@@ -28,11 +28,17 @@
 stage:
   id: github-actions-gitops
   name: GitHub Actions Integration
-  after: teardown
-  order: 11
+  # Straight after results, so the rail reads in the order the decision is made:
+  # results say whether the run passed, and this is what happens if it did.
+  #
+  # It was after teardown, on the reasoning that teardown proves the test cleaned
+  # up after itself. That is still required — the eligibility check enforces it —
+  # but a check is the right place for that, not a position in the rail.
+  after: results
+  order: 10
   experimental: true
-  colour: "#0EA5E9"
-  on_colour: "#04151F"
+  colour: "#1B7CFA"
+  on_colour: "#FFFFFF"
 
   summary: >-
     Everything that connects this bench to GitHub Actions, in one stage. The
