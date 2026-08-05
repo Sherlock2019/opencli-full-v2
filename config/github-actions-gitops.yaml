@@ -1,163 +1,721 @@
-# Stage 11 — GitHub Actions / GitOps Update.
+# Stage 11 — GitHub Actions Integration.
 #
-# The last stage, and the only one that reaches outside this machine.
+# Real commands, not descriptions of commands.
 #
-# What it is for. Everything before it answers "does this build work". This
-# answers "should this build be promoted", and it answers it by proposing rather
-# than deciding: it opens a pull request against a GitOps repository and stops.
+# The first version of this file declared twelve commands with no `ready:` line
+# each, so every Run button executed a bare `opencenter` and printed its help
+# text. Twelve buttons that all did the same nothing. That is worth naming
+# because the page looked finished and was not.
 #
-# The chain, and where this sits in it:
+# These are shell lines (`shell: true`), the same mechanism the prerequisite
+# checks use: the server runs the stored text and never anything from a request.
+# They use git, curl and python3 — all of which the bench already requires —
+# rather than waiting for a Go package to be written.
 #
-#   Test Bench       tests, validates, produces evidence
-#   GitHub Actions   runs the bench, supplies the inputs
-#   this stage       updates a branch, opens a pull request
-#   a human          approves or rejects
-#   Flux             deploys, only after the merge
+# State between steps lives in one directory so each step can be pressed on its
+# own and pick up where the last left off:
 #
-# So this stage never merges the pull request, never runs kubectl apply, and
-# never triggers Flux. Those are somebody else's job on purpose: a test bench
-# that can deploy is a test bench that can deploy something broken, and the
-# review step is the whole point of the GitOps model.
+#   $HOME/.cache/opencli-bench/gitops/
+#     config.env      what was configured, sourced by every later step
+#     repo/           the cloned GitOps repository
+#     evidence.json   the record of what was tested
+#     patch.diff      the proposed change
+#     result.env      branch, commit and pull request URL
 #
-# Not to be confused with the "GitOps repository" prerequisite, which is where
-# a cluster's own generated manifests go. That is about the cluster under test.
-# This is about the tested build being promoted, and they are different
-# repositories doing different jobs.
+# Nothing here merges a pull request, applies anything to a cluster, or triggers
+# Flux. Two gates gate the two steps that reach the network.
 
 stage:
   id: github-actions-gitops
   name: GitHub Actions Integration
-  # After teardown, and therefore last. Teardown proves the test cleaned up
-  # after itself, and a run that left resources behind is not one to promote.
   after: teardown
   order: 11
-  # Experimental: the lifecycle stages are read out of the binary's own command
-  # tree, and this one is the bench's opinion about how a passing run should
-  # travel. The page says which is which.
   experimental: true
-
   colour: "#0EA5E9"
   on_colour: "#04151F"
 
   summary: >-
     Everything that connects this bench to GitHub Actions, in one stage. The
-    bench is packaged as a reusable action, so a GitOps repository can call it
-    with `uses:` and get a verdict; and when a run passes, this stage records
-    the approved version as a pull request against that repository. It never
-    merges and never deploys — review does the first and Flux does the second.
+    bench is packaged as a reusable action (action.yml) so a GitOps repository
+    can call it with `uses:`; and when a run passes, these steps record the
+    approved version as a pull request against that repository. It never merges
+    and never deploys — review does the first and Flux does the second.
 
   commands:
+    # ---------------------------------------------------------------- 1. config
     - id: gitops-config
       task: github-actions-gitops
       short: Validate GitOps configuration
+      shell: true
       plain: >-
-        Confirm the GitOps repository, base branch, update path, authentication
-        and GitHub Actions context are all present. Checked first, because
-        every failure after this point costs a clone.
+        Read the fields below, normalise the repository to owner/name, and write
+        them where every later step can find them. Checked first because every
+        failure after this point costs a clone.
       metaphor: Check the delivery address and the approval paperwork.
+      inputs:
+        - env: OPENCLI_GITOPS_REPOSITORY
+          label: GitOps repository
+          default: git@github.com:Sherlock2019/opencenter-my-cluster-gitops.git
+          help: >-
+            owner/name, an https:// URL, or an ssh remote. All three work, and
+            whichever you give is what git clones with — an ssh remote uses your
+            key, an https one uses the token below.
+        - env: OPENCLI_GITOPS_BASE_BRANCH
+          label: Base branch
+          default: main
+        - env: OPENCLI_GITOPS_KUSTOMIZATION_PATH
+          label: Kustomization path
+          default: clusters/my-cluster/kustomization.yaml
+          help: A kustomization.yaml with an `images:` block.
+        - env: OPENCLI_GITOPS_MANIFEST_PATH
+          label: Manifest path (instead of a Kustomization)
+          help: A Deployment. Leave blank when using the Kustomization above.
+        - env: OPENCLI_GITOPS_CONTAINER_NAME
+          label: Container name
+          default: test-bench
+        - env: OPENCLI_GITOPS_IMAGE_REPOSITORY
+          label: Image repository
+          default: ghcr.io/sherlock2019/opencenter-cli-test-bench
+        - env: OPENCLI_GITOPS_IMAGE_TAG
+          label: Image tag
+          help: Blank uses sha-<tested commit>. `latest` is refused.
+        - env: OPENCLI_GITOPS_TOKEN
+          label: GitHub token
+          kind: secret
+          help: >-
+            contents:write and pull-requests:write on the GitOps repository.
+            Only needed to push and to open the request.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        mkdir -p "$work"
 
+        repo="${OPENCLI_GITOPS_REPOSITORY:-}"
+        [ -n "$repo" ] || { echo "no GitOps repository configured" >&2; exit 2; }
+
+        # A token embedded in a URL would end up in the clone command, in ps and
+        # in any log that echoes it. Refused rather than stripped.
+        case "$repo" in
+          *@*://*|*://*:*@*) echo "the repository URL contains credentials" >&2; exit 2 ;;
+        esac
+
+        # owner/name, https and ssh all normalise to owner/name for the API, and
+        # keep an https clone URL for git.
+        # Two things come out of this: a slug for the API, which is always
+        # owner/name, and a clone URL for git, which is whatever form was given.
+        # Rewriting an ssh remote to https would ignore the key the user chose it
+        # for and demand a token instead.
+        case "$repo" in
+          git@github.com:*)
+            slug="${repo#git@github.com:}"; slug="${slug%.git}"
+            clone="$repo" ;;
+          ssh://git@github.com/*)
+            slug="${repo#ssh://git@github.com/}"; slug="${slug%.git}"
+            clone="$repo" ;;
+          https://github.com/*)
+            slug="${repo#https://github.com/}"; slug="${slug%.git}"
+            clone="$repo" ;;
+          */*)
+            slug="$repo"
+            # owner/name on its own says nothing about transport. https needs no
+            # local key, so it is the safer assumption.
+            clone="https://github.com/$slug.git" ;;
+          *) echo "not a GitHub repository: $repo" >&2; exit 2 ;;
+        esac
+        case "$slug" in
+          */*/*|*..*|/*) echo "malformed repository: $slug" >&2; exit 2 ;;
+        esac
+        owner="${slug%%/*}"; name="${slug##*/}"
+        [ -n "$owner" ] && [ -n "$name" ] || { echo "malformed repository: $slug" >&2; exit 2; }
+
+        target="${OPENCLI_GITOPS_KUSTOMIZATION_PATH:-}"
+        kind=kustomization
+        if [ -n "${OPENCLI_GITOPS_MANIFEST_PATH:-}" ]; then
+          target="$OPENCLI_GITOPS_MANIFEST_PATH"; kind=manifest
+        fi
+        [ -n "$target" ] || { echo "no manifest or kustomization path configured" >&2; exit 2; }
+        case "$target" in
+          /*|*..*) echo "the target path must stay inside the repository: $target" >&2; exit 2 ;;
+        esac
+
+        # The token is written 0600 and never echoed.
+        umask 077
+        {
+          echo "SLUG=$slug"
+          echo "OWNER=$owner"
+          echo "NAME=$name"
+          echo "CLONE_URL=$clone"
+          echo "BASE=${OPENCLI_GITOPS_BASE_BRANCH:-main}"
+          echo "TARGET=$target"
+          echo "TARGET_KIND=$kind"
+          echo "CONTAINER=${OPENCLI_GITOPS_CONTAINER_NAME:-test-bench}"
+          echo "IMAGE_REPO=${OPENCLI_GITOPS_IMAGE_REPOSITORY:-ghcr.io/sherlock2019/opencenter-cli-test-bench}"
+          echo "IMAGE_TAG=${OPENCLI_GITOPS_IMAGE_TAG:-}"
+          echo "TOKEN=${OPENCLI_GITOPS_TOKEN:-}"
+        } > "$work/config.env"
+
+        echo "repository : $slug"
+        echo "base branch: ${OPENCLI_GITOPS_BASE_BRANCH:-main}"
+        echo "target     : $target ($kind)"
+        echo "image      : ${OPENCLI_GITOPS_IMAGE_REPOSITORY:-ghcr.io/sherlock2019/opencenter-cli-test-bench}"
+        echo "token      : $([ -n "${OPENCLI_GITOPS_TOKEN:-}" ] && echo set || echo 'not set — preview only')"
+        echo
+        echo "written to $work/config.env"
+
+    # ----------------------------------------------------------- 2. eligibility
     - id: gitops-eligibility
       task: github-actions-gitops
       short: Check promotion eligibility
+      shell: true
       plain: >-
-        Confirm the run completed, nothing failed, the reports exist and cleanup
-        succeeded. Warnings block unless explicitly allowed. A run that left
-        resources behind is not a run to promote.
+        Read the results this bench recorded and refuse to promote a run that
+        failed, timed out or was never run. Warnings block unless allowed.
       metaphor: Confirm the package passed inspection before shipping it.
+      inputs:
+        - env: OPENCLI_GITOPS_ALLOW_WARNINGS
+          label: Allow warning-only promotion
+          kind: select
+          options: ["false", "true"]
+          default: "false"
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        [ -f "$work/config.env" ] || { echo "run 'gitops config' first" >&2; exit 2; }
 
+        # The bench's own results, from the endpoint that already classifies
+        # them. No second opinion about what passed.
+        port="${OPENCLI_BENCH_PORT:-7700}"
+        results=$(curl -fsS "http://127.0.0.1:$port/api/results" 2>/dev/null) || {
+          echo "could not read the results from the console on port $port" >&2
+          echo "start it, run some commands, then try again" >&2
+          exit 3
+        }
+
+        printf '%s' "$results" | python3 -c '
+        import json, os, sys
+        r = json.load(sys.stdin)
+        s = r.get("summary", {})
+        executed = s.get("executed", 0)
+        failed = s.get("failed", 0)
+        regressions = s.get("regressions", 0)
+        allow = os.environ.get("OPENCLI_GITOPS_ALLOW_WARNINGS", "false") == "true"
+        reasons = []
+        if not executed:
+            reasons.append("nothing has been run")
+        if failed:
+            reasons.append("%d command(s) failed" % failed)
+        if regressions:
+            reasons.append("%d regression(s)" % regressions)
+        expected = s.get("expected_failures", 0)
+        if expected and not allow:
+            reasons.append("%d warning-level finding(s); allow them explicitly to promote" % expected)
+        print("executed   : %d of %d" % (executed, s.get("total", 0)))
+        print("passed     : %d" % s.get("passed", 0))
+        print("failed     : %d" % failed)
+        print("regressions: %d" % regressions)
+        print()
+        if reasons:
+            print("NOT ELIGIBLE")
+            for reason in reasons:
+                print("  -", reason)
+            sys.exit(3)
+        print("ELIGIBLE — this run may be promoted")
+        '
+        code=$?
+        [ $code -eq 0 ] && echo "ELIGIBLE=1" >> "$work/config.env"
+        exit $code
+
+    # -------------------------------------------------------------- 3. evidence
     - id: gitops-evidence
       task: github-actions-gitops
       short: Build GitOps evidence
+      shell: true
       plain: >-
-        Write a compact JSON record of what was tested — source version, commit,
-        environment, result counts, cleanup status and the Actions run — so the
-        deployment change can be traced back to the exact run that justified it.
+        Write the JSON record of what was tested, so a deployment change can be
+        traced back to the run that justified it.
       metaphor: Attach the quality certificate to the package.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        [ -f "$work/config.env" ] || { echo "run 'gitops config' first" >&2; exit 2; }
+        . "$work/config.env"
 
+        # Exported before the pipe, not after. Sourcing config.env makes these
+        # shell variables, and a shell variable is not in the environment a
+        # child python can read — the first version set them afterwards, into a
+        # `sh -c true` that did nothing, and the python died on KeyError.
+        export WORK="$work"
+        export IMAGE_TAG="${IMAGE_TAG:-}"
+        export IMAGE_REPO="${IMAGE_REPO:-}"
+
+        port="${OPENCLI_BENCH_PORT:-7700}"
+        curl -fsS "http://127.0.0.1:$port/api/results" | python3 -c '
+        import json, os, sys, datetime
+        r = json.load(sys.stdin)
+        b, s = r.get("build", {}), r.get("summary", {})
+        tag = os.environ.get("IMAGE_TAG") or "sha-" + (b.get("commit") or "unknown")
+        out = {
+            "schemaVersion": "1.0",
+            "runId": datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S"),
+            "sourceRepository": b.get("repo", ""),
+            "sourceCommit": b.get("commit", ""),
+            "cliVersion": b.get("version", ""),
+            "environment": b.get("mode", ""),
+            "provider": b.get("emulated_provider", ""),
+            "status": "passed" if not s.get("failed") else "failed",
+            "passed": s.get("passed", 0),
+            "warnings": s.get("expected_failures", 0),
+            "failed": s.get("failed", 0),
+            "blocked": s.get("blocked", 0),
+            "cleanupStatus": "passed" if r.get("cleanup", {}).get("resources_remaining", 1) == 0 else "resources remain",
+            "image": (os.environ.get("IMAGE_REPO") or "") + ":" + tag,
+            "workflowRunUrl": os.environ.get("GITHUB_RUN_URL", ""),
+            "completedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+        json.dump(out, open(os.environ["WORK"] + "/evidence.json", "w"), indent=2)
+        print(json.dumps(out, indent=2))
+        print()
+        print("RUN_ID=" + out["runId"])
+        print("TAG=" + tag)
+        ' > "$work/evidence.out"
+        cat "$work/evidence.out"
+        grep -E '^(RUN_ID|TAG)=' "$work/evidence.out" >> "$work/config.env" || true
+        echo
+        echo "written to $work/evidence.json"
+
+    # -------------------------------------------------------------- 4. checkout
     - id: gitops-checkout
       task: github-actions-gitops
       short: Checkout the GitOps repository
+      shell: true
       plain: >-
-        Clone the configured repository into this run's sandbox. Never into the
-        project root, and never outside the sandbox.
+        Clone the repository into the bench's own cache directory, and confirm
+        the base branch and the target file really exist.
       metaphor: Open the destination filing cabinet.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        [ -f "$work/config.env" ] || { echo "run 'gitops config' first" >&2; exit 2; }
+        . "$work/config.env"
 
+        export GIT_TERMINAL_PROMPT=0
+        rm -rf "$work/repo"
+        echo "cloning $SLUG"
+        echo "  via $CLONE_URL"
+
+        # Three cases, in the order that respects what the user configured:
+        #
+        #   an ssh remote  -> clone as given, using their key. Forcing https and
+        #                     a token here would ignore the reason they chose ssh.
+        #   https + token  -> inject the token, and filter it out of git's output
+        #   otherwise      -> anonymous, which is enough for a public repository
+        #                     and is what preview should need
+        case "$CLONE_URL" in
+          git@*|ssh://*)
+            git clone --no-tags --depth 1 --branch "$BASE" "$CLONE_URL" "$work/repo" ;;
+          *)
+            if [ -n "${TOKEN:-}" ]; then
+              git -c credential.helper= clone --no-tags --depth 1 \
+                --branch "$BASE" "https://x-access-token:$TOKEN@github.com/$SLUG.git" \
+                "$work/repo" 2>&1 | sed "s/$TOKEN/***/g"
+            else
+              git clone --no-tags --depth 1 --branch "$BASE" "$CLONE_URL" "$work/repo"
+            fi ;;
+        esac
+
+        cd "$work/repo"
+        echo
+        echo "base branch: $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD)"
+        if [ -f "$TARGET" ]; then
+          echo "target     : $TARGET (found)"
+        else
+          echo "target     : $TARGET NOT FOUND" >&2
+          echo
+          echo "candidates in this repository:"
+          find . -name kustomization.yaml -not -path './.git/*' | head -10
+          exit 2
+        fi
+
+    # ---------------------------------------------------------------- 5. branch
     - id: gitops-branch
       task: github-actions-gitops
       short: Create an update branch
+      shell: true
       plain: >-
-        Create a branch named for this run. The default branch is never modified
+        Create a branch named for this run. The base branch is never modified
         directly, because the pull request is the approval.
       metaphor: Draft the change on a separate sheet.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        . "$work/config.env"
+        cd "$work/repo" 2>/dev/null || { echo "run 'gitops checkout' first" >&2; exit 2; }
 
+        run_id="${RUN_ID:-$(date -u +%Y%m%d-%H%M%S)}"
+        branch="automation/opencenter-testbench-$run_id"
+        git checkout -b "$branch"
+        echo "BRANCH=$branch" >> "$work/config.env"
+        echo "on branch $branch, from $BASE"
+
+    # ------------------------------------------------------------ 6. the image
     - id: gitops-update-image
       task: github-actions-gitops
       short: Update the deployment image
+      shell: true
       plain: >-
-        Set the image tag to the immutable tag for the tested commit, using a
-        YAML parser rather than a pattern. The tag is sha-<commit>; latest is
-        refused, because a moving tag makes the record meaningless.
+        Set the image tag with a YAML parser rather than a pattern, and refuse a
+        moving tag. Exactly one image entry may change.
       metaphor: Write the approved version number into the deployment plan.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        . "$work/config.env"
+        cd "$work/repo" 2>/dev/null || { echo "run 'gitops checkout' first" >&2; exit 2; }
 
+        tag="${IMAGE_TAG:-${TAG:-}}"
+        [ -n "$tag" ] || { echo "no image tag; run 'gitops evidence' first" >&2; exit 2; }
+        [ "$tag" != latest ] || { echo "latest is not an acceptable tag for a promotion" >&2; exit 2; }
+
+        TARGET="$TARGET" KIND="$TARGET_KIND" REPO="$IMAGE_REPO" \
+        CONTAINER="$CONTAINER" TAG="$tag" python3 - <<'PY'
+        import os, sys, yaml
+        target, kind = os.environ["TARGET"], os.environ["KIND"]
+        repo, tag, container = os.environ["REPO"], os.environ["TAG"], os.environ["CONTAINER"]
+        with open(target) as handle:
+            doc = yaml.safe_load(handle) or {}
+
+        changed = 0
+        if kind == "kustomization":
+            images = doc.setdefault("images", [])
+            for entry in images:
+                if entry.get("name") == repo:
+                    entry["newTag"] = tag
+                    changed += 1
+            if not changed:
+                images.append({"name": repo, "newTag": tag})
+                changed = 1
+        else:
+            spec = doc.get("spec", {}).get("template", {}).get("spec", {})
+            for c in spec.get("containers", []):
+                if c.get("name") == container:
+                    c["image"] = repo + ":" + tag
+                    changed += 1
+            if not changed:
+                print("no container named %r in %s" % (container, target), file=sys.stderr)
+                sys.exit(2)
+
+        if changed != 1:
+            print("expected exactly one image entry to change, changed %d" % changed, file=sys.stderr)
+            sys.exit(2)
+
+        with open(target, "w") as handle:
+            yaml.safe_dump(doc, handle, sort_keys=False, default_flow_style=False)
+        # It has to parse after being written, or the commit is a broken manifest.
+        with open(target) as handle:
+            yaml.safe_load(handle)
+        print("%s -> %s:%s" % (target, repo, tag))
+        PY
+        echo
+        git --no-pager diff -- "$TARGET"
+
+    # ------------------------------------------------------- 7. write evidence
     - id: gitops-write-evidence
       task: github-actions-gitops
       short: Add Test Bench evidence
+      shell: true
       plain: >-
-        Store the summary in the repository at the configured paths, both as
-        latest and as a dated record, so a future reader can find which run
-        justified which deployment.
+        File the record in the repository, as latest and as a dated copy, so a
+        future reader can find which run justified which deployment.
       metaphor: File the signed inspection certificate with the plan.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        . "$work/config.env"
+        cd "$work/repo" 2>/dev/null || { echo "run 'gitops checkout' first" >&2; exit 2; }
+        [ -f "$work/evidence.json" ] || { echo "run 'gitops evidence' first" >&2; exit 2; }
 
+        latest="${OPENCLI_GITOPS_EVIDENCE_LATEST_PATH:-test-evidence/opencenter-cli/latest.json}"
+        history="${OPENCLI_GITOPS_EVIDENCE_HISTORY_DIR:-test-evidence/opencenter-cli/runs}"
+        run_id="${RUN_ID:-$(date -u +%Y%m%d-%H%M%S)}"
+
+        mkdir -p "$(dirname "$latest")" "$history"
+        cp "$work/evidence.json" "$latest"
+        cp "$work/evidence.json" "$history/$run_id.json"
+        echo "wrote $latest"
+        echo "wrote $history/$run_id.json"
+
+    # ----------------------------------------------------------- 8. the diff
     - id: gitops-validate-diff
       task: github-actions-gitops
       short: Validate the proposed change
+      shell: true
       plain: >-
-        Confirm only approved paths changed and that no credential, key, dotenv,
-        sandbox or binary file is included. This is the last point before
-        anything leaves the machine.
+        The last point before anything leaves the machine. Only approved paths
+        may have changed, and no credential, key or dotenv may be included.
       metaphor: Read the diff before signing it.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        . "$work/config.env"
+        cd "$work/repo" 2>/dev/null || { echo "run 'gitops checkout' first" >&2; exit 2; }
 
+        git add -A
+        changed=$(git diff --cached --name-only)
+        [ -n "$changed" ] || { echo "nothing changed" >&2; exit 3; }
+
+        echo "files changed:"
+        printf '%s\n' "$changed" | sed 's/^/  /'
+        echo
+
+        bad=0
+        printf '%s\n' "$changed" | while IFS= read -r file; do
+          case "$file" in
+            credentials.local.yaml|*.pem|*.key|.env|.ssh/*|clouds.yaml|*/credentials.local.yaml)
+              echo "REFUSED: $file must never be committed" >&2; exit 1 ;;
+          esac
+          case "$file" in
+            "$TARGET"|test-evidence/opencenter-cli/*) ;;
+            *) echo "REFUSED: $file is not an approved path" >&2; exit 1 ;;
+          esac
+        done || bad=1
+        [ $bad -eq 0 ] || exit 1
+
+        # Whitespace errors and conflict markers.
+        git diff --cached --check
+
+        git --no-pager diff --cached --stat
+        git --no-pager diff --cached > "$work/patch.diff"
+        echo
+        echo "patch written to $work/patch.diff"
+        echo "only approved paths changed"
+
+    # ---------------------------------------------------------------- 9. commit
     - id: gitops-commit
       task: github-actions-gitops
       short: Commit the proposal
+      shell: true
       plain: >-
-        Commit the manifest and evidence with the run id, source commit and
-        result counts in the message — and with no token, path or raw output in
-        it.
+        Commit with the run id and the result counts in the message, and with no
+        token, no path and no raw output in it.
       metaphor: Sign and date the proposal.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        . "$work/config.env"
+        cd "$work/repo" 2>/dev/null || { echo "run 'gitops checkout' first" >&2; exit 2; }
 
+        commit=$(python3 -c "import json;print(json.load(open('$work/evidence.json'))['sourceCommit'][:12] or 'unknown')")
+        message=$(python3 - "$work/evidence.json" <<'PY'
+        import json, sys
+        e = json.load(open(sys.argv[1]))
+        short = (e.get("sourceCommit") or "unknown")[:12]
+        print("chore(gitops): promote openCenter test bench %s" % short)
+        print()
+        print("Test Bench run: %s" % e.get("runId", ""))
+        print("Source commit:  %s" % e.get("sourceCommit", ""))
+        print("CLI version:    %s" % e.get("cliVersion", ""))
+        print("Environment:    %s" % e.get("environment", ""))
+        print("Passed:         %s" % e.get("passed", 0))
+        print("Warnings:       %s" % e.get("warnings", 0))
+        print("Failed:         %s" % e.get("failed", 0))
+        print("Cleanup:        %s" % e.get("cleanupStatus", ""))
+        PY
+        )
+        git -c user.name="openCenter Test Bench" \
+            -c user.email="test-bench@opencenter.local" \
+            commit -q -m "$message"
+        sha=$(git rev-parse HEAD)
+        echo "COMMIT=$sha" >> "$work/config.env"
+        git --no-pager log -1 --stat
+
+    # ------------------------------------------------------------------ 10. push
     - id: gitops-push
       task: github-actions-gitops
       short: Push the update branch
+      shell: true
       plain: >-
-        Push the branch. Requires both gates: OPENCLI_ALLOW_GITOPS_UPDATE=1 in
-        the environment and --approve-gitops on the command. Either one alone is
-        refused.
+        Reaches the network. Requires OPENCLI_ALLOW_GITOPS_UPDATE=1 and the
+        approval box below. Either one alone is refused.
       metaphor: Send the proposal for review.
+      inputs:
+        - env: OPENCLI_GITOPS_APPROVE
+          label: I approve pushing a branch and opening a pull request
+          kind: select
+          options: ["no", "yes"]
+          default: "no"
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        . "$work/config.env"
+        cd "$work/repo" 2>/dev/null || { echo "run 'gitops checkout' first" >&2; exit 2; }
 
+        # Both, not either. The environment gate is set by whoever started the
+        # console; the approval is given by whoever is looking at the page.
+        gate="${OPENCLI_ALLOW_GITOPS_UPDATE:-0}"
+        approve="${OPENCLI_GITOPS_APPROVE:-no}"
+        if [ "$gate" != 1 ] || [ "$approve" != yes ]; then
+          echo "REFUSED — both gates are required."
+          echo "  OPENCLI_ALLOW_GITOPS_UPDATE=1 : $([ "$gate" = 1 ] && echo yes || echo 'no')"
+          echo "  approval box                  : $approve"
+          echo
+          echo "Nothing was pushed. Everything up to the commit is local and safe."
+          exit 4
+        fi
+        # ssh pushes with the key; https needs the token.
+        case "$CLONE_URL" in
+          git@*|ssh://*)
+            git push "$CLONE_URL" "HEAD:refs/heads/$BRANCH" ;;
+          *)
+            [ -n "${TOKEN:-}" ] || { echo "no token, so there is nothing to push with" >&2; exit 4; }
+            git -c credential.helper= push \
+              "https://x-access-token:$TOKEN@github.com/$SLUG.git" \
+              "HEAD:refs/heads/$BRANCH" 2>&1 | sed "s/$TOKEN/***/g" ;;
+        esac
+        echo "pushed $BRANCH"
+
+        # The pull request is opened through the API, which needs a token even
+        # when the push used a key. Said here rather than discovered two steps
+        # later.
+        if [ -z "${TOKEN:-}" ]; then
+          echo
+          echo "Note: the branch is pushed, but opening the pull request needs a"
+          echo "GitHub token. Add one in the config step, or open the request by"
+          echo "hand from the branch."
+        fi
+
+    # ------------------------------------------------------------ 11. the request
     - id: gitops-create-pr
       task: github-actions-gitops
       short: Open the pull request
+      shell: true
       plain: >-
-        Open a pull request carrying the run summary and the deployment change.
-        It is never merged here. An existing request for the same branch is
-        reused rather than duplicated.
+        Open the request through the GitHub API. Never merged here. An existing
+        request for the same branch is reused rather than duplicated.
       metaphor: Ask for approval before the official plan changes.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        . "$work/config.env"
+        [ -n "${BRANCH:-}" ] || { echo "no branch; run the push step first" >&2; exit 2; }
+        [ -n "${TOKEN:-}" ] || { echo "no token" >&2; exit 4; }
+        [ "${OPENCLI_ALLOW_GITOPS_UPDATE:-0}" = 1 ] || { echo "REFUSED — the environment gate is not set" >&2; exit 4; }
 
+        api="https://api.github.com/repos/$SLUG/pulls"
+
+        # Reuse rather than duplicate.
+        existing=$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+          -H "Accept: application/vnd.github+json" \
+          "$api?head=$OWNER:$BRANCH&state=open" | python3 -c '
+        import json,sys
+        d=json.load(sys.stdin)
+        print(d[0]["html_url"] if d else "")
+        ') || existing=""
+        if [ -n "$existing" ]; then
+          echo "a pull request for this branch is already open:"
+          echo "  $existing"
+          echo "PR_URL=$existing" >> "$work/config.env"
+          exit 0
+        fi
+
+        body=$(python3 - "$work/evidence.json" "$IMAGE_REPO" <<'PY'
+        import json, sys
+        e = json.load(open(sys.argv[1]))
+        rows = [("Test Bench run", e.get("runId")), ("Source commit", e.get("sourceCommit")),
+                ("CLI version", e.get("cliVersion")), ("Environment", e.get("environment")),
+                ("Passed", e.get("passed")), ("Warnings", e.get("warnings")),
+                ("Failed", e.get("failed")), ("Cleanup", e.get("cleanupStatus"))]
+        print("## openCenter CLI Test Bench GitOps update\n")
+        print("| Field | Value |\n|---|---|")
+        for k, v in rows:
+            print("| %s | `%s` |" % (k, v))
+        print("\n### Proposed changes\n")
+        print("- Updated the Test Bench image tag to `%s`." % e.get("image", ""))
+        print("- Added the latest Test Bench evidence.")
+        print("- Added a historical evidence record.\n")
+        print("### Delivery model\n")
+        print("The Test Bench has not deployed anything. After review and merge,")
+        print("Flux may reconcile the new desired state.")
+        PY
+        )
+        title="Promote openCenter CLI Test Bench $(python3 -c "import json;print((json.load(open('$work/evidence.json')).get('sourceCommit') or 'unknown')[:12])")"
+
+        # One call, built through the environment.
+        #
+        # The first version stacked three python invocations with `|| \` between
+        # them: the first wrote to pr.json and threw it away, the second passed
+        # W="$work" as a script argument rather than an environment variable so
+        # os.environ["W"] raised, and the third was reached by accident. It would
+        # have worked by luck if at all.
+        #
+        # The body goes through the environment rather than the command line
+        # because it is multi-line markdown, and json.dump does the quoting so
+        # nothing in it can break the request.
+        export PR_TITLE="$title" PR_HEAD="$BRANCH" PR_BASE="$BASE" PR_BODY="$body" PR_OUT="$work/pr.json"
+        python3 -c '
+        import json, os
+        json.dump({
+            "title": os.environ["PR_TITLE"],
+            "head":  os.environ["PR_HEAD"],
+            "base":  os.environ["PR_BASE"],
+            "body":  os.environ["PR_BODY"],
+        }, open(os.environ["PR_OUT"], "w"))
+        '
+
+        url=$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" \
+          -H "Accept: application/vnd.github+json" \
+          --data @"$work/pr.json" "$api" | python3 -c '
+        import json,sys
+        print(json.load(sys.stdin).get("html_url",""))
+        ')
+        [ -n "$url" ] || { echo "the API did not return a pull request URL" >&2; exit 6; }
+        echo "PR_URL=$url" >> "$work/config.env"
+        echo "opened $url"
+        echo
+        echo "It has NOT been merged. Review it, and Flux reconciles after the merge."
+
+    # ---------------------------------------------------------------- 12. verify
     - id: gitops-verify
       task: github-actions-gitops
       short: Verify the request exists
+      shell: true
       plain: >-
-        Confirm the remote branch and the pull request are really there, and
-        record the branch, commit and URL in the reports. A stage that claims to
-        have opened a request should be able to point at it.
+        Confirm the branch and the request are really there rather than assuming
+        the earlier steps worked, and print what to record.
       metaphor: Check the approval request was received.
+      ready: |
+        set -eu
+        work="$HOME/.cache/opencli-bench/gitops"
+        . "$work/config.env"
 
-# The repository is an input, never a constant in code. Precedence, highest
-# first: a CLI flag, then a GitHub Actions input or environment variable, then
-# saved Test Bench configuration, then this default.
+        echo "repository   : $SLUG"
+        echo "base branch  : $BASE"
+        echo "update branch: ${BRANCH:-none}"
+        echo "commit       : ${COMMIT:-none}"
+        echo "pull request : ${PR_URL:-none}"
+        echo
+
+        if [ -z "${BRANCH:-}" ]; then
+          echo "Nothing was pushed. This was a local proposal only."
+          [ -f "$work/patch.diff" ] && echo "The proposed change is in $work/patch.diff"
+          exit 0
+        fi
+
+        # Asked of the remote, not of the local clone. A stage that claims to
+        # have pushed should be able to prove it from the other end.
+        if [ -n "${TOKEN:-}" ]; then
+          curl -fsS -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/repos/$SLUG/branches/$BRANCH" >/dev/null \
+            && echo "the remote branch exists" \
+            || { echo "the remote branch is NOT there" >&2; exit 5; }
+        else
+          git ls-remote --heads "$CLONE_URL" "$BRANCH" | grep -q . \
+            && echo "the remote branch exists" \
+            || { echo "the remote branch is NOT there" >&2; exit 5; }
+        fi
+        [ -n "${PR_URL:-}" ] && echo "pull request: $PR_URL" || echo "no pull request was opened"
+
 defaults:
-  repository: Sherlock2019/opencenter-my-cluster-gitops
+  repository: git@github.com:Sherlock2019/opencenter-my-cluster-gitops.git
   base_branch: main
   container_name: test-bench
   image_repository: ghcr.io/sherlock2019/opencenter-cli-test-bench
@@ -165,21 +723,14 @@ defaults:
   evidence_history_dir: test-evidence/opencenter-cli/runs
   branch_prefix: automation/opencenter-testbench-
 
-# Both are required before anything is pushed. Deliberately separate from the
-# infrastructure mutation gate: agreeing to let a test build a cluster is not
-# agreeing to let it propose a production deployment.
 gates:
   environment: OPENCLI_ALLOW_GITOPS_UPDATE
-  flag: --approve-gitops
+  approval: OPENCLI_GITOPS_APPROVE
 
-# Paths this stage is allowed to touch. Anything else in the diff fails the
-# validation step.
 approved_paths:
   - test-evidence/opencenter-cli/latest.json
   - test-evidence/opencenter-cli/runs/**
-  # plus whichever of manifest_path or kustomization_path was configured.
 
-# Never committed, whatever else changed.
 refused_paths:
   - credentials.local.yaml
   - "*.pem"

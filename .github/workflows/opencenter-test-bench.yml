@@ -34,7 +34,7 @@ on:
       opencenter_cli_repository:
         description: openCenter CLI repository to test
         required: true
-        default: opencenter-cloud/openCenter-cli
+        default: Sherlock2019/openCenter-cli-testDzoan
         type: string
       opencenter_cli_ref:
         description: openCenter CLI branch, tag or commit
@@ -179,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "cli_repository=${IN_CLI_REPOSITORY:-opencenter-cloud/openCenter-cli}"
+            echo "cli_repository=${IN_CLI_REPOSITORY:-Sherlock2019/openCenter-cli-testDzoan}"
             echo "cli_ref=${IN_CLI_REF:-main}"
             echo "environment=${IN_ENVIRONMENT:-emulated}"
             echo "provider=${IN_PROVIDER:-openstack}"

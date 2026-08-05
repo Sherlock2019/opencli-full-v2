@@ -82,7 +82,7 @@ steps:
           cloned and built instead — the only way to test something unreleased.
       - env: OPENCLI_REPO
         label: Repository (only used with a branch)
-        default: https://github.com/opencenter-cloud/openCenter-cli.git
+        default: git@github.com:Sherlock2019/openCenter-cli-testDzoan.git
         help: Point this at a fork to test one.
     check: |
       bin="${OPENCLI_BIN:-$HOME/.local/bin/opencenter}"

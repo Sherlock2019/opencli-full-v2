@@ -32,7 +32,7 @@ inputs:
   opencenter_cli_repository:
     description: openCenter CLI repository to test
     required: false
-    default: opencenter-cloud/openCenter-cli
+    default: Sherlock2019/openCenter-cli-testDzoan
   opencenter_cli_ref:
     description: Branch, tag or commit of the CLI to test
     required: false
