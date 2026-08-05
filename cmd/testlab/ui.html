@@ -458,6 +458,47 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .tri-d-p{font-size:11px;color:var(--fg2);margin:0;line-height:1.45}
 .tri-foot{display:flex;gap:12px;align-items:center;justify-content:space-between;
   margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#2a2a2e);flex-wrap:wrap}
+/* --- prerequisites, as steps ---------------------------------------------- */
+.pq{padding:13px 15px;border-bottom:1px solid var(--line,#2a2a2e)}
+.pq:last-child{border-bottom:none}
+.pq-head{display:flex;gap:10px;align-items:baseline;margin-bottom:4px}
+.pq-n{font-size:13px;font-weight:700;color:var(--on-fill,#d4d4d4)}
+.pq-state{font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
+  padding:1px 7px;border-radius:2px;background:rgba(145,143,148,.22);color:var(--fg2)}
+.pq-state[data-s="ok"]{background:rgba(80,210,103,.2);color:#50D267}
+.pq-state[data-s="bad"]{background:rgba(250,60,50,.2);color:#FA6B63}
+.pq-why{margin:0 0 10px;font-size:11.5px;line-height:1.5;color:var(--fg2);max-width:82ch}
+.pq-label{font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--fg2);margin:10px 0 4px}
+/* The command, in full. This is the thing somebody came here for. */
+.pq-cmd{margin:0;padding:9px 11px;border-radius:4px;background:#0d0d10;
+  border:1px solid var(--line,#2a2a2e);font-family:var(--mono);font-size:11.5px;
+  line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:#9CDCFE}
+.pq-cmd.small{font-size:10.5px;color:var(--fg2)}
+.pq-bar{display:flex;gap:7px;margin-top:7px;flex-wrap:wrap}
+.pq-run{font-family:var(--sans,system-ui);font-size:11px;font-weight:650;
+  padding:5px 13px;border-radius:3px;cursor:pointer;
+  border:1px solid var(--line,#2a2a2e);background:#141418;color:var(--fg,#d4d4d4)}
+.pq-run:hover{border-color:#D1D1D6}
+.pq-run:disabled{opacity:.55;cursor:default}
+/* Near-black on a vivid fill; white on these fails contrast. */
+.pq-run.go[data-risk="host"]{background:#FFCB30;color:#332600;border-color:#FFCB30}
+.pq-run.go[data-risk="root"]{background:#FA3C32;color:#FFF1F0;border-color:#FA3C32}
+.pq-run.go[data-risk="safe"]{background:#50D267;color:#082C12;border-color:#50D267}
+/* The output, live, under the command that produced it. */
+.pq-out{margin:9px 0 0;padding:10px 12px;border-radius:4px;background:#08080a;
+  border:1px solid var(--line,#2a2a2e);font-family:var(--mono);font-size:11px;
+  line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;color:#CE9178;
+  max-height:320px;overflow:auto;display:none}
+.pq-out.on{display:block}
+.pq-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;
+  margin:4px 0 8px}
+.pq-field{display:block}
+.pq-field-l{display:block;font-size:10px;font-weight:600;color:var(--fg2);margin-bottom:3px}
+.pq-field-i{width:100%;box-sizing:border-box;padding:5px 8px;border-radius:3px;
+  background:#0d0d10;color:var(--fg,#d4d4d4);border:1px solid var(--line,#2a2a2e);
+  font-family:var(--mono);font-size:11px}
+
 /* --- environment mode ---------------------------------------------------- */
 .envmode{margin:0 0 12px;padding:12px 14px;border-radius:6px;
   background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
@@ -1188,6 +1229,177 @@ function renderAbout(overview) {
     table.append(row);
   }
   box.append(table);
+}
+
+// --- prerequisites, as steps rather than as table rows ----------------------
+//
+// Eight things to set up, worked through in order. The question at each one is
+// "what do I run, and did it work", so that is what the card shows: the
+// heading, one line of why, the command, a button, and the output underneath
+// as it arrives.
+//
+// The install command is the main thing here. It used to be folded away behind
+// a disclosure while a check nobody had asked for occupied the main column —
+// which is the wrong way round for somebody who has just been told they need
+// mise and wants to get it.
+
+// streamInto writes a streaming response into a node as it arrives.
+//
+// Same shape as the main Run button's reader, and the same fallback for the
+// same reason: response.body is null in more situations than it looks, and
+// when getReader() threw, the throw was swallowed and the button appeared
+// dead. Output arriving all at once is a far smaller problem than output
+// never arriving.
+async function streamInto(response, node) {
+  if (!response.ok) {
+    return await response.text();
+  }
+  if (response.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      text += decoder.decode(chunk.value, { stream: true });
+      node.textContent = text;
+      node.scrollTop = node.scrollHeight;
+    }
+    return text;
+  }
+  return await response.text();
+}
+
+function prerequisiteCard(command) {
+  const card = el("div", "pq");
+  card.setAttribute("data-pq", command.id);
+
+  const head = el("div", "pq-head");
+  head.append(el("span", "pq-n", command.task || command.short));
+  const state = el("span", "pq-state", "not checked");
+  head.append(state);
+  card.append(head);
+
+  if (command.plain) card.append(el("p", "pq-why", command.plain));
+
+  // Any form fields this step needs, above the command that uses them.
+  if ((command.inputs || []).length) {
+    const form = el("div", "pq-form");
+    for (const input of command.inputs) {
+      const field = el("label", "pq-field");
+      field.append(el("span", "pq-field-l", input.label || input.env));
+      let control;
+      if (input.kind === "select") {
+        control = el("select", "pq-field-i");
+        for (const option of input.options || []) {
+          const node = el("option", null, option);
+          node.value = option;
+          if (option === input.default) node.selected = true;
+          control.append(node);
+        }
+      } else {
+        control = el("input", "pq-field-i");
+        control.type = input.kind === "secret" ? "password" : "text";
+        control.placeholder = input.placeholder || "";
+        if (input.kind !== "secret" && input.default) control.value = input.default;
+      }
+      control.setAttribute("data-env", input.env);
+      field.append(control);
+      form.append(field);
+    }
+    card.append(form);
+    card.__inputs = () => {
+      const values = {};
+      for (const node of form.querySelectorAll("[data-env]")) {
+        if (node.value) values[node.getAttribute("data-env")] = node.value;
+      }
+      return values;
+    };
+  }
+
+  const out = el("pre", "pq-out", "");
+
+  // The setup command, in full and in front of you.
+  if (command.install) {
+    const label = el("div", "pq-label", "Run this to set it up");
+    card.append(label);
+    card.append(el("pre", "pq-cmd", command.install.trim()));
+    card.append(pqButtons(command, card, out, "install"));
+  }
+
+  // The check, second, because it answers "did that work" rather than "how do
+  // I do it".
+  const checkLabel = el("div", "pq-label", command.install
+    ? "Then check it worked" : "Check");
+  card.append(checkLabel);
+  card.append(el("pre", "pq-cmd small", firstLine(command.ready)));
+  card.append(pqButtons(command, card, out, "check", state));
+
+  card.append(out);
+  return card;
+}
+
+function pqButtons(command, card, out, part, state) {
+  const bar = el("div", "pq-bar");
+  const isInstall = part === "install";
+  const risk = command.risk || "host";
+
+  const run = el("button", "pq-run" + (isInstall ? " go" : ""));
+  run.type = "button";
+  run.textContent = isInstall
+    ? (risk === "root" ? "Install — needs your password" : "Install")
+    : "Check";
+  if (isInstall) run.setAttribute("data-risk", risk);
+  run.title = isInstall
+    ? "Runs on this machine, in your own HOME — not in the throwaway sandbox."
+    : "Reads only. Tells you whether it is there.";
+
+  run.addEventListener("click", async () => {
+    run.disabled = true;
+    const was = run.textContent;
+    run.textContent = "Running…";
+    out.textContent = "";
+    out.classList.add("on");
+    if (state) state.textContent = "checking…";
+    try {
+      const response = await fetch("/api/run", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          env: app.env, command: command.id, args: command.ready,
+          part: isInstall ? "install" : "check",
+          inputs: card.__inputs ? card.__inputs() : {},
+        }),
+      });
+      const text = await streamInto(response, out);
+      if (state) {
+        const good = text.indexOf("[exit 0") >= 0;
+        state.textContent = good ? "installed" : "missing";
+        state.setAttribute("data-s", good ? "ok" : "bad");
+      }
+    } catch (error) {
+      out.textContent = String(error);
+      if (state) { state.textContent = "error"; state.setAttribute("data-s", "bad"); }
+    } finally {
+      run.disabled = false;
+      run.textContent = was;
+    }
+  });
+  bar.append(run);
+
+  const copy = el("button", "pq-run", "Copy");
+  copy.type = "button";
+  copy.addEventListener("click", () => {
+    navigator.clipboard.writeText(isInstall ? command.install.trim() : command.ready);
+    copy.textContent = "Copied";
+    setTimeout(() => { copy.textContent = "Copy"; }, 1200);
+  });
+  bar.append(copy);
+  return bar;
+}
+
+function firstLine(text) {
+  const line = String(text || "").split("\n")[0];
+  return line.length > 110 ? line.slice(0, 110) + " …" : line;
 }
 
 // --- environment mode -------------------------------------------------------
@@ -2033,6 +2245,24 @@ function renderCommands() {
     summary.append(el("span", "n", inStage.length));
     block.append(summary);
 
+    // Prerequisites gets its own shape.
+    //
+    // The five-column command table is right for eighty CLI invocations you
+    // are comparing. It is wrong for eight setup steps you are working
+    // through, where the whole question is "what do I run, and did it work" —
+    // and where the answer, the install command, was hidden behind a
+    // disclosure while a check nobody asked about took the main column.
+    //
+    // One card per step: what it is for, the command to run, and the output
+    // underneath as it arrives.
+    if (stage === "prerequisites") {
+      for (const command of inStage) {
+        block.append(prerequisiteCard(command));
+      }
+      container.append(block);
+      continue;
+    }
+
     const table = el("table");
 
     // table-layout:fixed takes its widths from the first row, and the first
@@ -2117,33 +2347,6 @@ function commandRows(command, outcome) {
   const name = el("td", "nm", command.id);
   name.title = command.short || command.id;
   row.append(name);
-
-  // streamInto writes a streaming response into a node as it arrives.
-  //
-  // Same shape as the main Run button's reader, and the same fallback for the
-  // same reason: response.body is null in more situations than it looks, and
-  // when getReader() threw, the throw was swallowed and the button appeared
-  // dead. Output arriving all at once is a far smaller problem than output
-  // never arriving.
-  async function streamInto(response, node) {
-    if (!response.ok) {
-      return await response.text();
-    }
-    if (response.body && typeof response.body.getReader === "function") {
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let text = "";
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        text += decoder.decode(chunk.value, { stream: true });
-        node.textContent = text;
-        node.scrollTop = node.scrollHeight;
-      }
-      return text;
-    }
-    return await response.text();
-  }
 
   // A prerequisite check is a shell line, so it must not be printed as though
   // it were a subcommand: "opencenter command -v git" is not a thing anyone
