@@ -821,6 +821,7 @@ tr.colhead th.h-city{color:var(--c)}
 .flow-head{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--fg3);
   font-weight:700;margin:0 0 6px}
 
+.tsum-wait{font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:3px;background:rgba(145,143,148,.22);color:var(--fg2)}
 </style>
 </head>
 <body>
@@ -1655,12 +1656,33 @@ async function renderTriage() {
   if (!report.summary.executed) {
     // Shown with an empty state rather than hidden. Hiding it meant somebody
     // who had not run anything yet could not tell the section was there.
-    clear(band).append(el("div", "tsum-empty",
-      "Test results appear here once something has run. Press Run on any command."));
+    // An empty state that reads as a section rather than as a stray sentence.
+    // It was one line of grey text, which is indistinguishable from nothing —
+    // and being told a panel is there while seeing nothing is worse than the
+    // panel being absent.
+    clear(band);
+    const head = el("div", "tsum-build");
+    head.append(el("span", "tsum-k", "Test results"));
+    head.append(el("span", "tsum-wait", "waiting for a run"));
+    band.append(head);
+    const grid = el("div", "tsum-grid");
+    for (const label of ["Executed", "Passed", "Failed", "Regressions",
+                         "Product defects", "Environment", "Blocked", "Duration"]) {
+      const cell = el("div", "tsum-cell");
+      cell.append(el("div", "tsum-n", "—"));
+      cell.append(el("div", "tsum-l", label));
+      grid.append(cell);
+    }
+    band.append(grid);
+    band.append(el("div", "tsum-envs",
+      "Press Run on any command and this fills in. Every failure is classified, "
+      + "and clicking a count jumps to it at the bottom of the page."));
+
     clear(panel).append(el("h2", "tri-h", "Test results"));
     panel.append(el("p", "tri-note",
-      "Nothing has run yet. Every failure will be listed here with its cause, "
-      + "its category, the evidence and a line to reproduce it."));
+      "Nothing has run yet. Every failure will be listed here with the command, "
+      + "the environment, the build it ran against, the probable cause, its "
+      + "category, stdout and stderr, and a line to reproduce it."));
     return;
   }
   band.classList.remove("hidden");
