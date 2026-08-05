@@ -421,6 +421,9 @@ td.rd.has-install{white-space:normal;overflow:visible}
   border:1px solid var(--line,#2a2a2e);min-width:0}
 .tsum-n{font-size:19px;font-weight:750;line-height:1.1;color:var(--fg,#d4d4d4)}
 .tsum-l{font-size:9.5px;color:var(--fg2);margin-top:2px}
+.tsum-env-cell{border-color:rgba(10,132,255,.55);background:rgba(10,132,255,.08)}
+.tsum-env-cell .tsum-l{color:#69b7ff;font-weight:750}
+.tsum-env-detail{margin-top:4px;font-size:9px;line-height:1.35;color:var(--fg2)}
 .tsum-cell.ok .tsum-n{color:#50D267}
 .tsum-cell.bad .tsum-n{color:#FA3C32}
 .tsum-cell.warn .tsum-n{color:#FFCB30}
@@ -1765,6 +1768,7 @@ async function renderTriage() {
   report.matrix = report.matrix || [];
   report.causes = report.causes || [];
   report.environments = report.environments || [];
+  report.environment_statuses = report.environment_statuses || [];
   report.build = report.build || {};
   report.cleanup = report.cleanup || { note: "" };
 
@@ -1789,12 +1793,13 @@ async function renderTriage() {
     band.append(head);
     const grid = el("div", "tsum-grid");
     for (const label of ["Executed", "Passed", "Failed", "Regressions",
-                         "Product defects", "Environment", "Blocked", "Duration"]) {
+                         "Product defects", "Blocked", "Duration"]) {
       const cell = el("div", "tsum-cell");
       cell.append(el("div", "tsum-n", "—"));
       cell.append(el("div", "tsum-l", label));
       grid.append(cell);
     }
+    appendEnvironmentStatusCells(grid, report.environment_statuses);
     band.append(grid);
     band.append(el("div", "tsum-envs",
       "Press Run on any command and this fills in. Every failure is classified, "
@@ -1825,6 +1830,24 @@ function emptyResultDetails() {
     grid.append(cell);
   }
   return grid;
+}
+
+function appendEnvironmentStatusCells(grid, statuses) {
+  for (const status of statuses || []) {
+    const total = Number(status.total) || 0;
+    const executed = Number(status.executed) || 0;
+    const passed = Number(status.passed) || 0;
+    const failed = Number(status.failed) || 0;
+    const blocked = Number(status.blocked) || 0;
+    const notRun = Math.max(0, total - executed);
+    const tone = failed ? " bad" : blocked ? " warn" : executed === total && total ? " ok" : "";
+    const cell = el("div", "tsum-cell tsum-env-cell" + tone);
+    cell.append(el("div", "tsum-n", executed + " / " + total));
+    cell.append(el("div", "tsum-l", status.name || status.id || "Environment"));
+    cell.append(el("div", "tsum-env-detail",
+      passed + " passed · " + failed + " failed · " + blocked + " blocked · " + notRun + " not run"));
+    grid.append(cell);
+  }
 }
 
 function renderTriageBand(band, report) {
@@ -1863,7 +1886,6 @@ function renderTriageBand(band, report) {
     // this is the whole point of the band.
     ["Regressions", String(summary.regressions), summary.regressions ? "bad" : ""],
     ["Product defects", String(summary.product_defects), summary.product_defects ? "bad" : ""],
-    ["Environment", String(summary.environment_issues), summary.environment_issues ? "warn" : ""],
     ["Expected", String(summary.expected_failures), ""],
     ["Blocked", String(summary.blocked), ""],
     // "08m 42s", not "522s". The server formats it, so the CSV and the page
@@ -1887,6 +1909,7 @@ function renderTriageBand(band, report) {
     }
     grid.append(cell);
   }
+  appendEnvironmentStatusCells(grid, report.environment_statuses);
   band.append(grid);
 
   if (summary.environments_affected && summary.environments_affected.length) {

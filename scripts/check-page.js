@@ -171,6 +171,10 @@ global.fetch = async (url) => ({
     url === "/api/results" ? {
       summary: { executed: 0, passed: 0, failed: 0 },
       categories: [], failures: [], matrix: [], causes: [], environments: [],
+      environment_statuses: catalogue.environments.map((environment) => ({
+        id: environment.id, name: environment.name,
+        total: environment.commands.length, executed: 0, passed: 0, failed: 0, blocked: 0,
+      })),
       build: {}, cleanup: { note: "" },
     } : {}),
   text: async () => "",
@@ -292,9 +296,15 @@ global.fetch = async (url) => ({
   const summary = byId("tsum").textContent;
   const detail = byId("triage").textContent;
   for (const label of ["Executed", "Passed", "Failed", "Regressions",
-                       "Product defects", "Environment", "Blocked", "Duration"]) {
+                       "Product defects", "Blocked", "Duration", "OpenStack", "Kind"]) {
     if (summary.includes(label)) ok("empty results summary shows " + label);
     else fail("empty results summary is missing " + label, summary);
+  }
+  if (summary.includes("0 / 5") && summary.includes("0 passed") &&
+      summary.includes("0 failed") && summary.includes("5 not run")) {
+    ok("the results header shows command status per environment");
+  } else {
+    fail("the results header is missing per-environment command status", summary);
   }
   if (summary.includes("—") && summary.includes("waiting for a run")) {
     ok("empty results summary uses dash placeholders");

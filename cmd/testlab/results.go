@@ -159,6 +159,18 @@ type Summary struct {
 	BenchDefects      int `json:"bench_defects"`
 }
 
+// EnvironmentStatus is the compact per-environment command rollup shown in
+// the results header.
+type EnvironmentStatus struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Total    int    `json:"total"`
+	Executed int    `json:"executed"`
+	Passed   int    `json:"passed"`
+	Failed   int    `json:"failed"`
+	Blocked  int    `json:"blocked"`
+}
+
 // Failure is one red row, with everything needed to act on it.
 type Failure struct {
 	// Identity
@@ -257,7 +269,8 @@ type Triage struct {
 	Causes     []CauseCount `json:"causes"`
 	Cleanup    Cleanup      `json:"cleanup"`
 	// Environments in matrix column order.
-	Environments []string `json:"environments"`
+	Environments        []string            `json:"environments"`
+	EnvironmentStatuses []EnvironmentStatus `json:"environment_statuses"`
 }
 
 // CountedCat is a category and how many failures are in it.
@@ -431,6 +444,9 @@ func (c *console) triage() *Triage {
 	var totalMS int64
 
 	for _, environment := range c.catalogue.Environments {
+		environmentStatus := EnvironmentStatus{
+			ID: environment.ID, Name: environment.Name, Total: len(environment.Commands),
+		}
 		for _, command := range environment.Commands {
 			key := environment.ID + "|" + command.ID
 			outcome, ran := outcomes[key]
@@ -438,12 +454,14 @@ func (c *console) triage() *Triage {
 			if !ran {
 				continue
 			}
+			environmentStatus.Executed++
 			report.Summary.Executed++
 			totalMS += outcome.Millis
 			if outcome.At.After(newest) {
 				newest = outcome.At
 			}
 			if outcome.ExitCode == 0 && !outcome.TimedOut {
+				environmentStatus.Passed++
 				report.Summary.Passed++
 				continue
 			}
@@ -460,11 +478,13 @@ func (c *console) triage() *Triage {
 			byCause[cause]++
 
 			if category == CatBlocked {
+				environmentStatus.Blocked++
 				report.Summary.Blocked++
 				// A blocked command is not a failure anyone has to look at.
 				report.Summary.Failed--
 				continue
 			}
+			environmentStatus.Failed++
 
 			failure := Failure{
 				TestID:      command.ID + "-" + environment.ID,
@@ -505,6 +525,7 @@ func (c *console) triage() *Triage {
 			}
 			report.Failures = append(report.Failures, failure)
 		}
+		report.EnvironmentStatuses = append(report.EnvironmentStatuses, environmentStatus)
 	}
 
 	report.Summary.Regressions = byCategory[CatRegression]
