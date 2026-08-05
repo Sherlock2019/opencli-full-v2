@@ -400,6 +400,12 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .tsum-cell.ok .tsum-n{color:#50D267}
 .tsum-cell.bad .tsum-n{color:#FA3C32}
 .tsum-cell.warn .tsum-n{color:#FFCB30}
+.tsum-empty{font-size:11px;color:var(--fg2);padding:2px 0}
+.tsum-cell.click,.tri-break-r.click{cursor:pointer}
+.tsum-cell.click:hover{border-color:#D1D1D6}
+.tri-break-r.click:hover .tri-break-c{text-decoration:underline}
+@keyframes flash{0%,100%{background:transparent}35%{background:rgba(255,203,48,.22)}}
+.tri-row.flash td{animation:flash 1.4s ease}
 .tsum-envs{margin-top:8px;font-size:10.5px;color:var(--fg2)}
 
 .triage{margin:22px 0 0;padding:14px;border-radius:6px;
@@ -1618,9 +1624,17 @@ async function renderTriage() {
   if (!band || !panel) return;
   // Nothing has run: a row of zeros above an untouched page is noise
   // pretending to be information.
+  band.classList.remove("hidden");
+  panel.classList.remove("hidden");
   if (!report.summary.executed) {
-    band.classList.add("hidden");
-    panel.classList.add("hidden");
+    // Shown with an empty state rather than hidden. Hiding it meant somebody
+    // who had not run anything yet could not tell the section was there.
+    clear(band).append(el("div", "tsum-empty",
+      "Test results appear here once something has run. Press Run on any command."));
+    clear(panel).append(el("h2", "tri-h", "Test results"));
+    panel.append(el("p", "tri-note",
+      "Nothing has run yet. Every failure will be listed here with its cause, "
+      + "its category, the evidence and a line to reproduce it."));
     return;
   }
   band.classList.remove("hidden");
@@ -1672,6 +1686,16 @@ function renderTriageBand(band, report) {
     const cell = el("div", "tsum-cell" + (tone ? " " + tone : ""));
     cell.append(el("div", "tsum-n", value));
     cell.append(el("div", "tsum-l", label));
+    // The counts that mean something is wrong take you to it.
+    const target = {
+      "Failed": null, "Regressions": "Regression",
+      "Product defects": "Product defect", "Environment": "Environment issue",
+    }[label];
+    if (target !== undefined && value !== "0") {
+      cell.classList.add("click");
+      cell.title = "Jump to the failures";
+      cell.addEventListener("click", () => jumpToCategory(target));
+    }
     grid.append(cell);
   }
   band.append(grid);
@@ -1693,10 +1717,14 @@ function renderTriagePanel(panel, report) {
     breakdown.append(el("div", "tri-break-t",
       report.summary.failed + (report.summary.failed === 1 ? " failure" : " failures")));
     for (const entry of report.categories) {
-      const row = el("div", "tri-break-r" + (entry.actionable ? " act" : ""));
+      const row = el("div", "tri-break-r click" + (entry.actionable ? " act" : ""));
       row.append(el("span", "tri-break-n", String(entry.count)));
       row.append(el("span", "tri-break-c", entry.category));
       if (entry.actionable) row.append(el("span", "tri-flag", "investigate"));
+      // Clicking a count jumps to the first failure it counts, and opens it.
+      // A number you cannot follow to the thing it counts is trivia.
+      row.title = "Jump to the first " + entry.category.toLowerCase();
+      row.addEventListener("click", () => jumpToCategory(entry.category));
       breakdown.append(row);
     }
     panel.append(breakdown);
@@ -1839,6 +1867,39 @@ function renderTriagePanel(panel, report) {
   });
   foot.append(baseline);
   panel.append(foot);
+}
+
+
+// jumpToCategory scrolls to the first failure of a kind and opens its detail.
+//
+// The summary at the top counts things; the table at the bottom explains them.
+// Without this the reader has to find the row themselves, which for a page
+// this long is the difference between a dashboard and a report.
+function jumpToCategory(category) {
+  const panel = $("triage");
+  if (!panel) return;
+  const rows = [];
+  (function walk(node) {
+    if (!node) return;
+    if (node.classList && node.classList.contains("tri-row")) rows.push(node);
+    for (const child of (node.children || [])) walk(child);
+  })(panel);
+
+  let found = null;
+  for (const row of rows) {
+    if (!category) { found = row; break; }
+    if ((row.textContent || "").indexOf(category) >= 0) { found = row; break; }
+  }
+  const target = found || panel;
+  if (target.scrollIntoView) target.scrollIntoView({ behavior: "smooth", block: "center" });
+  // Open its detail, so the jump lands on the explanation rather than the row.
+  if (found && found.nextSibling && found.nextSibling.classList) {
+    found.nextSibling.classList.remove("hidden");
+  }
+  if (found && found.classList) {
+    found.classList.add("flash");
+    setTimeout(() => found.classList.remove("flash"), 1400);
+  }
 }
 
 function triageDetail(failure) {
