@@ -237,6 +237,7 @@ func main() {
 		language:    words,
 		overview:    loadOverview(root),
 		longRunning: loadLongRunning(root),
+		phases:      loadPhases(root),
 		emulation:   loadEmulation(root),
 		redactor:    redact.New(),
 		boxes:       map[string]*sandbox.Sandbox{},
@@ -481,7 +482,10 @@ func (c *console) handleCatalogue(w http.ResponseWriter, _ *http.Request) {
 		"outcomes":       outcomes,
 		"what":           whatWeTest(),
 		"stage_language": c.language.Stages,
-		"overview":       c.overview,
+		// Five phases over the eleven stages, counted from the same outcomes the
+		// stage bands use so the two cannot disagree.
+		"phases":   c.phasesWithCounts(c.catalogue.Environments[0].ID),
+		"overview": c.overview,
 	})
 }
 

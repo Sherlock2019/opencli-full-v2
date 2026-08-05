@@ -26,7 +26,7 @@
 
 stage:
   id: github-actions-gitops
-  name: GitHub Actions / GitOps Update
+  name: GitHub Actions Integration
   # After teardown, and therefore last. Teardown proves the test cleaned up
   # after itself, and a run that left resources behind is not one to promote.
   after: teardown
