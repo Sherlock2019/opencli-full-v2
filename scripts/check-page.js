@@ -324,6 +324,12 @@ global.fetch = async (url) => ({
   if ((detail.match(/—/g) || []).length >= 10) ok("detailed results use dash placeholders");
   else fail("detailed results do not show all dash placeholders", detail);
 
+  if (!html.includes("Preflight &amp; Prerequisites") && !/id="cta"/.test(html)) {
+    ok("there is no duplicate full-test button or preflight dashboard");
+  } else {
+    fail("a duplicate full-test button or preflight dashboard is present");
+  }
+
   // A fallback --fill written after the named stages has the same specificity
   // and wins over all of them, turning every stage grey. It has happened
   // twice, both times found by looking at a screenshot rather than by any
