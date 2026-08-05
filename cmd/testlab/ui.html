@@ -340,6 +340,12 @@ input:focus{outline:none;border-color:var(--vs-focus)}
 .block-title{font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;
   color:var(--fg2);margin:0 0 7px;font-weight:700}
 .block-head .block-title{margin-bottom:0}
+.environment-block{padding:0 14px 14px;border:1px solid var(--line);border-radius:7px;
+  background:var(--panel);overflow:hidden}
+.environment-block>.block-title{margin:0 -14px 14px;padding:14px 17px;
+  background:linear-gradient(90deg,#0A84FF,#1B7CFA);color:#fff;
+  font-size:16px;line-height:1.2;font-weight:850;letter-spacing:.09em;
+  box-shadow:0 3px 12px rgba(10,132,255,.22)}
 
 /* --- the command table -------------------------------------------------- */
 /* The stage colour runs down the left edge and through its heading, so which
@@ -933,7 +939,7 @@ tr.colhead th.h-city{color:var(--c)}
   <main class="main">
     <div id="cluster-output" class="hidden"></div>
 
-    <section class="block">
+    <section class="block environment-block">
       <h2 class="block-title">Environment</h2>
 
       <!-- The mode, inside the Environment section rather than floating above

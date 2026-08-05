@@ -319,6 +319,12 @@ global.fetch = async (url) => ({
   // twice, both times found by looking at a screenshot rather than by any
   // check, so the ordering is asserted here.
   const css = html.split("<style>")[1].split("</style>")[0];
+  if (/\.environment-block>\.block-title\s*\{[^}]*background:linear-gradient[^}]*font-size:16px/.test(css) &&
+      /class="block environment-block"/.test(html)) {
+    ok("the Environment section has a large coloured header");
+  } else {
+    fail("the Environment section header is not large and coloured");
+  }
   const fallbackAt = css.search(/\.step\s*,\s*\.stage\s*\{[^}]*--fill/);
   const firstNamedAt = css.search(/\[data-stage="init"\]\s*\{[^}]*--fill/);
   if (fallbackAt < 0 || firstNamedAt < 0) {
