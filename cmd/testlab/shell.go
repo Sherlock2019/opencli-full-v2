@@ -188,8 +188,12 @@ func (c *console) streamShell(
 	// page said it had not.
 	//
 	// curl never saw it, because curl waits. Only the browser did.
+	// The bench root, so a setup command can name a script that ships with
+	// the repository. The command runs in the user's HOME, which is where an
+	// install belongs, so a relative path would not find it.
+	runEnv := append(os.Environ(), "OPENCLI_BENCH_ROOT="+c.root)
 	result := runShellStreaming(
-		r.Context(), line, homeDir(), append(os.Environ(), extra...), c.redactor, write)
+		r.Context(), line, homeDir(), append(runEnv, extra...), c.redactor, write)
 	if result.ExitCode == 0 && id == "prereq-opencenter" {
 		if active := c.activateOpenCLI(extra); active != "" {
 			write("")
