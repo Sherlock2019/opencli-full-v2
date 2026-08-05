@@ -2029,6 +2029,31 @@ function triageDetail(failure) {
   return box;
 }
 
+// A rail row for the results stage. It has no commands to count, so it shows
+// what the run found instead, and clicking it goes to the panel rather than
+// filtering a table that has nothing in it for this stage.
+function resultsRailRow(node) {
+  const report = app.triage;
+  const summary = (report && report.summary) || null;
+  node.__isResults = true;
+  if (summary && summary.executed) {
+    const failed = summary.failed || 0;
+    node.__count = failed
+      ? failed + (failed === 1 ? " problem" : " problems")
+      : summary.passed + " passed";
+  } else {
+    node.__count = "no run yet";
+  }
+  return node;
+}
+
+function goToResults() {
+  const panel = $("triage");
+  if (panel && panel.scrollIntoView) {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
 function renderHowto() {
   const box = clear($("howto"));
 
@@ -2322,6 +2347,15 @@ function renderFlow() {
     }
 
     if (app.stage === stage) step.classList.add("on");
+
+    // The results stage has no commands. Clicking it goes to the panel that
+    // explains the run rather than filtering a table to nothing.
+    if (stage === "results") {
+      resultsRailRow(step);
+      step.addEventListener("click", goToResults);
+      flow.append(step);
+      continue;
+    }
 
     step.addEventListener("click", () => {
       app.stage = stage;

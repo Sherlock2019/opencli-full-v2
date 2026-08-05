@@ -13,6 +13,12 @@
 # each command is a job within it.
 
 stages:
+  results:
+    plain: Read what broke, whose fault it is, and how to see it again.
+    metaphor: >-
+      The snagging list. Walk the finished building with a clipboard and write
+      down what is wrong, who has to fix each one, and where to stand to see
+      it — before anybody is asked to sign anything off.
   prerequisites:
     plain: Have the tools this all needs, before anything is started.
     metaphor: >-

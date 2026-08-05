@@ -323,6 +323,37 @@ func loadCatalogue(path string) (*Catalogue, error) {
 //
 // They are added rather than generated, so they carry Experimental and the
 // page can say which parts came from the binary and which came from us.
+
+// insertResultsStage puts a "results" band before teardown.
+//
+// It has no commands, which is the point: everything above it is work, and
+// this is where the reader stops and looks at what the work produced. The
+// rail shows it and clicking it goes to the triage panel; the command table
+// skips it, because a band with nothing in it would be a heading over a gap.
+//
+// Before teardown rather than after, because teardown removes the evidence.
+// Reading the results after destroying what produced them is the wrong order.
+func insertResultsStage(catalogue *Catalogue) {
+	for _, stage := range catalogue.StageOrder {
+		if stage == "results" {
+			return
+		}
+	}
+	out := make([]string, 0, len(catalogue.StageOrder)+1)
+	placed := false
+	for _, stage := range catalogue.StageOrder {
+		if stage == "teardown" && !placed {
+			out = append(out, "results")
+			placed = true
+		}
+		out = append(out, stage)
+	}
+	if !placed {
+		out = append(out, "results")
+	}
+	catalogue.StageOrder = out
+}
+
 func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 	stages := experimental.Load(root)
 
@@ -388,6 +419,7 @@ func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 			}
 		}
 	}
+	insertResultsStage(catalogue)
 	return stages
 }
 
