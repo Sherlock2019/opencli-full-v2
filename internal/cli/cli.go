@@ -230,16 +230,20 @@ func killGroup(command *exec.Cmd) {
 	_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 }
 
-// Locate finds the binary under test: OPENCLI_BIN, then ./bin/opencenter
-// beside the bench, then whatever is on PATH.
+// Locate finds the binary under test: OPENCLI_BIN, the per-user installation,
+// ./bin/opencenter beside the bench, then whatever is on PATH.
 func Locate(root string) (string, error) {
 	if path := os.Getenv("OPENCLI_BIN"); path != "" {
 		return verify(path)
 	}
-	for _, candidate := range []string{
+	candidates := []string{
 		root + "/bin/opencenter",
 		root + "/../opencli-benchmark/openCenter-cli/bin/opencenter",
-	} {
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append([]string{home + "/.local/bin/opencenter"}, candidates...)
+	}
+	for _, candidate := range candidates {
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			return verify(candidate)
 		}
@@ -247,7 +251,7 @@ func Locate(root string) (string, error) {
 	if path, err := exec.LookPath("opencenter"); err == nil {
 		return verify(path)
 	}
-	return "", errors.New("no opencenter binary found: set OPENCLI_BIN, put one in ./bin/opencenter, or add one to PATH")
+	return "", errors.New("no opencenter binary found: install it in ~/.local/bin, set OPENCLI_BIN, put one in ./bin/opencenter, or add one to PATH")
 }
 
 func verify(path string) (string, error) {

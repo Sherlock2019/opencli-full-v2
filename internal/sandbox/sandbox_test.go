@@ -62,6 +62,15 @@ func TestEnvironmentRedirectsEveryPath(t *testing.T) {
 	if !strings.HasPrefix(env["PATH"], box.FakeBin) {
 		t.Errorf("PATH does not start with the sandbox bin directory: %q", env["PATH"])
 	}
+	if env["EDITOR"] != "vi" || env["VISUAL"] != "vi" {
+		t.Errorf("headless editor is not the safe vi shim: EDITOR=%q VISUAL=%q",
+			env["EDITOR"], env["VISUAL"])
+	}
+	if info, err := os.Stat(filepath.Join(box.FakeBin, "vi")); err != nil {
+		t.Errorf("headless vi shim is missing: %v", err)
+	} else if info.Mode().Perm()&0o100 == 0 {
+		t.Errorf("headless vi shim is not executable: %04o", info.Mode().Perm())
+	}
 }
 
 func TestSetOverridesAndUnsetRestores(t *testing.T) {

@@ -10,12 +10,52 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/opencenter-cloud/opencli-testbench/internal/cli"
 	"github.com/opencenter-cloud/opencli-testbench/internal/experimental"
 	"github.com/opencenter-cloud/opencli-testbench/internal/redact"
 )
+
+// detach puts a shell command in its own session, with no controlling terminal.
+//
+// This is what makes the "sudo has no terminal" contract true rather than
+// merely assumed.
+//
+// Stdin = nil gives sudo EOF, and the comment in streamShell below has always
+// claimed that makes it fail in milliseconds. That is only true when this
+// process has no controlling terminal. Started with ./start.sh from an
+// interactive shell, it inherits one — and sudo, finding stdin closed, opens
+// /dev/tty instead and prompts *there*. The observed result:
+//
+//	the browser hangs silently for the full five-minute timeout
+//	the password prompt appears in a terminal nobody clicking is looking at
+//	the only way out is Ctrl-C on the server
+//
+// Setsid makes a new session, which has no controlling terminal to fall back
+// to, so sudo fails at once with "no tty present" — which the explainer under
+// streamShell already knows how to translate, in the browser, where the person
+// is.
+//
+// It also makes the child a process group leader, so killGroup below reaches
+// grandchildren. A downloader spawned by an installer used to survive the
+// deadline and hold the output pipes open; WaitDelay bounded that, but leaked
+// the process. Now the whole group goes.
+func detach(command *exec.Cmd) {
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+}
+
+// killGroup signals the whole session, not just the direct child.
+//
+// The same negative-pid idiom internal/cli uses. CommandContext kills only the
+// process it started, which for `bash -c "curl … | sh"` is the bash.
+func killGroup(command *exec.Cmd) error {
+	if command.Process == nil {
+		return nil
+	}
+	return syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+}
 
 // runShell runs one prerequisite check.
 //
@@ -50,6 +90,10 @@ func runShell(
 	// do — gets EOF and fails immediately, instead of waiting for an answer
 	// from a terminal that does not exist.
 	command.Stdin = nil
+	// And there really is no terminal, rather than one inherited from whoever
+	// ran start.sh. See detach.
+	detach(command)
+	command.Cancel = func() error { return killGroup(command) }
 
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -197,7 +241,7 @@ func (c *console) streamShell(
 }
 
 func (c *console) activateOpenCLI(extra []string) string {
-	binary := filepath.Join(homeDir(), "openCenter-cli", "bin", "opencenter")
+	binary := filepath.Join(homeDir(), ".local", "bin", "opencenter")
 	out, err := exec.Command(binary, "version").CombinedOutput()
 	if err != nil {
 		return ""
@@ -206,17 +250,19 @@ func (c *console) activateOpenCLI(extra []string) string {
 	if index := strings.IndexByte(version, '\n'); index >= 0 {
 		version = version[:index]
 	}
-	repo, branch := openCLIRepository, "main"
+	repo, release := openCLIRepository, "latest"
 	for _, item := range extra {
 		key, value, ok := strings.Cut(item, "=")
 		if !ok {
 			continue
 		}
-		if key == "OPENCLI_REPO" {
-			repo = value
+		if key == "OPENCLI_VERSION" {
+			release = value
 		}
-		if key == "OPENCLI_BRANCH" {
-			branch = value
+	}
+	if installed, readErr := os.ReadFile(binary + ".release"); readErr == nil {
+		if exact := strings.TrimSpace(string(installed)); exact != "" {
+			release = exact
 		}
 	}
 	c.mu.Lock()
@@ -224,9 +270,9 @@ func (c *console) activateOpenCLI(extra []string) string {
 	c.catalogue.Binary = binary
 	c.catalogue.Version = version
 	c.sourceRepo = repo
-	c.sourceBranch = branch
+	c.sourceBranch = release
 	c.mu.Unlock()
-	return version + " from " + branch
+	return version + " from release " + release
 }
 
 // homeDir is where an install runs. Falls back to the working directory rather
@@ -259,6 +305,10 @@ func runShellStreaming(
 	command.Dir = dir
 	command.Env = env
 	command.Stdin = nil
+	// See detach. This is the path a person presses "Run on the host" for, so
+	// it is the one that was hanging on a sudo prompt nobody could see.
+	detach(command)
+	command.Cancel = func() error { return killGroup(command) }
 	// See runShell: without this a grandchild holding the pipes outlives the
 	// deadline and Run() never returns.
 	command.WaitDelay = 3 * time.Second

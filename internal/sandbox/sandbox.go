@@ -69,6 +69,12 @@ func NewIn(root string) (*Sandbox, error) {
 			return nil, fmt.Errorf("create %s: %w", dir, err)
 		}
 	}
+	// The CLI accepts only a small editor allowlist. Put a non-interactive vi
+	// stand-in first on PATH so edit commands exercise their file handling but
+	// cannot inherit a terminal or wait forever.
+	if _, err := s.WriteFakeTool("vi", "exit 0\n"); err != nil {
+		return nil, fmt.Errorf("create headless editor: %w", err)
+	}
 	return s, nil
 }
 
@@ -115,12 +121,10 @@ func (s *Sandbox) Env() []string {
 		"LC_ALL":   "C",
 		"LANG":     "C",
 
-		// An editor or pager with no terminal attached does not merely block
-		// the command: it inherits the pipes, so the parent's Wait never
-		// returns and the timeout cannot save it. `true` exits 0 at once,
-		// which makes `cluster edit` testable instead of fatal to the run.
-		"EDITOR":     "true",
-		"VISUAL":     "true",
+		// `vi` resolves to the controlled, non-interactive shim in FakeBin.
+		// It is also on the CLI's safe-editor allowlist.
+		"EDITOR":     "vi",
+		"VISUAL":     "vi",
 		"GIT_EDITOR": "true",
 		"PAGER":      "cat",
 		"LESS":       "-F -X",

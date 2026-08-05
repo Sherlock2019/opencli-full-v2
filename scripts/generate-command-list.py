@@ -59,6 +59,10 @@ NEEDS = {
 PROVIDER_ONLY = {
     "cluster sync openstack": {"openstack"},
     "cluster sync": {"openstack"},
+    "cluster configure": {"openstack", "vmware", "baremetal"},
+    "cluster drift detect": {"vmware"},
+    "cluster drift reconcile": {"vmware"},
+    "cluster drift schedule": {"vmware"},
 }
 
 # Commands that take an argument of their own after the cluster, or instead of
@@ -69,10 +73,10 @@ SECOND_ARGUMENT = {
     "cluster backup restore": "BACKUP_ID",
     "cluster pool remove": "workers",
     "cluster pool update": "workers --count 3",
-    "cluster pool scale": "workers 3",
-    "cluster pool add": "--name workers --count 2",
-    "cluster service enable": "loki",
-    "cluster service disable": "loki",
+    "cluster pool scale": "workers --count 3",
+    "cluster pool add": "workers --count 2 --flavor m1.medium",
+    "cluster service enable": "cert-manager --param email=admin@example.com",
+    "cluster service disable": "cert-manager",
     "cluster service options": "loki",
     "cluster set": "opencenter.meta.env=dev",
     "cluster lock": "--reason 'testing'",
@@ -80,28 +84,43 @@ SECOND_ARGUMENT = {
     "cluster backup schedule": "--interval 24h",
     "cluster drift schedule": "--interval 24h",
     "cluster migrate-layout": "--org testbench --dry-run",
+    "cluster use": "--persistent",
 }
 
 # Commands that take no cluster at all, only their own argument.
 STANDALONE_ARGUMENT = {
-    "secrets get": "SECRET_NAME",
+    "secrets get": "SECRET_NAME --show",
     "secrets delete": "SECRET_NAME",
     "secrets describe": "SECRET_NAME",
-    "secrets set": "SECRET_NAME VALUE",
+    "secrets set": "SECRET_NAME --from-file /dev/null",
+    "secrets keys revoke": "--cluster CLUSTER --key AGE_KEY_FINGERPRINT --dry-run",
+    "secrets keys rotate": "--cluster CLUSTER --type age",
     "settings get": "logging.level",
     "settings set": "logging.level debug",
     "settings explain cluster-defaults": "",
     "cluster import scan": "--repo https://github.com/your-org/your-cluster.git",
+    "cluster import report": "--repo https://github.com/your-org/your-cluster.git",
+    "cluster import apply": "--repo https://github.com/your-org/your-cluster.git",
 }
+
+_help_cache = {}
+
+
+def help_of(path):
+    """Read one command's help once; three catalogue columns reuse it."""
+    key = tuple(path)
+    if key not in _help_cache:
+        result = subprocess.run([BINARY] + path + ["--help"],
+                                capture_output=True, text=True, timeout=30)
+        _help_cache[key] = result.stdout
+    return _help_cache[key]
 
 
 def children(path):
     """Ask the binary what commands live under this path."""
-    result = subprocess.run([BINARY] + path + ["--help"],
-                            capture_output=True, text=True, timeout=30)
     out = []
     inside = False
-    for line in result.stdout.splitlines():
+    for line in help_of(path).splitlines():
         stripped = line.strip()
         if stripped == "Available Commands:":
             inside = True
@@ -118,9 +137,7 @@ def children(path):
 
 
 def usage_of(path):
-    result = subprocess.run([BINARY] + path + ["--help"],
-                            capture_output=True, text=True, timeout=30)
-    lines = result.stdout.splitlines()
+    lines = help_of(path).splitlines()
     for index, line in enumerate(lines):
         if line.strip() == "Usage:":
             for candidate in lines[index + 1:]:
@@ -130,9 +147,7 @@ def usage_of(path):
 
 
 def short_of(path):
-    result = subprocess.run([BINARY] + path + ["--help"],
-                            capture_output=True, text=True, timeout=30)
-    for line in result.stdout.splitlines():
+    for line in help_of(path).splitlines():
         if line.strip():
             return line.strip()
     return ""
@@ -171,25 +186,32 @@ def invocation(path, cluster):
 
     # Takes its own argument and no cluster.
     if joined in STANDALONE_ARGUMENT:
-        extra = STANDALONE_ARGUMENT[joined]
+        extra = STANDALONE_ARGUMENT[joined].replace("CLUSTER", reference)
         return f"{joined} {extra}".strip()
 
     # A group: the only thing it does is print help.
     if children(path):
         return f"{joined} --help"
 
-    takes_cluster = bool(re.search(r"\[name\]|\[cluster\]|<cluster>|\[org/cluster\]", usage))
+    if joined == "cluster backup create":
+        return f"{joined} {cluster}"
+
+    takes_cluster = bool(re.search(
+        r"\[name\]|\[cluster(?:-[^]]+)?\]|<cluster>|\[org/cluster\]", usage))
+    help_text = help_of(path)
+    takes_cluster_flag = bool(re.search(r"(?m)^\s+--cluster(?:\s|$)", help_text))
+    suffix = f" --cluster {reference}" if takes_cluster_flag else ""
 
     # Takes a cluster and then something of its own.
     if joined in SECOND_ARGUMENT:
         extra = SECOND_ARGUMENT[joined]
         if takes_cluster:
-            return f"{joined} {reference} {extra}".strip()
-        return f"{joined} {extra}".strip()
+            return (f"{joined} {reference} {extra}" + suffix).strip()
+        return (f"{joined} {extra}" + suffix).strip()
 
     if takes_cluster:
         return f"{joined} {reference}"
-    return joined
+    return (joined + suffix).strip()
 
 
 def stage_of(path):

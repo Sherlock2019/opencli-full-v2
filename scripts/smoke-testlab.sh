@@ -82,6 +82,12 @@ FIXTURE="$(curl -fsS -X POST -H 'Content-Type: application/json' \
 grep -q '\[exit 0' <<<"$FIXTURE" && ok "the kind fixture is created" \
   || bad "creating the kind fixture" "$(head -3 <<<"$FIXTURE")"
 
+ACTIVE="$(curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"env":"kind","command":"cluster active","args":"cluster active"}' "$BASE/api/run")"
+grep -q 'tb-kind' <<<"$ACTIVE" && grep -q '\[exit 0' <<<"$ACTIVE" \
+  && ok "the fixture is selected for active-cluster commands" \
+  || bad "the fixture was not made active" "$ACTIVE"
+
 RUN="$(curl -fsS -X POST -H 'Content-Type: application/json' \
   -d '{"env":"kind","command":"cluster list","args":"cluster list --output json"}' "$BASE/api/run")"
 grep -q 'opencenter cluster list' <<<"$RUN" && ok "a command runs and echoes itself" \
@@ -102,6 +108,14 @@ elif [[ "$CODE" == "403" ]]; then
 else
   bad "deploy should be refused without the gate" "got HTTP $CODE"
 fi
+
+# The same command with the CLI's explicit preview flag is safe and should be
+# executable even while the real mutation gate remains closed.
+PREVIEW="$(curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"env":"kind","command":"cluster deploy","args":"cluster deploy testbench/tb-kind --dry-run"}' \
+  "$BASE/api/run")"
+grep -q '\[exit 0' <<<"$PREVIEW" && ok "deploy dry-run is allowed without the mutation gate" \
+  || bad "deploy dry-run was blocked or failed" "$PREVIEW"
 
 CSV="$(curl -fsS "$BASE/api/results.csv")"
 [[ "$CSV" == at,cli_version,cli_repository,cli_ref,cli_commit,platform,environment* ]] \

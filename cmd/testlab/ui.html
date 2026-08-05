@@ -1023,7 +1023,7 @@ tr.colhead th.h-city{color:var(--c)}
 "use strict";
 
 const app = { data: null, env: null, outcomes: {}, output: {}, running: false,
-  open: {}, sourceBranches: ["main"] };
+  open: {} };
 
 const $ = (id) => document.getElementById(id);
 
@@ -1118,12 +1118,6 @@ async function boot() {
 
 async function start() {
   const info = await (await fetch("/api/catalogue")).json();
-  try {
-    const source = await (await fetch("/api/source-branches")).json();
-    if (Array.isArray(source.branches) && source.branches.length) {
-      app.sourceBranches = source.branches;
-    }
-  } catch (error) { /* main remains available when the network is offline */ }
   app.data = info;
   if (!Array.isArray(info.what)) {
     throw new Error("the server sent an old shape for the top strip; rebuild with ./start.sh");
@@ -1186,53 +1180,49 @@ function renderBuildIdentity() {
   const ref = [source.branch, source.commit && source.commit.slice(0, 12)]
     .filter(Boolean).join(" @ ");
   if (ref) box.append(el("span", "build-ref", ref));
-  box.append(sourceCloneControls(source));
+  box.append(sourceInstallControls(source));
   if (source.binary) box.append(el("code", "build-binary", "Binary: " + source.binary));
   box.title = source.binary || "No openCenter CLI binary selected";
 }
 
-function sourceCloneControls(source) {
+function sourceInstallControls(source) {
   const controls = el("div", "source-actions");
-  const select = el("select", null);
-  select.setAttribute("aria-label", "OpenCLI branch to clone");
-  for (const branch of app.sourceBranches) {
-    const option = el("option", null, branch);
-    option.value = branch;
-    if (branch === (source.branch || "main")) option.selected = true;
-    select.append(option);
-  }
-  const button = el("button", null, "Clone selected branch");
+  const version = el("input", null);
+  version.type = "text";
+  version.setAttribute("aria-label", "OpenCLI release tag to install");
+  version.placeholder = "latest";
+  version.value = source.branch && source.branch !== "main" ? source.branch : "latest";
+  const button = el("button", null, "Install OpenCLI");
   button.type = "button";
   const state = el("span", "source-state", "");
   button.addEventListener("click", async () => {
     button.disabled = true;
-    state.textContent = "Cloning…";
+    state.textContent = "Installing…";
     try {
       const response = await fetch("/api/run", {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           env: app.env, command: "prereq-opencenter", part: "install", args: "",
-          inputs: {OPENCLI_REPO: source.repository || "https://github.com/opencenter-cloud/openCenter-cli.git",
-                   OPENCLI_BRANCH: select.value},
+          inputs: {OPENCLI_VERSION: version.value.trim() || "latest"},
         }),
       });
       const output = await response.text();
       if (output.includes("[exit 0")) {
-        state.textContent = "Ready";
+        state.textContent = "Installed";
         app.data = await (await fetch("/api/catalogue")).json();
         renderBuildIdentity();
       } else {
-        state.textContent = "Clone failed";
+        state.textContent = "Install failed";
         state.title = output;
       }
     } catch (error) {
-      state.textContent = "Clone failed";
+      state.textContent = "Install failed";
       state.title = String(error);
     } finally {
       button.disabled = false;
     }
   });
-  controls.append(select, button, state);
+  controls.append(version, button, state);
   return controls;
 }
 
@@ -1449,11 +1439,9 @@ function prerequisiteCard(command) {
       const field = el("label", "pq-field");
       field.append(el("span", "pq-field-l", input.label || input.env));
       let control;
-      if (input.kind === "select" || input.env === "OPENCLI_BRANCH") {
+      if (input.kind === "select") {
         control = el("select", "pq-field-i");
-        const options = input.env === "OPENCLI_BRANCH"
-          ? app.sourceBranches : (input.options || []);
-        for (const option of options) {
+        for (const option of input.options || []) {
           const node = el("option", null, option);
           node.value = option;
           if (option === input.default) node.selected = true;
@@ -1512,7 +1500,7 @@ function pqButtons(command, card, out, part, state) {
   const run = el("button", "pq-run" + (isInstall ? " go" : ""));
   run.type = "button";
   run.textContent = isInstall
-    ? (command.id === "prereq-opencenter" ? "Clone & build" :
+    ? (command.id === "prereq-opencenter" ? "Install OpenCLI" :
       (risk === "root" ? "Install — needs your password" : "Install"))
     : "Check";
   if (isInstall) run.setAttribute("data-risk", risk);

@@ -30,8 +30,8 @@ steps:
     name: Git
     detail: Version control
     why: >-
-      Cloning the CLI, and every GitOps operation openCenter performs. Version
-      2.x or newer.
+      Every GitOps operation openCenter performs uses Git. Version 2.x or
+      newer.
     metaphor: >-
       The city archive. Every change to the plans is recorded and can be traced
       back to who drew it.
@@ -62,78 +62,159 @@ steps:
       cat ~/.ssh/id_ed25519.pub
 
   - id: opencenter
-    name: Clone openCenter CLI
-    detail: Choose a branch, clone it, build it, and test that exact binary
+    name: Install openCenter CLI
+    detail: Download a published release and install it in your user PATH
     why: >-
       Initialises cluster configuration, validates it, generates the GitOps
       repository and deploys the platform. Nothing else here can run without
       it.
     metaphor: >-
       The general contractor. The one you are actually here to inspect.
-    # The repository and branch are fields, so a different branch can be tested
-    # without editing this file. They are passed as environment variables and
-    # read by the clone below — the same route every other input takes, so
-    # nothing typed here is ever spliced into a command.
     inputs:
+      - env: OPENCLI_VERSION
+        label: Release tag
+        default: latest
+        help: >-
+          Use latest for the newest published release, or enter a tag such as
+          1.0.0-rc03. The binary is installed to ~/.local/bin/opencenter.
       - env: OPENCLI_REPO
-        label: openCenter CLI repository
+        label: Repository (only for a branch build)
         default: https://github.com/opencenter-cloud/openCenter-cli.git
         help: >-
-          Point this at a fork to test one. The version reported at the top of
-          the page is whatever this build produces.
+          Point this at a fork to test one. Ignored unless a branch is given
+          below.
       - env: OPENCLI_BRANCH
-        label: Branch or tag
-        default: main
+        label: Branch or tag to build from source
         help: >-
-          A branch, a tag, or a commit. Changing it and pressing Install below
-          builds that version, and every command on the page then tests it.
+          Leave empty to install the published release above. Enter a branch,
+          tag or commit and this clones and builds it instead — which is the
+          only way to test something that has not been released.
     check: |
-      bin="${OPENCLI_BIN:-}"
-      [ -n "$bin" ] || bin="$(command -v opencenter 2>/dev/null)"
-      [ -n "$bin" ] || bin=./bin/opencenter
-      [ -x "$bin" ] || bin=../opencli-benchmark/openCenter-cli/bin/opencenter
+      bin="${OPENCLI_BIN:-$HOME/.local/bin/opencenter}"
+      [ -x "$bin" ] || bin="$(command -v opencenter 2>/dev/null)"
       test -x "$bin" && "$bin" version | head -3
     setup: |
-      # Clones and builds the branch chosen above. Never prompts.
-      export GIT_TERMINAL_PROMPT=0 MISE_YES=1
-      repo="${OPENCLI_REPO:-https://github.com/opencenter-cloud/openCenter-cli.git}"
-      branch="${OPENCLI_BRANCH:-main}"
-      echo "repository: $repo"
-      echo "branch:     $branch"
-      echo
-
-      if [ -d openCenter-cli/.git ]; then
-        # Already cloned. Fetch and check out the branch asked for, rather than
-        # reporting "already built" and quietly testing the previous one — the
-        # whole point of choosing a branch is that the build changes.
-        cd openCenter-cli
-        current=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
-        if [ "$current" != "$branch" ]; then
-          echo "switching from $current to $branch"
+      # Two ways in. A branch, if one was given, is built from source, because
+      # a release that does not exist yet cannot be downloaded. Otherwise the
+      # published binary below, which is the right default.
+      set -eu
+      branch="${OPENCLI_BRANCH:-}"
+      if [ -n "$branch" ]; then
+        repo="${OPENCLI_REPO:-https://github.com/opencenter-cloud/openCenter-cli.git}"
+        case "$branch" in
+          *[!A-Za-z0-9._/-]*) echo "invalid branch: $branch" >&2; exit 1 ;;
+        esac
+        echo "building from source"
+        echo "  repository: $repo"
+        echo "  branch:     $branch"
+        echo
+        export GIT_TERMINAL_PROMPT=0 MISE_YES=1
+        if [ -d openCenter-cli/.git ]; then
+          # Fetch and check out what was asked for. Reporting "already built"
+          # and keeping the previous branch would make the field a lie.
+          cd openCenter-cli
           git remote set-url origin "$repo"
-          git fetch --depth 1 origin "$branch" || git fetch origin "$branch"
+          git fetch --depth 1 origin "$branch"
           git checkout -B "$branch" FETCH_HEAD
         else
-          git fetch --depth 1 origin "$branch" && git reset --hard FETCH_HEAD
+          git clone --depth 1 --branch "$branch" "$repo" openCenter-cli
+          cd openCenter-cli
         fi
-      else
-        git clone --depth 1 --branch "$branch" "$repo" openCenter-cli
-        cd openCenter-cli
+        mise trust
+        mise install
+        mise run build
+        mkdir -p "$HOME/.local/bin"
+        install -m 0755 bin/opencenter "$HOME/.local/bin/opencenter"
+        cd ..
+        "$HOME/.local/bin/opencenter" version
+        exit 0
       fi
 
-      mise trust
-      mise install
-      mise run build
-      cd ..
+      # No branch given: install a published binary in your HOME.
+      repository=opencenter-cloud/opencenter-cli
+      requested="${OPENCLI_VERSION:-latest}"
+      case "$requested" in
+        *[!A-Za-z0-9._-]*)
+          echo "invalid release tag: $requested" >&2
+          exit 1
+          ;;
+      esac
 
-      ./openCenter-cli/bin/opencenter version
+      case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
+        linux) os=linux ;;
+        darwin) os=darwin ;;
+        *) echo "unsupported operating system: $(uname -s)" >&2; exit 1 ;;
+      esac
+      case "$(uname -m)" in
+        x86_64|amd64) arch=amd64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) echo "unsupported CPU architecture: $(uname -m)" >&2; exit 1 ;;
+      esac
+
+      api="https://api.github.com/repos/$repository/releases"
+      if [ "$requested" = latest ]; then
+        endpoint="$api?per_page=1"
+      else
+        endpoint="$api/tags/$requested"
+      fi
+      auth_header=""
+      if [ -n "${GITHUB_TOKEN:-}" ]; then
+        auth_header="Authorization: Bearer $GITHUB_TOKEN"
+      fi
+      if [ -n "$auth_header" ]; then
+        release=$(curl -fsSL -H "Accept: application/vnd.github+json" -H "$auth_header" "$endpoint")
+      else
+        release=$(curl -fsSL -H "Accept: application/vnd.github+json" "$endpoint")
+      fi
+
+      tag=$(printf '%s\n' "$release" | sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+      url=$(printf '%s\n' "$release" \
+        | sed -n 's/^[[:space:]]*"browser_download_url":[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | grep '/opencenter-' \
+        | grep -v '/opencenter-local-' \
+        | grep -- "-${os}-${arch}$" \
+        | head -1)
+      checksum_url=$(printf '%s\n' "$release" \
+        | sed -n 's/^[[:space:]]*"browser_download_url":[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | grep '/checksums.txt$' \
+        | head -1)
+      if [ -z "$tag" ] || [ -z "$url" ] || [ -z "$checksum_url" ]; then
+        echo "no openCenter CLI release asset found for ${os}/${arch}" >&2
+        exit 1
+      fi
+
+      install_dir="$HOME/.local/bin"
+      tmp_dir=$(mktemp -d)
+      trap 'rm -rf "$tmp_dir"' EXIT
+      asset=${url##*/}
+      echo "release:  $tag"
+      echo "asset:    $asset"
+      echo "install:  $install_dir/opencenter"
+      curl -fL "$url" -o "$tmp_dir/$asset"
+      curl -fsSL "$checksum_url" -o "$tmp_dir/checksums.txt"
+      expected=$(awk -v asset="$asset" '$2 == asset { print $1; exit }' "$tmp_dir/checksums.txt")
+      if command -v sha256sum >/dev/null 2>&1; then
+        actual=$(sha256sum "$tmp_dir/$asset" | awk '{ print $1 }')
+      else
+        actual=$(shasum -a 256 "$tmp_dir/$asset" | awk '{ print $1 }')
+      fi
+      if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+        echo "checksum verification failed for $asset" >&2
+        exit 1
+      fi
+      echo "checksum: verified"
+      mkdir -p "$install_dir"
+      install -m 0755 "$tmp_dir/$asset" "$install_dir/opencenter"
+      printf '%s\n' "$tag" > "$install_dir/opencenter.release"
+
+      "$install_dir/opencenter" version
 
   - id: mise
     name: Mise
     detail: Tool version manager and task runner
     why: >-
-      Pins the tool versions this project was built against, and runs its
-      build. Everything after this assumes it is present.
+      Pins compatible versions of tools used by local-cluster and validation
+      workflows. The released openCenter CLI binary itself does not need Mise.
     metaphor: >-
       The tool crib. It hands out the right version of each tool, so two crews
       never build to different standards.
@@ -363,7 +444,7 @@ steps:
       done
       echo
 
-      bin="${OPENCLI_BIN:-./openCenter-cli/bin/opencenter}"
+      bin="${OPENCLI_BIN:-$HOME/.local/bin/opencenter}"
       [ -x "$bin" ] || bin="$(command -v opencenter)"
       "$bin" cluster service status --cluster "${org}/${cluster}" 2>/dev/null \
         || { echo "no cluster configuration yet — do step 7 first"; exit 1; }
@@ -378,7 +459,7 @@ steps:
       cluster="${OPENCLI_CLUSTER:-cluster1}"
       ref="${org}/${cluster}"
 
-      bin="${OPENCLI_BIN:-./openCenter-cli/bin/opencenter}"
+      bin="${OPENCLI_BIN:-$HOME/.local/bin/opencenter}"
       [ -x "$bin" ] || bin="$(command -v opencenter)"
 
       # Authentication. Needs an admin password before validate will pass.

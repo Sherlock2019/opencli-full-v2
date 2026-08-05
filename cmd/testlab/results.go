@@ -101,30 +101,26 @@ type Build struct {
 	Branch string `json:"branch,omitempty"`
 }
 
-// sourceOf reads the repository and branch the CLI under test was built from.
+// sourceOf reads the repository and release the CLI under test came from.
 //
 // Taken from the prerequisite step's own field defaults, so there is one place
 // that decides it: change the field and the header follows, rather than the
 // two drifting apart and the page claiming a branch nobody built.
 func (c *console) sourceOf() (string, string) {
 	c.mu.Lock()
-	selectedRepo, selectedBranch := c.sourceRepo, c.sourceBranch
+	selectedRepo, selectedRelease := c.sourceRepo, c.sourceBranch
 	c.mu.Unlock()
-	if selectedRepo != "" || selectedBranch != "" {
-		return selectedRepo, selectedBranch
+	if selectedRepo != "" || selectedRelease != "" {
+		return selectedRepo, selectedRelease
 	}
-	repo, branch := "", ""
+	repo, release := openCLIRepository, "latest"
 	for _, environment := range c.catalogue.Environments {
 		for _, command := range environment.Commands {
 			for _, input := range command.Inputs {
 				switch input.Env {
-				case "OPENCLI_REPO":
-					if repo == "" {
-						repo = input.Default
-					}
-				case "OPENCLI_BRANCH":
-					if branch == "" {
-						branch = input.Default
+				case "OPENCLI_VERSION":
+					if input.Default != "" {
+						release = input.Default
 					}
 				}
 			}
@@ -132,13 +128,10 @@ func (c *console) sourceOf() (string, string) {
 	}
 	// A value set in the environment wins: it is what a command would actually
 	// have used.
-	if live := os.Getenv("OPENCLI_REPO"); live != "" {
-		repo = live
+	if live := os.Getenv("OPENCLI_VERSION"); live != "" {
+		release = live
 	}
-	if live := os.Getenv("OPENCLI_BRANCH"); live != "" {
-		branch = live
-	}
-	return repo, branch
+	return repo, release
 }
 
 // Summary is the band at the top. Deliberately short.
@@ -324,6 +317,15 @@ func classify(outcome Outcome, command Command, previous *Outcome) (Category, Ca
 			"Check the credentials panel for this environment."
 	}
 
+	// Prerequisite rows deliberately inspect the host, not the run sandbox.
+	// Classify them before generic "no cluster" wording can suggest creating a
+	// fixture that these checks cannot see.
+	if command.Shell {
+		return CatPrerequisite, CauseEnv,
+			"A prerequisite is not present on this machine.",
+			"Use the setup command beside the check."
+	}
+
 	// The bench's own fixture not being there yet.
 	if strings.Contains(text, "configuration not found") ||
 		strings.Contains(text, "cluster configuration not found") ||
@@ -377,12 +379,6 @@ func classify(outcome Outcome, command Command, previous *Outcome) (Category, Ca
 		return CatRegression, CauseUnclear,
 			"This command passed on the previous run and fails now.",
 			"Compare against the previous build; this is the first thing to look at."
-	}
-
-	if command.Shell {
-		return CatPrerequisite, CauseEnv,
-			"A prerequisite is not present on this machine.",
-			"Use the setup command beside the check."
 	}
 
 	return CatUnknown, CauseUnclear,
@@ -491,7 +487,7 @@ func (c *console) triage() *Triage {
 				Command:     command.ID,
 				Executed:    executedLine(command, outcome),
 				Environment: environment.Name,
-				Mode:        modeOf(environment),
+				Mode:        mode.Name,
 				Stage:       command.Stage,
 				ExitCode:    outcome.ExitCode,
 				Expected:    "exit code 0",
@@ -794,16 +790,6 @@ func commitOf(version string) string {
 		return version[index+1:]
 	}
 	return version
-}
-
-func modeOf(environment Environment) string {
-	if strings.Contains(strings.ToLower(environment.Detail), "real") {
-		return "Real"
-	}
-	if environment.ID == "kind" {
-		return "Real local"
-	}
-	return "Emulated"
 }
 
 func executedLine(command Command, outcome Outcome) string {

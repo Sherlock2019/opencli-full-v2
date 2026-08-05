@@ -213,10 +213,10 @@ global.fetch = async (url) => ({
       byId("ver").textContent.includes("GitHub: example/openCenter-cli") &&
       byId("ver").textContent.includes("feature/source-picker") &&
       byId("ver").textContent.includes("1234567890ab") &&
-      byId("ver").textContent.includes("Clone selected branch")) {
+      byId("ver").textContent.includes("Install OpenCLI")) {
     ok("the CLI version, GitHub repository, branch and resolved commit are visible");
   } else {
-    fail("the build identity or header clone control is missing", byId("ver").textContent);
+    fail("the build identity or header install control is missing", byId("ver").textContent);
   }
 
   // One tab per environment.

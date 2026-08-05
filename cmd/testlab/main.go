@@ -199,6 +199,13 @@ func main() {
 	if located, err := cli.Locate(root); err == nil && os.Getenv("OPENCLI_BIN") == "" {
 		binary = located
 	}
+	// commands.json describes the command tree, but the selected binary is the
+	// authority for build identity. Without this refresh an OPENCLI_BIN override
+	// can produce a report for commit A while actually executing commit B.
+	catalogue.Binary = binary
+	if version := probeBinaryVersion(binary); version != "" {
+		catalogue.Version = version
+	}
 
 	loaded, _ := spec.Load(root)
 
@@ -494,6 +501,19 @@ func (c *console) handleFixture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.stream(w, r, request.Env, "fixture", environment.Fixture)
+
+	// Each click starts a new CLI process. A session-scoped `cluster use` dies
+	// with that process, so make the fixture persistently active inside its own
+	// sandbox. Commands that only support active-cluster lookup can then use the
+	// fixture the button just promised to create.
+	c.mu.Lock()
+	fixture, created := c.outcomes[request.Env+"|fixture"]
+	c.mu.Unlock()
+	if created && fixture.ExitCode == 0 {
+		reference := c.catalogue.Org + "/" + environment.Cluster
+		c.streamContinuation(w, r, request.Env, "fixture-active",
+			"cluster use "+reference+" --persistent")
+	}
 }
 
 func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
@@ -518,16 +538,21 @@ func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	command, known := c.lookupCommand(request.Env, request.Command)
+	preview := dryRunRequested(request.Args)
+
 	// The environment mode can refuse a command before the gate is even
 	// consulted: an emulated run has nothing for a deploy to deploy to.
-	if command, known := c.lookupCommand(request.Env, request.Command); known {
+	// An explicit dry-run is allowed because it does not act on that far end.
+	if known && !preview {
 		if blocked, why := c.emulationBlocked(command); blocked {
 			http.Error(w, why, http.StatusForbidden)
 			return
 		}
 	}
 
-	if isMutating(request.Args) && os.Getenv(mutateGate) != "1" {
+	if !preview && ((known && command.Mutating) || isMutating(request.Args)) &&
+		os.Getenv(mutateGate) != "1" {
 		http.Error(w, "this command can change real infrastructure. Restart with "+
 			mutateGate+"=1 to allow it.", http.StatusForbidden)
 		return
@@ -559,6 +584,16 @@ func (c *console) handleRun(w http.ResponseWriter, r *http.Request) {
 
 // stream runs one command and writes its output as it arrives.
 func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args string, extra ...string) {
+	c.streamResponse(w, r, true, env, id, args, extra...)
+}
+
+// streamContinuation appends another command to a response whose headers have
+// already been sent. Fixture creation uses it to select the cluster it made.
+func (c *console) streamContinuation(w http.ResponseWriter, r *http.Request, env, id, args string, extra ...string) {
+	c.streamResponse(w, r, false, env, id, args, extra...)
+}
+
+func (c *console) streamResponse(w http.ResponseWriter, r *http.Request, writeHeader bool, env, id, args string, extra ...string) {
 	c.mu.Lock()
 	if c.running {
 		c.mu.Unlock()
@@ -580,10 +615,12 @@ func (c *console) stream(w http.ResponseWriter, r *http.Request, env, id, args s
 	}
 
 	flusher, _ := w.(http.Flusher)
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
+	if writeHeader {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+	}
 
 	write := func(line string) {
 		_, _ = io.WriteString(w, c.redactor.String(line)+"\n")
@@ -863,9 +900,10 @@ func (c *console) sandboxFor(env string) (*sandbox.Sandbox, error) {
 			box.Set(key, value)
 		}
 	}
-	// An editor or pager with no terminal would block for ever.
-	box.Set("EDITOR", "true")
-	box.Set("VISUAL", "true")
+	// The sandbox puts a non-interactive vi shim first on PATH. `vi` is also
+	// accepted by the CLI's editor allowlist; `true` no longer is.
+	box.Set("EDITOR", "vi")
+	box.Set("VISUAL", "vi")
 	box.Set("PAGER", "cat")
 
 	// A command that talks to a cluster needs a kubeconfig, and the sandbox
@@ -1109,16 +1147,46 @@ func whatWeTest() []map[string]any {
 // --- helpers ----------------------------------------------------------------
 
 func isMutating(args string) bool {
+	if dryRunRequested(args) {
+		return false
+	}
 	for _, field := range splitArgs(args) {
 		if strings.HasPrefix(field, "-") {
 			continue
 		}
 		switch field {
-		case "deploy", "destroy", "bootstrap", "reconcile", "restore", "apply", "push":
+		case "deploy", "destroy", "bootstrap", "reconcile", "restore", "apply", "push", "rotate":
 			return true
 		}
 	}
 	return false
+}
+
+func dryRunRequested(args string) bool {
+	preview := false
+	for _, field := range splitArgs(args) {
+		switch field {
+		case "--dry-run", "--dry-run=true":
+			preview = true
+		case "--dry-run=false":
+			preview = false
+		}
+	}
+	return preview
+}
+
+func probeBinaryVersion(binary string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, binary, "version").Output()
+	if err != nil {
+		return ""
+	}
+	version := strings.TrimSpace(string(out))
+	if index := strings.IndexByte(version, '\n'); index >= 0 {
+		version = version[:index]
+	}
+	return version
 }
 
 func splitArgs(input string) []string {

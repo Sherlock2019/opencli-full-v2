@@ -1,6 +1,6 @@
 {
-  "binary": "/home/dzoan/opencli-benchmark/openCenter-cli/bin/opencenter",
-  "version": "opencenter version: 0.0.1-e9b465b",
+  "binary": "/home/dzoan/openCenter-cli/bin/opencenter",
+  "version": "opencenter version: 0.0.1-b1907da",
   "org": "testbench",
   "stage_order": [
     "init",
@@ -65,7 +65,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster backup create testbench/tb-openstack"
+          "ready": "cluster backup create tb-openstack"
         },
         {
           "id": "cluster backup delete",
@@ -192,44 +192,6 @@
           "ready": "cluster drift --help"
         },
         {
-          "id": "cluster drift detect",
-          "name": "detect",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Detect differences between desired configuration and actual infrastructure state.",
-          "usage": "opencenter cluster drift detect [cluster] [flags]",
-          "needs": [],
-          "mutating": false,
-          "is_group": false,
-          "ready": "cluster drift detect testbench/tb-openstack"
-        },
-        {
-          "id": "cluster drift reconcile",
-          "name": "reconcile",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Reconcile differences between desired configuration and actual infrastructure state.",
-          "usage": "opencenter cluster drift reconcile [cluster] [flags]",
-          "needs": [
-            "kubectl"
-          ],
-          "mutating": true,
-          "is_group": false,
-          "ready": "cluster drift reconcile testbench/tb-openstack"
-        },
-        {
-          "id": "cluster drift schedule",
-          "name": "schedule",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Schedule periodic drift detection for a cluster.",
-          "usage": "opencenter cluster drift schedule [cluster] [flags]",
-          "needs": [],
-          "mutating": false,
-          "is_group": false,
-          "ready": "cluster drift schedule testbench/tb-openstack --interval 24h"
-        },
-        {
           "id": "cluster edit",
           "name": "edit",
           "task": "cluster",
@@ -251,7 +213,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster env"
+          "ready": "cluster env testbench/tb-openstack"
         },
         {
           "id": "cluster export",
@@ -299,7 +261,7 @@
           "needs": [],
           "mutating": true,
           "is_group": false,
-          "ready": "cluster import apply"
+          "ready": "cluster import apply --repo https://github.com/your-org/your-cluster.git"
         },
         {
           "id": "cluster import report",
@@ -311,7 +273,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster import report"
+          "ready": "cluster import report --repo https://github.com/your-org/your-cluster.git"
         },
         {
           "id": "cluster import scan",
@@ -409,7 +371,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool add --name workers --count 2"
+          "ready": "cluster pool add workers --count 2 --flavor m1.medium --cluster testbench/tb-openstack"
         },
         {
           "id": "cluster pool list",
@@ -421,7 +383,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool list"
+          "ready": "cluster pool list --cluster testbench/tb-openstack"
         },
         {
           "id": "cluster pool remove",
@@ -433,7 +395,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool remove workers"
+          "ready": "cluster pool remove workers --cluster testbench/tb-openstack"
         },
         {
           "id": "cluster pool scale",
@@ -445,7 +407,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool scale workers 3"
+          "ready": "cluster pool scale workers --count 3 --cluster testbench/tb-openstack"
         },
         {
           "id": "cluster pool update",
@@ -457,7 +419,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool update workers --count 3"
+          "ready": "cluster pool update workers --count 3 --cluster testbench/tb-openstack"
         },
         {
           "id": "cluster service",
@@ -481,7 +443,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service disable loki"
+          "ready": "cluster service disable cert-manager --cluster testbench/tb-openstack"
         },
         {
           "id": "cluster service enable",
@@ -493,7 +455,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service enable loki"
+          "ready": "cluster service enable cert-manager --param email=admin@example.com --cluster testbench/tb-openstack"
         },
         {
           "id": "cluster service options",
@@ -517,7 +479,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service status"
+          "ready": "cluster service status --cluster testbench/tb-openstack"
         },
         {
           "id": "cluster set",
@@ -591,7 +553,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster use testbench/tb-openstack"
+          "ready": "cluster use testbench/tb-openstack --persistent"
         },
         {
           "id": "cluster validate",
@@ -693,7 +655,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets get SECRET_NAME"
+          "ready": "secrets get SECRET_NAME --show"
         },
         {
           "id": "secrets keys",
@@ -729,7 +691,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets keys check"
+          "ready": "secrets keys check --cluster testbench/tb-openstack"
         },
         {
           "id": "secrets keys generate",
@@ -753,7 +715,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets keys revoke"
+          "ready": "secrets keys revoke --cluster testbench/tb-openstack --key AGE_KEY_FINGERPRINT --dry-run"
         },
         {
           "id": "secrets keys rotate",
@@ -768,7 +730,7 @@
           ],
           "mutating": true,
           "is_group": false,
-          "ready": "secrets keys rotate"
+          "ready": "secrets keys rotate --cluster testbench/tb-openstack --type age"
         },
         {
           "id": "secrets keys validate",
@@ -818,7 +780,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets set SECRET_NAME VALUE"
+          "ready": "secrets set SECRET_NAME --from-file /dev/null"
         },
         {
           "id": "secrets status",
@@ -1057,7 +1019,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster backup create testbench/tb-vmware"
+          "ready": "cluster backup create tb-vmware"
         },
         {
           "id": "cluster backup delete",
@@ -1243,7 +1205,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster env"
+          "ready": "cluster env testbench/tb-vmware"
         },
         {
           "id": "cluster export",
@@ -1291,7 +1253,7 @@
           "needs": [],
           "mutating": true,
           "is_group": false,
-          "ready": "cluster import apply"
+          "ready": "cluster import apply --repo https://github.com/your-org/your-cluster.git"
         },
         {
           "id": "cluster import report",
@@ -1303,7 +1265,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster import report"
+          "ready": "cluster import report --repo https://github.com/your-org/your-cluster.git"
         },
         {
           "id": "cluster import scan",
@@ -1401,7 +1363,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool add --name workers --count 2"
+          "ready": "cluster pool add workers --count 2 --flavor m1.medium --cluster testbench/tb-vmware"
         },
         {
           "id": "cluster pool list",
@@ -1413,7 +1375,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool list"
+          "ready": "cluster pool list --cluster testbench/tb-vmware"
         },
         {
           "id": "cluster pool remove",
@@ -1425,7 +1387,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool remove workers"
+          "ready": "cluster pool remove workers --cluster testbench/tb-vmware"
         },
         {
           "id": "cluster pool scale",
@@ -1437,7 +1399,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool scale workers 3"
+          "ready": "cluster pool scale workers --count 3 --cluster testbench/tb-vmware"
         },
         {
           "id": "cluster pool update",
@@ -1449,7 +1411,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool update workers --count 3"
+          "ready": "cluster pool update workers --count 3 --cluster testbench/tb-vmware"
         },
         {
           "id": "cluster service",
@@ -1473,7 +1435,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service disable loki"
+          "ready": "cluster service disable cert-manager --cluster testbench/tb-vmware"
         },
         {
           "id": "cluster service enable",
@@ -1485,7 +1447,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service enable loki"
+          "ready": "cluster service enable cert-manager --param email=admin@example.com --cluster testbench/tb-vmware"
         },
         {
           "id": "cluster service options",
@@ -1509,7 +1471,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service status"
+          "ready": "cluster service status --cluster testbench/tb-vmware"
         },
         {
           "id": "cluster set",
@@ -1557,7 +1519,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster use testbench/tb-vmware"
+          "ready": "cluster use testbench/tb-vmware --persistent"
         },
         {
           "id": "cluster validate",
@@ -1659,7 +1621,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets get SECRET_NAME"
+          "ready": "secrets get SECRET_NAME --show"
         },
         {
           "id": "secrets keys",
@@ -1695,7 +1657,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets keys check"
+          "ready": "secrets keys check --cluster testbench/tb-vmware"
         },
         {
           "id": "secrets keys generate",
@@ -1719,7 +1681,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets keys revoke"
+          "ready": "secrets keys revoke --cluster testbench/tb-vmware --key AGE_KEY_FINGERPRINT --dry-run"
         },
         {
           "id": "secrets keys rotate",
@@ -1734,7 +1696,7 @@
           ],
           "mutating": true,
           "is_group": false,
-          "ready": "secrets keys rotate"
+          "ready": "secrets keys rotate --cluster testbench/tb-vmware --type age"
         },
         {
           "id": "secrets keys validate",
@@ -1784,7 +1746,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets set SECRET_NAME VALUE"
+          "ready": "secrets set SECRET_NAME --from-file /dev/null"
         },
         {
           "id": "secrets status",
@@ -2023,7 +1985,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster backup create testbench/tb-baremetal"
+          "ready": "cluster backup create tb-baremetal"
         },
         {
           "id": "cluster backup delete",
@@ -2150,44 +2112,6 @@
           "ready": "cluster drift --help"
         },
         {
-          "id": "cluster drift detect",
-          "name": "detect",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Detect differences between desired configuration and actual infrastructure state.",
-          "usage": "opencenter cluster drift detect [cluster] [flags]",
-          "needs": [],
-          "mutating": false,
-          "is_group": false,
-          "ready": "cluster drift detect testbench/tb-baremetal"
-        },
-        {
-          "id": "cluster drift reconcile",
-          "name": "reconcile",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Reconcile differences between desired configuration and actual infrastructure state.",
-          "usage": "opencenter cluster drift reconcile [cluster] [flags]",
-          "needs": [
-            "kubectl"
-          ],
-          "mutating": true,
-          "is_group": false,
-          "ready": "cluster drift reconcile testbench/tb-baremetal"
-        },
-        {
-          "id": "cluster drift schedule",
-          "name": "schedule",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Schedule periodic drift detection for a cluster.",
-          "usage": "opencenter cluster drift schedule [cluster] [flags]",
-          "needs": [],
-          "mutating": false,
-          "is_group": false,
-          "ready": "cluster drift schedule testbench/tb-baremetal --interval 24h"
-        },
-        {
           "id": "cluster edit",
           "name": "edit",
           "task": "cluster",
@@ -2209,7 +2133,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster env"
+          "ready": "cluster env testbench/tb-baremetal"
         },
         {
           "id": "cluster export",
@@ -2257,7 +2181,7 @@
           "needs": [],
           "mutating": true,
           "is_group": false,
-          "ready": "cluster import apply"
+          "ready": "cluster import apply --repo https://github.com/your-org/your-cluster.git"
         },
         {
           "id": "cluster import report",
@@ -2269,7 +2193,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster import report"
+          "ready": "cluster import report --repo https://github.com/your-org/your-cluster.git"
         },
         {
           "id": "cluster import scan",
@@ -2367,7 +2291,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool add --name workers --count 2"
+          "ready": "cluster pool add workers --count 2 --flavor m1.medium --cluster testbench/tb-baremetal"
         },
         {
           "id": "cluster pool list",
@@ -2379,7 +2303,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool list"
+          "ready": "cluster pool list --cluster testbench/tb-baremetal"
         },
         {
           "id": "cluster pool remove",
@@ -2391,7 +2315,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool remove workers"
+          "ready": "cluster pool remove workers --cluster testbench/tb-baremetal"
         },
         {
           "id": "cluster pool scale",
@@ -2403,7 +2327,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool scale workers 3"
+          "ready": "cluster pool scale workers --count 3 --cluster testbench/tb-baremetal"
         },
         {
           "id": "cluster pool update",
@@ -2415,7 +2339,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool update workers --count 3"
+          "ready": "cluster pool update workers --count 3 --cluster testbench/tb-baremetal"
         },
         {
           "id": "cluster service",
@@ -2439,7 +2363,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service disable loki"
+          "ready": "cluster service disable cert-manager --cluster testbench/tb-baremetal"
         },
         {
           "id": "cluster service enable",
@@ -2451,7 +2375,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service enable loki"
+          "ready": "cluster service enable cert-manager --param email=admin@example.com --cluster testbench/tb-baremetal"
         },
         {
           "id": "cluster service options",
@@ -2475,7 +2399,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service status"
+          "ready": "cluster service status --cluster testbench/tb-baremetal"
         },
         {
           "id": "cluster set",
@@ -2523,7 +2447,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster use testbench/tb-baremetal"
+          "ready": "cluster use testbench/tb-baremetal --persistent"
         },
         {
           "id": "cluster validate",
@@ -2625,7 +2549,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets get SECRET_NAME"
+          "ready": "secrets get SECRET_NAME --show"
         },
         {
           "id": "secrets keys",
@@ -2661,7 +2585,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets keys check"
+          "ready": "secrets keys check --cluster testbench/tb-baremetal"
         },
         {
           "id": "secrets keys generate",
@@ -2685,7 +2609,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets keys revoke"
+          "ready": "secrets keys revoke --cluster testbench/tb-baremetal --key AGE_KEY_FINGERPRINT --dry-run"
         },
         {
           "id": "secrets keys rotate",
@@ -2700,7 +2624,7 @@
           ],
           "mutating": true,
           "is_group": false,
-          "ready": "secrets keys rotate"
+          "ready": "secrets keys rotate --cluster testbench/tb-baremetal --type age"
         },
         {
           "id": "secrets keys validate",
@@ -2750,7 +2674,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets set SECRET_NAME VALUE"
+          "ready": "secrets set SECRET_NAME --from-file /dev/null"
         },
         {
           "id": "secrets status",
@@ -2989,7 +2913,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster backup create testbench/tb-kind"
+          "ready": "cluster backup create tb-kind"
         },
         {
           "id": "cluster backup delete",
@@ -3038,18 +2962,6 @@
           "mutating": false,
           "is_group": false,
           "ready": "cluster backup schedule testbench/tb-kind --interval 24h"
-        },
-        {
-          "id": "cluster configure",
-          "name": "configure",
-          "task": "cluster",
-          "stage": "configure",
-          "short": "Guided cluster configuration for supported providers",
-          "usage": "opencenter cluster configure [name] [flags]",
-          "needs": [],
-          "mutating": false,
-          "is_group": false,
-          "ready": "cluster configure testbench/tb-kind"
         },
         {
           "id": "cluster deploy",
@@ -3116,44 +3028,6 @@
           "ready": "cluster drift --help"
         },
         {
-          "id": "cluster drift detect",
-          "name": "detect",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Detect differences between desired configuration and actual infrastructure state.",
-          "usage": "opencenter cluster drift detect [cluster] [flags]",
-          "needs": [],
-          "mutating": false,
-          "is_group": false,
-          "ready": "cluster drift detect testbench/tb-kind"
-        },
-        {
-          "id": "cluster drift reconcile",
-          "name": "reconcile",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Reconcile differences between desired configuration and actual infrastructure state.",
-          "usage": "opencenter cluster drift reconcile [cluster] [flags]",
-          "needs": [
-            "kubectl"
-          ],
-          "mutating": true,
-          "is_group": false,
-          "ready": "cluster drift reconcile testbench/tb-kind"
-        },
-        {
-          "id": "cluster drift schedule",
-          "name": "schedule",
-          "task": "cluster",
-          "stage": "operate",
-          "short": "Schedule periodic drift detection for a cluster.",
-          "usage": "opencenter cluster drift schedule [cluster] [flags]",
-          "needs": [],
-          "mutating": false,
-          "is_group": false,
-          "ready": "cluster drift schedule testbench/tb-kind --interval 24h"
-        },
-        {
           "id": "cluster edit",
           "name": "edit",
           "task": "cluster",
@@ -3175,7 +3049,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster env"
+          "ready": "cluster env testbench/tb-kind"
         },
         {
           "id": "cluster export",
@@ -3223,7 +3097,7 @@
           "needs": [],
           "mutating": true,
           "is_group": false,
-          "ready": "cluster import apply"
+          "ready": "cluster import apply --repo https://github.com/your-org/your-cluster.git"
         },
         {
           "id": "cluster import report",
@@ -3235,7 +3109,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster import report"
+          "ready": "cluster import report --repo https://github.com/your-org/your-cluster.git"
         },
         {
           "id": "cluster import scan",
@@ -3333,7 +3207,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool add --name workers --count 2"
+          "ready": "cluster pool add workers --count 2 --flavor m1.medium --cluster testbench/tb-kind"
         },
         {
           "id": "cluster pool list",
@@ -3345,7 +3219,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool list"
+          "ready": "cluster pool list --cluster testbench/tb-kind"
         },
         {
           "id": "cluster pool remove",
@@ -3357,7 +3231,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool remove workers"
+          "ready": "cluster pool remove workers --cluster testbench/tb-kind"
         },
         {
           "id": "cluster pool scale",
@@ -3369,7 +3243,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool scale workers 3"
+          "ready": "cluster pool scale workers --count 3 --cluster testbench/tb-kind"
         },
         {
           "id": "cluster pool update",
@@ -3381,7 +3255,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster pool update workers --count 3"
+          "ready": "cluster pool update workers --count 3 --cluster testbench/tb-kind"
         },
         {
           "id": "cluster service",
@@ -3405,7 +3279,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service disable loki"
+          "ready": "cluster service disable cert-manager --cluster testbench/tb-kind"
         },
         {
           "id": "cluster service enable",
@@ -3417,7 +3291,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service enable loki"
+          "ready": "cluster service enable cert-manager --param email=admin@example.com --cluster testbench/tb-kind"
         },
         {
           "id": "cluster service options",
@@ -3441,7 +3315,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster service status"
+          "ready": "cluster service status --cluster testbench/tb-kind"
         },
         {
           "id": "cluster set",
@@ -3489,7 +3363,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "cluster use testbench/tb-kind"
+          "ready": "cluster use testbench/tb-kind --persistent"
         },
         {
           "id": "cluster validate",
@@ -3591,7 +3465,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets get SECRET_NAME"
+          "ready": "secrets get SECRET_NAME --show"
         },
         {
           "id": "secrets keys",
@@ -3627,7 +3501,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets keys check"
+          "ready": "secrets keys check --cluster testbench/tb-kind"
         },
         {
           "id": "secrets keys generate",
@@ -3651,7 +3525,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets keys revoke"
+          "ready": "secrets keys revoke --cluster testbench/tb-kind --key AGE_KEY_FINGERPRINT --dry-run"
         },
         {
           "id": "secrets keys rotate",
@@ -3666,7 +3540,7 @@
           ],
           "mutating": true,
           "is_group": false,
-          "ready": "secrets keys rotate"
+          "ready": "secrets keys rotate --cluster testbench/tb-kind --type age"
         },
         {
           "id": "secrets keys validate",
@@ -3716,7 +3590,7 @@
           "needs": [],
           "mutating": false,
           "is_group": false,
-          "ready": "secrets set SECRET_NAME VALUE"
+          "ready": "secrets set SECRET_NAME --from-file /dev/null"
         },
         {
           "id": "secrets status",

@@ -59,10 +59,10 @@ function countRunButtons(node) {
   return total;
 }
 
-function countBranchSelectors(node) {
-  let total = node.tagName === "SELECT" &&
-    node.getAttribute("data-env") === "OPENCLI_BRANCH" ? 1 : 0;
-  for (const child of node.children) total += countBranchSelectors(child);
+function countReleaseFields(node) {
+  let total = node.tagName === "INPUT" &&
+    node.getAttribute("data-env") === "OPENCLI_VERSION" ? 1 : 0;
+  for (const child of node.children) total += countReleaseFields(child);
   return total;
 }
 
@@ -230,9 +230,9 @@ global.window = { CSS: null, location: {} };
     else fail(mutating.length + " prerequisite checks claim to mutate",
       mutating.slice(0, 3).map((c) => c.id).join(", "));
   }
-  const branchSelectors = countBranchSelectors(byId("commands"));
-  if (branchSelectors === 1) ok("the openCenter clone step has a branch selector");
-  else fail("the openCenter branch selector is missing", String(branchSelectors));
+  const releaseFields = countReleaseFields(byId("commands"));
+  if (releaseFields === 1) ok("the openCenter install step has a release field");
+  else fail("the openCenter release field is missing", String(releaseFields));
 
   // Commands are asked for per env, per stage AND per task. Stage was already
   // checked above; task was not, and a heading that is never asserted is a

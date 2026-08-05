@@ -51,24 +51,44 @@ NEEDS = {
     "scan": ["git"], "reconcile": ["kubectl"], "status": [],
 }
 
-PROVIDER_ONLY = {"cluster sync openstack": ["openstack"], "cluster sync": ["openstack"]}
+PROVIDER_ONLY = {
+    "cluster sync openstack": ["openstack"],
+    "cluster sync": ["openstack"],
+    # The current CLI has guided configuration for these providers, but not
+    # Kind. Advertising the Kind invocation produces a guaranteed failure.
+    "cluster configure": ["openstack", "vmware", "baremetal"],
+    # Drift's provider factory currently implements VMware only.
+    "cluster drift detect": ["vmware"],
+    "cluster drift reconcile": ["vmware"],
+    "cluster drift schedule": ["vmware"],
+}
 
 SECOND_ARGUMENT = {
     "cluster backup delete": "BACKUP_ID", "cluster backup restore": "BACKUP_ID",
     "cluster pool remove": "workers", "cluster pool update": "workers --count 3",
-    "cluster pool scale": "workers 3", "cluster pool add": "--name workers --count 2",
-    "cluster service enable": "loki", "cluster service disable": "loki",
+    "cluster pool scale": "workers --count 3",
+    "cluster pool add": "workers --count 2 --flavor m1.medium",
+    "cluster service enable": "cert-manager --param email=admin@example.com",
+    "cluster service disable": "cert-manager",
     "cluster service options": "loki", "cluster set": "opencenter.meta.env=dev",
     "cluster lock": "--reason testing", "cluster unlock": "--reason testing",
     "cluster backup schedule": "--interval 24h", "cluster drift schedule": "--interval 24h",
     "cluster migrate-layout": "--org testbench --dry-run",
+    # A session-scoped selection dies with the child process. The bench runs
+    # one process per click, so persistence is required for later commands.
+    "cluster use": "--persistent",
 }
 
 STANDALONE = {
-    "secrets get": "SECRET_NAME", "secrets delete": "SECRET_NAME",
-    "secrets describe": "SECRET_NAME", "secrets set": "SECRET_NAME VALUE",
+    "secrets get": "SECRET_NAME --show", "secrets delete": "SECRET_NAME",
+    "secrets describe": "SECRET_NAME",
+    "secrets set": "SECRET_NAME --from-file /dev/null",
+    "secrets keys revoke": "--cluster CLUSTER --key AGE_KEY_FINGERPRINT --dry-run",
+    "secrets keys rotate": "--cluster CLUSTER --type age",
     "settings get": "logging.level", "settings set": "logging.level debug",
     "cluster import scan": "--repo https://github.com/your-org/your-cluster.git",
+    "cluster import report": "--repo https://github.com/your-org/your-cluster.git",
+    "cluster import apply": "--repo https://github.com/your-org/your-cluster.git",
 }
 
 _help_cache = {}
@@ -151,18 +171,28 @@ def ready_line(path, cluster, provider):
         return (f"cluster init {cluster} --org {ORG} --type {provider} "
                 "--no-keygen --no-sops-keygen")
     if joined in STANDALONE:
-        return f"{joined} {STANDALONE[joined]}".strip()
+        extra = STANDALONE[joined].replace("CLUSTER", reference)
+        return f"{joined} {extra}".strip()
     if children(path):
         return f"{joined} --help"
 
-    takes_cluster = bool(re.search(r"\[name\]|\[cluster\]|<cluster>|\[org/cluster\]",
+    # Backup create currently documents and accepts a bare cluster name while
+    # rejecting org/cluster as an invalid name. Keep this line runnable until
+    # that CLI inconsistency is resolved.
+    if joined == "cluster backup create":
+        return f"{joined} {cluster}"
+
+    takes_cluster = bool(re.search(r"\[name\]|\[cluster(?:-[^]]+)?\]|<cluster>|\[org/cluster\]",
                                    usage_of(path)))
+    takes_cluster_flag = bool(re.search(r"(?m)^\s+--cluster(?:\s|$)", help_of(path)))
+    suffix = f" --cluster {reference}" if takes_cluster_flag else ""
     if joined in SECOND_ARGUMENT:
         extra = SECOND_ARGUMENT[joined]
-        return f"{joined} {reference} {extra}".strip() if takes_cluster else f"{joined} {extra}".strip()
+        line = f"{joined} {reference} {extra}" if takes_cluster else f"{joined} {extra}"
+        return (line + suffix).strip()
     if takes_cluster:
         return f"{joined} {reference}"
-    return joined
+    return (joined + suffix).strip()
 
 
 def main():
