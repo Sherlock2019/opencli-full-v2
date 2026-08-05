@@ -458,6 +458,8 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .tri-d-p{font-size:11px;color:var(--fg2);margin:0;line-height:1.45}
 .tri-foot{display:flex;gap:12px;align-items:center;justify-content:space-between;
   margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#2a2a2e);flex-wrap:wrap}
+.fixture-why{font-size:10px;color:var(--fg2);margin-left:8px}
+
 /* --- prerequisites, as steps ---------------------------------------------- */
 .pq{padding:13px 15px;border-bottom:1px solid var(--line,#2a2a2e)}
 .pq:last-child{border-bottom:none}
@@ -862,9 +864,6 @@ tr.colhead th.h-city{color:var(--c)}
          pretending to be information. -->
     <div class="tsum hidden" id="tsum"></div>
 
-    <!-- Environment mode. Sits above everything a run touches, because it
-         changes what every result below it means. -->
-    <div class="envmode hidden" id="envmode"></div>
 
     <!-- What the thing under test actually is, before the numbers about it.
          Collapsed by default: someone returning for the fifth time wants the
@@ -897,10 +896,23 @@ tr.colhead th.h-city{color:var(--c)}
 
     <section class="block">
       <h2 class="block-title">Environment</h2>
+
+      <!-- The mode, inside the Environment section rather than floating above
+           it. It is the first choice made about an environment, so it belongs
+           with the rest of them. -->
+      <div class="envmode hidden" id="envmode"></div>
+
       <div class="envbar">
         <div class="inner">
           <span id="envtabs" style="display:flex;gap:0;flex-wrap:wrap"></span>
-          <button class="primary" id="fixture-btn">Create fixture</button>
+          <!-- Kept, and now labelled. Almost every command below acts on a
+               cluster definition, and without one they fail with
+               "cluster configuration not found" — which reads as a broken
+               bench rather than a missing fixture. This is the one button
+               that creates it. -->
+          <button class="primary" id="fixture-btn"
+                  title="Runs cluster init to create the test cluster that the commands below act on. Without it most of them have nothing to work with.">Create the test cluster</button>
+          <span class="fixture-why">the commands below act on this</span>
           <!-- Everything past "generate" needs a cluster that exists. Building
                one by hand before half the table can be pressed is a reason not
                to press it. -->
