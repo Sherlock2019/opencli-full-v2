@@ -177,11 +177,22 @@ global.fetch = async (url) => ({
 });
 
 (async () => {
-  try { eval(script); } catch (error) {
+  try { eval(script + "\nglobalThis.__streamInto = streamInto;"); } catch (error) {
     fail("the script threw while loading: " + error);
     process.exit(1);
   }
   for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+
+  const fallbackOutput = new Node("pre");
+  await globalThis.__streamInto({ok: true, status: 200, body: null,
+    text: async () => "prerequisite completed\n[exit 0]"}, fallbackOutput);
+  if (fallbackOutput.textContent.includes("exit 0")) ok("non-streaming prerequisite output is visible");
+  else fail("non-streaming prerequisite output disappeared", fallbackOutput.textContent);
+  const errorOutput = new Node("pre");
+  await globalThis.__streamInto({ok: false, status: 409, body: null,
+    text: async () => "another action is running"}, errorOutput);
+  if (errorOutput.textContent.includes("another action is running")) ok("prerequisite HTTP errors are visible");
+  else fail("prerequisite HTTP errors disappeared", errorOutput.textContent);
 
   // All four panels are at the top and populated.
   const strip = byId("strip").textContent;

@@ -1386,7 +1386,9 @@ function renderAbout(overview) {
 // never arriving.
 async function streamInto(response, node) {
   if (!response.ok) {
-    return await response.text();
+    const error = await response.text();
+    node.textContent = error || ("Request failed with HTTP " + response.status);
+    return node.textContent;
   }
   if (response.body && typeof response.body.getReader === "function") {
     const reader = response.body.getReader();
@@ -1401,7 +1403,9 @@ async function streamInto(response, node) {
     }
     return text;
   }
-  return await response.text();
+  const text = await response.text();
+  node.textContent = text;
+  return text;
 }
 
 function prerequisiteCard(command) {
