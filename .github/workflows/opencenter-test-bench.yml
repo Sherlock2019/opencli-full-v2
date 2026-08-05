@@ -121,6 +121,9 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+      # Only to push the image to ghcr.io, and only on the branch that
+      # publishes. Nothing else in the job needs a write scope.
+      packages: write
 
     steps:
       - name: Checkout Test Bench
@@ -291,9 +294,8 @@ jobs:
             ARGS+=(--gitops-allow-warnings)
           [[ "${{ steps.inputs.outputs.gitops_preview }}" == "true" ]] && \
             ARGS+=(--gitops-preview)
-          if [[ "${{ steps.inputs.outputs.publish_gitops }}" == "true" ]]; then
-            ARGS+=(--gitops-update --approve-gitops)
-          fi
+          # No --gitops-update here. Stage 11 is a separate step, after the
+          # image exists. See the ordering note above the image build.
 
           set +e
           bin/bench "${ARGS[@]}" 2>&1 | tee bench-output.log
@@ -307,6 +309,123 @@ jobs:
             echo "run_dir=${run_dir}" >> "$GITHUB_OUTPUT"
             echo "run_id=$(basename "${run_dir}")" >> "$GITHUB_OUTPUT"
           fi
+
+      # ---------------------------------------------------------------- ⑤ → ⑥
+      #
+      # The image is built here, after the tests pass and before the GitOps
+      # pull request, because the request sets a tag and a tag that points at
+      # nothing is worse than no request at all: the evidence would say the
+      # build passed while the cluster failed to pull it.
+      #
+      # This is also why stage 11 runs as its own invocation against the run id
+      # rather than inside the run above. The bench cannot open a request for an
+      # image that does not exist yet.
+      - name: Build and push the image
+        id: image
+        if: steps.bench.outputs.exit_code == '0'
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: ${{ steps.inputs.outputs.gitops_image_repository }}
+          IMAGE_TAG: ${{ steps.inputs.outputs.gitops_image_tag }}
+          PUBLISH: ${{ steps.inputs.outputs.publish_gitops }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          # sha- prefixed and immutable. A moving tag makes the evidence
+          # meaningless: "this commit was tested" has to name one image.
+          tag="${IMAGE_TAG:-sha-${GITHUB_SHA::12}}"
+          if [[ "${tag}" == "latest" ]]; then
+            echo "latest is not an acceptable tag for a promotion" >&2
+            exit 2
+          fi
+          reference="${IMAGE_REPOSITORY}:${tag}"
+          echo "reference=${reference}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+          if [[ ! -f Dockerfile ]]; then
+            echo "::warning::No Dockerfile in this repository, so no image was built."
+            echo "The GitOps stage will run in preview only; a tag cannot be"
+            echo "promoted for an image that does not exist."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          docker build -t "${reference}" .
+
+          if [[ "${PUBLISH}" != "true" ]]; then
+            echo "::notice::Image built but not pushed (publish_gitops is false)."
+            echo "built=true" >> "$GITHUB_OUTPUT"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "${REGISTRY_TOKEN}" | docker login ghcr.io \
+            -u "${GITHUB_ACTOR}" --password-stdin
+          docker push "${reference}"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      # ---------------------------------------------------------------------- ⑥
+      #
+      # Stage 11, as its own step, against the run that justified it. Preview
+      # unless the image was really pushed — a request that promotes an unpushed
+      # tag is the failure this whole ordering exists to prevent.
+      - name: Propose the GitOps update
+        id: gitops
+        if: steps.bench.outputs.exit_code == '0'
+        shell: bash
+        env:
+          RUN_ID: ${{ steps.bench.outputs.run_id }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          PUSHED: ${{ steps.image.outputs.pushed }}
+          OPENCLI_GITOPS_REPOSITORY: ${{ steps.inputs.outputs.gitops_repository }}
+          OPENCLI_GITOPS_BASE_BRANCH: ${{ steps.inputs.outputs.gitops_base_branch }}
+          OPENCLI_GITOPS_MANIFEST_PATH: ${{ steps.inputs.outputs.gitops_manifest_path }}
+          OPENCLI_GITOPS_KUSTOMIZATION_PATH: ${{ steps.inputs.outputs.gitops_kustomization_path }}
+          OPENCLI_GITOPS_CONTAINER_NAME: ${{ steps.inputs.outputs.gitops_container_name }}
+          OPENCLI_GITOPS_IMAGE_REPOSITORY: ${{ steps.inputs.outputs.gitops_image_repository }}
+          OPENCLI_GITOPS_IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          OPENCLI_GITOPS_ALLOW_WARNINGS: ${{ steps.inputs.outputs.allow_warnings }}
+          OPENCLI_GITOPS_TOKEN: ${{ github.event_name == 'workflow_dispatch' && secrets.GITOPS_TOKEN || '' }}
+          OPENCLI_GITOPS_SSH_KEY: ${{ github.event_name == 'workflow_dispatch' && secrets.GITOPS_SSH_KEY || '' }}
+          OPENCLI_ALLOW_GITOPS_UPDATE: >-
+            ${{ github.event_name == 'workflow_dispatch'
+                && steps.inputs.outputs.publish_gitops == 'true'
+                && steps.image.outputs.pushed == 'true'
+                && '1' || '0' }}
+          GITHUB_SOURCE_REPOSITORY: ${{ steps.inputs.outputs.cli_repository }}
+          GITHUB_SOURCE_SHA: ${{ github.sha }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -o pipefail
+
+          if [[ ! -x bin/bench ]]; then
+            echo "::warning::bin/bench is not built in this checkout."
+            echo "Stage 11 needs the headless runner and its gitops subcommands."
+            echo "status=not-implemented" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "${RUN_ID}" ]]; then
+            echo "::warning::No run id, so there is nothing to promote."
+            echo "status=no-run" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${OPENCLI_ALLOW_GITOPS_UPDATE}" == "1" ]]; then
+            echo "opening a pull request for ${IMAGE_TAG}"
+            bin/bench gitops update "${RUN_ID}" --approve 2>&1 | tee gitops-output.log
+            code=${PIPESTATUS[0]}
+          else
+            if [[ "${PUSHED}" != "true" ]]; then
+              echo "::notice::Preview only — the image was not pushed, so a tag"
+              echo "promotion would reference an image that does not exist."
+            fi
+            bin/bench gitops preview "${RUN_ID}" 2>&1 | tee gitops-output.log
+            code=${PIPESTATUS[0]}
+          fi
+          echo "exit_code=${code}" >> "$GITHUB_OUTPUT"
+          exit "${code}"
 
       - name: Publish the summary
         if: always()
@@ -329,6 +448,9 @@ jobs:
             echo "| GitOps repository | \`${{ steps.inputs.outputs.gitops_repository }}\` |"
             echo "| Preview | \`${{ steps.inputs.outputs.gitops_preview }}\` |"
             echo "| Publish | \`${{ steps.inputs.outputs.publish_gitops }}\` |"
+            echo "| Image | \`${{ steps.image.outputs.reference || 'not built' }}\` |"
+            echo "| Image pushed | \`${{ steps.image.outputs.pushed || 'false' }}\` |"
+            echo "| GitOps | \`${{ steps.gitops.outputs.status || steps.gitops.outputs.exit_code || 'skipped' }}\` |"
             echo
             echo "The Test Bench does not deploy. A pull request is the approval;"
             echo "Flux reconciles only after it is merged."
