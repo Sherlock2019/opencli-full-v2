@@ -261,17 +261,32 @@ steps:
         echo "not created yet — run the setup beside this"
         exit 1
       fi
+    # No `cluster init` here, deliberately.
+    #
+    # This step used to run one, and it created myorg/cluster1 — while every
+    # command in the table below acts on the environment's own cluster,
+    # testbench/tb-openstack. Two buttons creating two different clusters, with
+    # the commands using the one this step did not make. That is worse than
+    # having no button at all.
+    #
+    # The "Create the test cluster" button in the Environment section is the
+    # single place a cluster is created, because it is the only one that knows
+    # which environment is selected. This step decides the names and shows
+    # where they land.
     setup: |
-      # Names must be DNS labels: lowercase, digits and hyphens.
-      org="${OPENCLI_ORG:-myorg}"
-      cluster="${OPENCLI_CLUSTER:-cluster1}"
-      provider="${OPENCLI_PROVIDER:-openstack}"
+      # These names are what the reference org/cluster is built from.
+      # Set them, then press "Create the test cluster" in the Environment
+      # section above — that is what actually creates it, using the cluster
+      # name of whichever environment tab is selected.
+      export OPENCLI_ORG="${OPENCLI_ORG:-myorg}"
+      export OPENCLI_CLUSTER="${OPENCLI_CLUSTER:-cluster1}"
+      export OPENCLI_PROVIDER="${OPENCLI_PROVIDER:-openstack}"
 
-      bin="${OPENCLI_BIN:-./openCenter-cli/bin/opencenter}"
-      [ -x "$bin" ] || bin="$(command -v opencenter)"
-
-      "$bin" cluster init "${org}/${cluster}" --type "${provider}"
-      "$bin" cluster service status --cluster "${org}/${cluster}"
+      echo "organisation ${OPENCLI_ORG}"
+      echo "cluster      ${OPENCLI_CLUSTER}"
+      echo "provider     ${OPENCLI_PROVIDER}"
+      echo
+      echo "Now press 'Create the test cluster' in the Environment section."
 
   - id: optional-services
     name: Optional services

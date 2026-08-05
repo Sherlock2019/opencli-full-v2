@@ -34,11 +34,17 @@ modes:
     badge: EMULATED
     emulated: true
 
-  - id: config-only
-    name: Configuration only
-    detail: Parsing, validation and generation. Nothing that would deploy.
-    badge: CONFIG ONLY
-    emulated: true
+# There was a fourth mode, "Configuration only", and it is gone.
+#
+# It described itself as "parsing, validation and generation" — which is
+# exactly what emulated mode does, because emulated mode is the CLI with no
+# credentials and no endpoint. The only difference in the code was that
+# config-only blocked a slightly longer list of commands, and both blocked
+# every mutating one anyway.
+#
+# Two options that do the same thing under different names is not a choice, it
+# is a question the reader has to answer before they can start, with no way to
+# answer it correctly. Removed.
 
 # The persona an emulated run adopts. It changes the provider written into the
 # configuration and nothing else — there is no simulated API behind it.

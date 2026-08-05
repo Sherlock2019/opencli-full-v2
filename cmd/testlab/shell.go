@@ -224,8 +224,13 @@ func runShellStreaming(
 	command.WaitDelay = 3 * time.Second
 
 	var stdout, stderr strings.Builder
+	// No "stderr: " prefix. An installer writes its progress to stderr, so
+	// prefixing every line stamped it across twenty lines of a download bar
+	// and buried the two lines that mattered. A terminal does not do this and
+	// neither should this; the streams interleave in the order they happened,
+	// which is what somebody watching an install expects to see.
 	command.Stdout = &streamWriter{emit: emit, keep: &stdout, redactor: redactor}
-	command.Stderr = &streamWriter{emit: emit, keep: &stderr, redactor: redactor, prefix: "stderr: "}
+	command.Stderr = &streamWriter{emit: emit, keep: &stderr, redactor: redactor}
 
 	err := command.Run()
 
@@ -268,8 +273,20 @@ func (w *streamWriter) Write(data []byte) (int, error) {
 		if index < 0 {
 			break
 		}
-		text := strings.TrimRight(w.pending[:index], "\r")
+		text := w.pending[:index]
 		w.pending = w.pending[index+1:]
+
+		// A progress bar redraws itself with carriage returns, so one "line"
+		// can hold thirty frames of it. A terminal shows only the last, and
+		// printing all thirty turned a two-second download into forty lines of
+		// hashes. Keep the final frame, which is the finished bar.
+		if at := strings.LastIndexByte(text, '\r'); at >= 0 {
+			text = text[at+1:]
+		}
+		text = strings.TrimRight(text, " \t")
+		if text == "" {
+			continue
+		}
 		w.emit(w.prefix + w.redactor.String(text))
 	}
 	return len(data), nil

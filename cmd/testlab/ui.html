@@ -467,12 +467,22 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .fixture-why{font-size:10px;color:var(--fg2);margin-left:8px}
 
 /* --- prerequisites, as steps ---------------------------------------------- */
-.pq{padding:13px 15px;border-bottom:1px solid var(--line,#2a2a2e)}
-.pq:last-child{border-bottom:none}
-.pq-head{display:flex;gap:10px;align-items:baseline;margin-bottom:4px}
-.pq-n{font-size:13px;font-weight:700;color:var(--on-fill,#d4d4d4)}
-.pq-state{font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
-  padding:1px 7px;border-radius:2px;background:rgba(145,143,148,.22);color:var(--fg2)}
+/* Eight steps have to read as eight steps. Each is its own bordered card with
+   its number in the margin, rather than a run of paragraphs separated by a
+   hairline — which is what made the whole stage look like one wall of text. */
+.pq{margin:12px;padding:0;border-radius:6px;background:#0e0e11;
+  border:1px solid var(--line,#2a2a2e);overflow:hidden}
+.pq-head{display:flex;gap:11px;align-items:center;padding:11px 15px;
+  background:rgba(255,255,255,.035);border-bottom:1px solid var(--line,#2a2a2e)}
+/* The step number, in its own disc, so the sequence is visible at a glance. */
+.pq-step{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:26px;height:26px;border-radius:50%;font-size:12px;font-weight:750;
+  background:rgba(255,255,255,.1);color:var(--fg,#d4d4d4)}
+.pq-body{padding:13px 15px 15px}
+.pq-n{font-size:13.5px;font-weight:700;color:var(--fg,#d4d4d4)}
+.pq-state{margin-left:auto;font-size:9px;font-weight:800;letter-spacing:.07em;
+  text-transform:uppercase;padding:2px 8px;border-radius:3px;
+  background:rgba(145,143,148,.22);color:var(--fg2)}
 .pq-state[data-s="ok"]{background:rgba(80,210,103,.2);color:#50D267}
 .pq-state[data-s="bad"]{background:rgba(250,60,50,.2);color:#FA6B63}
 .pq-why{margin:0 0 10px;font-size:11.5px;line-height:1.5;color:var(--fg2);max-width:82ch}
@@ -1292,13 +1302,26 @@ function prerequisiteCard(command) {
   const card = el("div", "pq");
   card.setAttribute("data-pq", command.id);
 
+  // The number, big and on its own, so eight steps read as eight steps rather
+  // than as one wall of text. The heading carries it; the body is indented
+  // under it.
+  const label = String(command.task || command.short || "");
+  const parts = label.split("—");
   const head = el("div", "pq-head");
-  head.append(el("span", "pq-n", command.task || command.short));
+  if (parts.length > 1) {
+    head.append(el("span", "pq-step", parts[0].trim()));
+    head.append(el("span", "pq-n", parts.slice(1).join("—").trim()));
+  } else {
+    head.append(el("span", "pq-n", label));
+  }
   const state = el("span", "pq-state", "not checked");
   head.append(state);
   card.append(head);
 
-  if (command.plain) card.append(el("p", "pq-why", command.plain));
+  const body = el("div", "pq-body");
+  if (command.plain) body.append(el("p", "pq-why", command.plain));
+  card.__body = body;
+  card.append(body);
 
   // Any form fields this step needs, above the command that uses them.
   if ((command.inputs || []).length) {
@@ -1325,7 +1348,7 @@ function prerequisiteCard(command) {
       field.append(control);
       form.append(field);
     }
-    card.append(form);
+    body.append(form);
     card.__inputs = () => {
       const values = {};
       for (const node of form.querySelectorAll("[data-env]")) {
@@ -1339,21 +1362,24 @@ function prerequisiteCard(command) {
 
   // The setup command, in full and in front of you.
   if (command.install) {
-    const label = el("div", "pq-label", "Run this to set it up");
-    card.append(label);
-    card.append(el("pre", "pq-cmd", command.install.trim()));
-    card.append(pqButtons(command, card, out, "install"));
+    body.append(el("div", "pq-label", "Run this to set it up"));
+    body.append(el("pre", "pq-cmd", command.install.trim()));
+    body.append(pqButtons(command, card, out, "install"));
   }
 
   // The check, second, because it answers "did that work" rather than "how do
   // I do it".
-  const checkLabel = el("div", "pq-label", command.install
-    ? "Then check it worked" : "Check");
-  card.append(checkLabel);
-  card.append(el("pre", "pq-cmd small", firstLine(command.ready)));
-  card.append(pqButtons(command, card, out, "check", state));
+  //
+  // Shown in full. It used to be cut to its first line, which for a check
+  // spanning several lines meant the card displayed `found=0` or a line ending
+  // in a dangling backslash — a fragment that is not a command and cannot be
+  // copied or understood. A check nobody can read is a check nobody trusts.
+  body.append(el("div", "pq-label", command.install
+    ? "Then check it worked" : "Check"));
+  body.append(el("pre", "pq-cmd small", (command.ready || "").trim()));
+  body.append(pqButtons(command, card, out, "check", state));
 
-  card.append(out);
+  body.append(out);
   return card;
 }
 
