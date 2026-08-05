@@ -432,6 +432,11 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .tri-sub{margin:18px 0 7px;font-size:9.5px;font-weight:700;letter-spacing:.08em;
   text-transform:uppercase;color:var(--fg2)}
 .tri-note{font-size:10.5px;color:var(--fg2);margin:0 0 8px;line-height:1.45}
+.tri-empty-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-top:12px}
+.tri-empty-cell{padding:9px 10px;border-radius:4px;background:#0d0d10;
+  border:1px solid var(--line,#2a2a2e);min-width:0}
+.tri-empty-v{font-size:18px;font-weight:750;line-height:1;color:var(--fg,#d4d4d4)}
+.tri-empty-k{font-size:9.5px;color:var(--fg2);margin-top:4px}
 /* The breakdown, as a tree: the total, then whose fault each part is. */
 .tri-break{padding:10px 12px;border-radius:5px;background:#0d0d10;
   border:1px solid var(--line,#2a2a2e);max-width:520px}
@@ -1790,6 +1795,7 @@ async function renderTriage() {
       "Nothing has run yet. Every failure will be listed here with the command, "
       + "the environment, the build it ran against, the probable cause, its "
       + "category, stdout and stderr, and a line to reproduce it."));
+    panel.append(emptyResultDetails());
     return;
   }
   band.classList.remove("hidden");
@@ -1797,6 +1803,18 @@ async function renderTriage() {
 
   renderTriageBand(band, report);
   renderTriagePanel(panel, report);
+}
+
+function emptyResultDetails() {
+  const grid = el("div", "tri-empty-grid");
+  for (const label of ["Command", "Environment", "Build", "Exit code", "Duration",
+                       "Category", "Probable cause", "stdout", "stderr", "Reproduce"]) {
+    const cell = el("div", "tri-empty-cell");
+    cell.append(el("div", "tri-empty-v", "—"));
+    cell.append(el("div", "tri-empty-k", label));
+    grid.append(cell);
+  }
+  return grid;
 }
 
 function renderTriageBand(band, report) {

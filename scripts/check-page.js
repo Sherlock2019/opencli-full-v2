@@ -295,6 +295,13 @@ global.fetch = async (url) => ({
   } else {
     fail("the detailed Results section is missing before a run", detail);
   }
+  for (const label of ["Command", "Environment", "Build", "Exit code", "Duration",
+                       "Category", "Probable cause", "stdout", "stderr", "Reproduce"]) {
+    if (detail.includes(label)) ok("empty detailed results show " + label);
+    else fail("empty detailed results are missing " + label, detail);
+  }
+  if ((detail.match(/—/g) || []).length >= 10) ok("detailed results use dash placeholders");
+  else fail("detailed results do not show all dash placeholders", detail);
 
   // A fallback --fill written after the named stages has the same specificity
   // and wins over all of them, turning every stage grey. It has happened
