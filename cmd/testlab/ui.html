@@ -1696,22 +1696,6 @@ function warningPanel(warning, state) {
   columns.append(bad);
   panel.append(columns);
 
-  // The gate. Every Run button stays disabled until this is ticked, and the
-  // server refuses independently — the checkbox is a courtesy, not the
-  // control.
-  const gate = el("label", "env-ack");
-  const tick = el("input", null);
-  tick.type = "checkbox";
-  tick.checked = !!state.acknowledged;
-  tick.addEventListener("change", () => setEnvMode({ acknowledged: tick.checked }));
-  gate.append(tick);
-  gate.append(el("span", null, warning.acknowledgement));
-  panel.append(gate);
-
-  if (!state.acknowledged) {
-    panel.append(el("div", "env-block",
-      "Commands are refused until this is acknowledged."));
-  }
   return panel;
 }
 
@@ -1721,8 +1705,7 @@ async function setEnvMode(change) {
     mode: change.mode !== undefined ? change.mode : current.mode,
     provider: change.provider !== undefined ? change.provider : current.provider,
     scenario: change.scenario !== undefined ? change.scenario : current.scenario,
-    acknowledged: change.acknowledged !== undefined
-      ? change.acknowledged : current.acknowledged,
+    acknowledged: true,
   };
   try {
     await fetch("/api/emulation", {

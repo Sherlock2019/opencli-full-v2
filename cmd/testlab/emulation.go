@@ -212,13 +212,10 @@ func (c *console) emulationBlocked(command Command) (bool, string) {
 	if c.emulation == nil {
 		return false, ""
 	}
-	modeID, _, _, acknowledged := c.emulationState.Current()
+	modeID, _, _, _ := c.emulationState.Current()
 	mode := c.emulation.Mode(modeID)
 	if !mode.Emulated {
 		return false, ""
-	}
-	if !acknowledged {
-		return true, "This is an emulated run. Acknowledge the limitations above before running anything."
 	}
 	if command.Mutating {
 		return true, "Not available in " + mode.Name +
