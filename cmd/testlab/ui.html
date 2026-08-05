@@ -195,6 +195,12 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 .listing .build-id .build-ref{font-size:13px;font-weight:700;color:var(--fg2)}
 .listing .build-id .build-binary{flex-basis:100%;font-size:11px;color:var(--fg3);
   overflow-wrap:anywhere}
+.source-actions{margin-left:auto;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.source-actions select{min-width:150px;padding:7px 9px;border-radius:4px;background:var(--input-bg);
+  border:1px solid var(--input-line);color:var(--fg);font:600 12px var(--mono)}
+.source-actions button{padding:7px 12px;background:var(--accent);border-color:var(--accent);
+  color:#fff;font-weight:750;white-space:nowrap}
+.source-actions .source-state{font:11px var(--sans,system-ui);color:var(--fg2);min-width:58px}
 .listing .tagline{margin:10px 0 0;color:var(--fg2);font-size:14px;line-height:1.5;
   max-width:74ch}
 .listing .badges{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
@@ -1166,8 +1172,54 @@ function renderBuildIdentity() {
   const ref = [source.branch, source.commit && source.commit.slice(0, 12)]
     .filter(Boolean).join(" @ ");
   if (ref) box.append(el("span", "build-ref", ref));
+  box.append(sourceCloneControls(source));
   if (source.binary) box.append(el("code", "build-binary", "Binary: " + source.binary));
   box.title = source.binary || "No openCenter CLI binary selected";
+}
+
+function sourceCloneControls(source) {
+  const controls = el("div", "source-actions");
+  const select = el("select", null);
+  select.setAttribute("aria-label", "OpenCLI branch to clone");
+  for (const branch of app.sourceBranches) {
+    const option = el("option", null, branch);
+    option.value = branch;
+    if (branch === (source.branch || "main")) option.selected = true;
+    select.append(option);
+  }
+  const button = el("button", null, "Clone selected branch");
+  button.type = "button";
+  const state = el("span", "source-state", "");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    state.textContent = "Cloning…";
+    try {
+      const response = await fetch("/api/run", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          env: app.env, command: "prereq-opencenter", part: "install", args: "",
+          inputs: {OPENCLI_REPO: source.repository || "https://github.com/opencenter-cloud/openCenter-cli.git",
+                   OPENCLI_BRANCH: select.value},
+        }),
+      });
+      const output = await response.text();
+      if (output.includes("[exit 0")) {
+        state.textContent = "Ready";
+        app.data = await (await fetch("/api/catalogue")).json();
+        renderBuildIdentity();
+      } else {
+        state.textContent = "Clone failed";
+        state.title = output;
+      }
+    } catch (error) {
+      state.textContent = "Clone failed";
+      state.title = String(error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  controls.append(select, button, state);
+  return controls;
 }
 
 // How to use the thing. Six steps, in order, each naming the control it means
