@@ -1,0 +1,350 @@
+# The Test Bench, as a GitHub Action.
+#
+# This is what makes the bench usable from somewhere else. The workflow in
+# .github/workflows/ runs it in this repository; this file lets any other
+# repository — a GitOps repository in particular — call it:
+#
+#   - uses: Sherlock2019/opencenterclitest-Simple@main
+#     with:
+#       opencenter_cli_ref: my-feature-branch
+#       gitops_kustomization_path: clusters/my-cluster/kustomization.yaml
+#
+# A composite action rather than a Docker one, deliberately. Docker would pin a
+# Go toolchain and an image build into the action and cost a pull on every run;
+# composite uses the caller's runner, so the bench is tested against the same Go
+# the caller has and there is nothing to publish before this works.
+#
+# What it does not do, and cannot be made to do from here: merge a pull request,
+# apply anything to a cluster, or trigger Flux. The outputs let the caller decide.
+
+name: openCenter CLI Test Bench
+description: >-
+  Test an openCenter CLI build end to end, then optionally propose a GitOps
+  update as a pull request. Never merges and never deploys.
+author: opencenter-cloud
+
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  # ---- what to test -------------------------------------------------------
+  opencenter_cli_repository:
+    description: openCenter CLI repository to test
+    required: false
+    default: opencenter-cloud/openCenter-cli
+  opencenter_cli_ref:
+    description: Branch, tag or commit of the CLI to test
+    required: false
+    default: main
+  opencenter_cli_token:
+    description: Token for a private CLI repository. Omit for a public one.
+    required: false
+    default: ""
+
+  # ---- how to test it -----------------------------------------------------
+  environment_mode:
+    description: real, kind or emulated
+    required: false
+    default: emulated
+  provider:
+    description: openstack, vmware, baremetal or kind
+    required: false
+    default: openstack
+  allow_warnings:
+    description: Treat a warning-only run as promotable
+    required: false
+    default: "false"
+
+  # ---- where to propose the update ---------------------------------------
+  gitops_repository:
+    description: >-
+      GitOps repository to update. Defaults to the repository calling this
+      action, which is the common case when it is called from a GitOps repo.
+    required: false
+    default: ""
+  gitops_base_branch:
+    description: Branch the pull request targets
+    required: false
+    default: main
+  gitops_manifest_path:
+    description: Deployment manifest to update. Leave blank when using a Kustomization.
+    required: false
+    default: ""
+  gitops_kustomization_path:
+    description: Kustomization file to update
+    required: false
+    default: ""
+  gitops_container_name:
+    description: Container name inside a Deployment
+    required: false
+    default: test-bench
+  gitops_image_repository:
+    description: Container image repository
+    required: false
+    default: ghcr.io/sherlock2019/opencenter-cli-test-bench
+  gitops_image_tag:
+    description: Immutable tag. Blank uses sha-<commit>. `latest` is refused.
+    required: false
+    default: ""
+
+  # ---- what it is allowed to do ------------------------------------------
+  publish:
+    description: >-
+      Push a branch and open a pull request. Requires gitops_token. Anything
+      other than "true" runs in preview: the diff is produced and nothing
+      leaves the runner.
+    required: false
+    default: "false"
+  gitops_token:
+    description: >-
+      Token with contents:write and pull-requests:write on the GitOps
+      repository. Only needed when publish is true. Never echoed.
+    required: false
+    default: ""
+
+outputs:
+  result:
+    description: pass or fail
+    value: ${{ steps.bench.outputs.result }}
+  run_id:
+    description: The Test Bench run id, for locating the evidence
+    value: ${{ steps.bench.outputs.run_id }}
+  passed:
+    description: Commands that passed
+    value: ${{ steps.bench.outputs.passed }}
+  failed:
+    description: Commands that failed
+    value: ${{ steps.bench.outputs.failed }}
+  cli_version:
+    description: Version of the CLI that was tested
+    value: ${{ steps.bench.outputs.cli_version }}
+  image:
+    description: Image reference built for the tested commit, when one was built
+    value: ${{ steps.image.outputs.reference }}
+  pull_request_url:
+    description: The pull request, when one was opened
+    value: ${{ steps.gitops.outputs.pull_request_url }}
+  update_branch:
+    description: The branch pushed, when one was pushed
+    value: ${{ steps.gitops.outputs.update_branch }}
+
+runs:
+  using: composite
+  steps:
+    # The bench itself. Checked out under a path of its own so it cannot
+    # collide with the caller's tree — a GitOps repository has its own
+    # config/ and scripts/ and they are not these.
+    - name: Checkout the Test Bench
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ github.action_repository || 'Sherlock2019/opencenterclitest-Simple' }}
+        ref: ${{ github.action_ref || 'main' }}
+        path: .opencenter-test-bench
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: .opencenter-test-bench/go.mod
+        cache: true
+        cache-dependency-path: .opencenter-test-bench/go.sum
+
+    - name: Build the Test Bench
+      shell: bash
+      working-directory: .opencenter-test-bench
+      run: |
+        set -euo pipefail
+        mkdir -p bin
+        go build -o bin/testlab ./cmd/testlab
+        if [[ -d cmd/bench ]]; then go build -o bin/bench ./cmd/bench; fi
+
+    - name: Checkout the openCenter CLI
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.opencenter_cli_repository }}
+        ref: ${{ inputs.opencenter_cli_ref }}
+        token: ${{ inputs.opencenter_cli_token || github.token }}
+        path: .opencenter-cli
+
+    - name: Build the openCenter CLI
+      shell: bash
+      working-directory: .opencenter-cli
+      run: |
+        set -euo pipefail
+        mkdir -p bin
+        # The entry point has moved between layouts. Try each rather than
+        # assuming one and failing on a repository that is fine.
+        if [[ -d cmd/opencenter ]]; then
+          go build -o bin/opencenter ./cmd/opencenter
+        elif [[ -d cmd/openCenter ]]; then
+          go build -o bin/opencenter ./cmd/openCenter
+        else
+          go build -o bin/opencenter .
+        fi
+        test -x bin/opencenter
+        ./bin/opencenter version || true
+
+    - name: Run the Test Bench
+      id: bench
+      shell: bash
+      working-directory: .opencenter-test-bench
+      env:
+        OPENCLI_BIN: ${{ github.workspace }}/.opencenter-cli/bin/opencenter
+        OPENCLI_ENV_MODE: ${{ inputs.environment_mode }}
+        OPENCLI_EMULATED_PROVIDER: ${{ inputs.provider }}
+        OPENCLI_GITOPS_ALLOW_WARNINGS: ${{ inputs.allow_warnings }}
+      run: |
+        set -o pipefail
+
+        # Regenerate the catalogue from the binary just built, rather than
+        # trusting one committed earlier against a different build.
+        if [[ -f scripts/generate-commands-json.py ]]; then
+          python3 scripts/generate-commands-json.py > config/commands.json
+        fi
+
+        version="$("${OPENCLI_BIN}" version 2>/dev/null | head -1 || echo unknown)"
+        echo "cli_version=${version}" >> "$GITHUB_OUTPUT"
+
+        if [[ ! -x bin/bench ]]; then
+          echo "::warning::The headless runner is not implemented yet."
+          echo "This action builds the bench and the CLI and reports the version."
+          echo "Running the stages headlessly needs bin/bench; see"
+          echo "docs/github-actions-gitops.md for what remains."
+          {
+            echo "result=skipped"
+            echo "passed=0"
+            echo "failed=0"
+          } >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        set +e
+        bin/bench run full --source "${{ github.workspace }}/.opencenter-cli" \
+          --environment "${{ inputs.environment_mode }}" \
+          --provider "${{ inputs.provider }}" 2>&1 | tee bench-output.log
+        code=${PIPESTATUS[0]}
+        set -e
+
+        run_dir="$(find artifacts/runs -mindepth 1 -maxdepth 1 -type d \
+          -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2-)"
+        {
+          echo "result=$([[ ${code} -eq 0 ]] && echo pass || echo fail)"
+          echo "run_id=$(basename "${run_dir:-}")"
+        } >> "$GITHUB_OUTPUT"
+
+        if [[ -f "${run_dir}/reports/report.json" ]]; then
+          python3 - "$run_dir/reports/report.json" >> "$GITHUB_OUTPUT" <<'PY'
+        import json, sys
+        d = json.load(open(sys.argv[1]))
+        s = d.get("summary", d)
+        print("passed=%s" % s.get("passed", 0))
+        print("failed=%s" % s.get("failed", 0))
+        PY
+        fi
+        exit "${code}"
+
+    # Built after the tests pass and before any pull request, because a
+    # request that sets a tag for an image nobody pushed is worse than no
+    # request: the evidence says it passed and the cluster cannot pull it.
+    - name: Build and push the image
+      id: image
+      if: steps.bench.outputs.result == 'pass'
+      shell: bash
+      working-directory: .opencenter-test-bench
+      run: |
+        set -euo pipefail
+        tag="${{ inputs.gitops_image_tag }}"
+        [[ -n "${tag}" ]] || tag="sha-${GITHUB_SHA::12}"
+        if [[ "${tag}" == "latest" ]]; then
+          echo "latest is not an acceptable tag for a promotion" >&2
+          exit 2
+        fi
+        reference="${{ inputs.gitops_image_repository }}:${tag}"
+        echo "reference=${reference}" >> "$GITHUB_OUTPUT"
+        echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+        if [[ ! -f Dockerfile ]]; then
+          echo "::warning::No Dockerfile, so no image was built. Preview only."
+          echo "pushed=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        docker build -t "${reference}" .
+        if [[ "${{ inputs.publish }}" != "true" || -z "${{ inputs.gitops_token }}" ]]; then
+          echo "::notice::Image built, not pushed."
+          echo "pushed=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "${{ inputs.gitops_token }}" | docker login ghcr.io \
+          -u "${GITHUB_ACTOR}" --password-stdin
+        docker push "${reference}"
+        echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+    - name: Propose the GitOps update
+      id: gitops
+      if: steps.bench.outputs.result == 'pass'
+      shell: bash
+      working-directory: .opencenter-test-bench
+      env:
+        # Defaults to the repository calling this action, which is the common
+        # case when a GitOps repository runs it against itself.
+        OPENCLI_GITOPS_REPOSITORY: ${{ inputs.gitops_repository || github.repository }}
+        OPENCLI_GITOPS_BASE_BRANCH: ${{ inputs.gitops_base_branch }}
+        OPENCLI_GITOPS_MANIFEST_PATH: ${{ inputs.gitops_manifest_path }}
+        OPENCLI_GITOPS_KUSTOMIZATION_PATH: ${{ inputs.gitops_kustomization_path }}
+        OPENCLI_GITOPS_CONTAINER_NAME: ${{ inputs.gitops_container_name }}
+        OPENCLI_GITOPS_IMAGE_REPOSITORY: ${{ inputs.gitops_image_repository }}
+        OPENCLI_GITOPS_IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        OPENCLI_GITOPS_TOKEN: ${{ inputs.gitops_token }}
+        OPENCLI_GITOPS_ALLOW_WARNINGS: ${{ inputs.allow_warnings }}
+        # Both conditions, not either. A token present by accident must not be
+        # enough, and neither must a flag set by someone who cannot supply one.
+        OPENCLI_ALLOW_GITOPS_UPDATE: >-
+          ${{ inputs.publish == 'true'
+              && inputs.gitops_token != ''
+              && steps.image.outputs.pushed == 'true'
+              && '1' || '0' }}
+      run: |
+        set -o pipefail
+        if [[ ! -x bin/bench || -z "${{ steps.bench.outputs.run_id }}" ]]; then
+          echo "::warning::Stage 11 needs the headless runner and a completed run."
+          exit 0
+        fi
+        if [[ "${OPENCLI_ALLOW_GITOPS_UPDATE}" == "1" ]]; then
+          bin/bench gitops update "${{ steps.bench.outputs.run_id }}" --approve
+        else
+          echo "::notice::Preview only — no branch pushed and no pull request opened."
+          bin/bench gitops preview "${{ steps.bench.outputs.run_id }}"
+        fi
+
+    - name: Summarise
+      if: always()
+      shell: bash
+      run: |
+        {
+          echo "## openCenter CLI Test Bench"
+          echo
+          echo "| Field | Value |"
+          echo "|---|---|"
+          echo "| Result | \`${{ steps.bench.outputs.result || 'unknown' }}\` |"
+          echo "| CLI | \`${{ inputs.opencenter_cli_repository }}@${{ inputs.opencenter_cli_ref }}\` |"
+          echo "| Version | \`${{ steps.bench.outputs.cli_version || 'unknown' }}\` |"
+          echo "| Passed | \`${{ steps.bench.outputs.passed || 0 }}\` |"
+          echo "| Failed | \`${{ steps.bench.outputs.failed || 0 }}\` |"
+          echo "| Environment | \`${{ inputs.environment_mode }} / ${{ inputs.provider }}\` |"
+          echo "| Image | \`${{ steps.image.outputs.reference || 'not built' }}\` |"
+          echo "| Published | \`${{ steps.image.outputs.pushed || 'false' }}\` |"
+          echo
+          echo "The Test Bench does not deploy. A pull request is the approval;"
+          echo "Flux reconciles only after it is merged."
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload the evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: opencenter-test-bench-${{ github.run_id }}
+        path: |
+          .opencenter-test-bench/artifacts/runs/
+          .opencenter-test-bench/bench-output.log
+        if-no-files-found: warn
+        retention-days: 30

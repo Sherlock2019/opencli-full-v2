@@ -40,10 +40,11 @@ stage:
   on_colour: "#04151F"
 
   summary: >-
-    Publish a successful Test Bench result into the GitOps delivery flow. This
-    stage prepares evidence, updates the selected GitOps repository on a
-    dedicated branch, and opens a pull request. It never merges and never
-    deploys — review does the first and Flux does the second.
+    Everything that connects this bench to GitHub Actions, in one stage. The
+    bench is packaged as a reusable action, so a GitOps repository can call it
+    with `uses:` and get a verdict; and when a run passes, this stage records
+    the approved version as a pull request against that repository. It never
+    merges and never deploys — review does the first and Flux does the second.
 
   commands:
     - id: gitops-config
