@@ -135,6 +135,9 @@ type console struct {
 	spec         *spec.Spec
 	language     *language
 	longRunning  *LongRunning
+	// Five phases over the eleven stages, so the rail can be read by somebody
+	// who wants a verdict and expanded by somebody who wants a failing command.
+	phases []Phase
 	// Environment mode: real, kind, emulated or configuration-only.
 	emulation      *Emulation
 	emulationState EmulationState
