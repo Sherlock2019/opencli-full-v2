@@ -93,6 +93,46 @@ type Build struct {
 	Binary   string `json:"binary"`
 	Platform string `json:"platform"`
 	RunAt    string `json:"run_at"`
+
+	// Where the binary under test came from. A version string on its own does
+	// not say which fork or branch produced it, and the whole point of being
+	// able to choose a branch is that the answer changes.
+	Repo   string `json:"repo,omitempty"`
+	Branch string `json:"branch,omitempty"`
+}
+
+// sourceOf reads the repository and branch the CLI under test was built from.
+//
+// Taken from the prerequisite step's own field defaults, so there is one place
+// that decides it: change the field and the header follows, rather than the
+// two drifting apart and the page claiming a branch nobody built.
+func (c *console) sourceOf() (string, string) {
+	repo, branch := "", ""
+	for _, environment := range c.catalogue.Environments {
+		for _, command := range environment.Commands {
+			for _, input := range command.Inputs {
+				switch input.Env {
+				case "OPENCLI_REPO":
+					if repo == "" {
+						repo = input.Default
+					}
+				case "OPENCLI_BRANCH":
+					if branch == "" {
+						branch = input.Default
+					}
+				}
+			}
+		}
+	}
+	// A value set in the environment wins: it is what a command would actually
+	// have used.
+	if live := os.Getenv("OPENCLI_REPO"); live != "" {
+		repo = live
+	}
+	if live := os.Getenv("OPENCLI_BRANCH"); live != "" {
+		branch = live
+	}
+	return repo, branch
 }
 
 // Summary is the band at the top. Deliberately short.
@@ -348,6 +388,7 @@ func (c *console) triage() *Triage {
 	// The mode the run happened in, so a reader can weigh the result. A report
 	// that does not say whether a provider was ever contacted is a report
 	// nobody can act on.
+	repoURL, repoBranch := c.sourceOf()
 	modeID, providerID, scenarioID, _ := c.emulationState.Current()
 	mode := Mode{ID: modeID, Badge: "REAL"}
 	if c.emulation != nil {
@@ -361,6 +402,8 @@ func (c *console) triage() *Triage {
 			Emulated: mode.Emulated,
 			Provider: providerID,
 			Scenario: scenarioID,
+			Repo:     repoURL,
+			Branch:   repoBranch,
 			Version:  c.catalogue.Version,
 			Commit:   commitOf(c.catalogue.Version),
 			Binary:   c.binary,

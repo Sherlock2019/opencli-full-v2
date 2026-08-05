@@ -92,6 +92,23 @@ steps:
       it.
     metaphor: >-
       The general contractor. The one you are actually here to inspect.
+    # The repository and branch are fields, so a different branch can be tested
+    # without editing this file. They are passed as environment variables and
+    # read by the clone below — the same route every other input takes, so
+    # nothing typed here is ever spliced into a command.
+    inputs:
+      - env: OPENCLI_REPO
+        label: openCenter CLI repository
+        default: https://github.com/opencenter-cloud/openCenter-cli.git
+        help: >-
+          Point this at a fork to test one. The version reported at the top of
+          the page is whatever this build produces.
+      - env: OPENCLI_BRANCH
+        label: Branch or tag
+        default: main
+        help: >-
+          A branch, a tag, or a commit. Changing it and pressing Install below
+          builds that version, and every command on the page then tests it.
     check: |
       bin="${OPENCLI_BIN:-}"
       [ -n "$bin" ] || bin="$(command -v opencenter 2>/dev/null)"
@@ -99,20 +116,37 @@ steps:
       [ -x "$bin" ] || bin=../opencli-benchmark/openCenter-cli/bin/opencenter
       test -x "$bin" && "$bin" version | head -3
     setup: |
-      # Idempotent: skips work already done, and never prompts.
+      # Clones and builds the branch chosen above. Never prompts.
       export GIT_TERMINAL_PROMPT=0 MISE_YES=1
+      repo="${OPENCLI_REPO:-https://github.com/opencenter-cloud/openCenter-cli.git}"
+      branch="${OPENCLI_BRANCH:-main}"
+      echo "repository: $repo"
+      echo "branch:     $branch"
+      echo
 
-      if [ -x openCenter-cli/bin/opencenter ]; then
-        echo "already built — skipping clone and build"
-      else
-        [ -d openCenter-cli/.git ] || \
-          git clone --depth 1 https://github.com/opencenter-cloud/openCenter-cli.git
+      if [ -d openCenter-cli/.git ]; then
+        # Already cloned. Fetch and check out the branch asked for, rather than
+        # reporting "already built" and quietly testing the previous one — the
+        # whole point of choosing a branch is that the build changes.
         cd openCenter-cli
-        mise trust
-        mise install
-        mise run build
-        cd ..
+        current=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
+        if [ "$current" != "$branch" ]; then
+          echo "switching from $current to $branch"
+          git remote set-url origin "$repo"
+          git fetch --depth 1 origin "$branch" || git fetch origin "$branch"
+          git checkout -B "$branch" FETCH_HEAD
+        else
+          git fetch --depth 1 origin "$branch" && git reset --hard FETCH_HEAD
+        fi
+      else
+        git clone --depth 1 --branch "$branch" "$repo" openCenter-cli
+        cd openCenter-cli
       fi
+
+      mise trust
+      mise install
+      mise run build
+      cd ..
 
       ./openCenter-cli/bin/opencenter version
 

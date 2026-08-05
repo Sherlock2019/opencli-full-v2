@@ -1703,6 +1703,12 @@ function renderTriageBand(band, report) {
   for (const [key, value] of [
     ["version", report.build.version],
     ["commit", report.build.commit],
+    // Where it came from. A version on its own does not say which fork or
+    // branch produced it, and choosing a branch is the point.
+    ["source", report.build.repo
+      ? report.build.repo.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "")
+        + " @ " + (report.build.branch || "main")
+      : ""],
     ["platform", report.build.platform],
     ["binary", report.build.binary],
   ]) {
