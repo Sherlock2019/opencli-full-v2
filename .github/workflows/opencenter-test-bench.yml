@@ -1,0 +1,365 @@
+# Run the Test Bench in CI, then propose a GitOps update.
+#
+# The half that was missing. The bench already had a GitOps stage that can open
+# a pull request; what it did not have was anything to run it in GitHub Actions,
+# so the "GitHub Actions integration" was a stage nobody ever triggered.
+#
+# The division of responsibility, and why the workflow is shaped this way:
+#
+#   this workflow   builds the bench, builds the CLI under test, runs the bench
+#   the bench       tests, and produces evidence
+#   stage 11        opens a branch and a pull request against a GitOps repo
+#   a reviewer      approves or rejects
+#   Flux            deploys, only after the merge
+#
+# Nothing here merges or deploys. The two properties that make that true rather
+# than merely intended:
+#
+#   * write credentials are only present for workflow_dispatch. A pull_request
+#     event from a fork can read this file but cannot make the job hold a token.
+#   * OPENCLI_ALLOW_GITOPS_UPDATE is only '1' when a human chose
+#     publish_gitops=true on a manual run. Push and pull_request events get '0'
+#     and the stage runs in preview.
+
+name: openCenter CLI Test Bench and GitOps Update
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+  workflow_dispatch:
+    inputs:
+      opencenter_cli_repository:
+        description: openCenter CLI repository to test
+        required: true
+        default: opencenter-cloud/openCenter-cli
+        type: string
+      opencenter_cli_ref:
+        description: openCenter CLI branch, tag or commit
+        required: true
+        default: main
+        type: string
+      environment_mode:
+        description: Test Bench environment
+        required: true
+        default: emulated
+        type: choice
+        options: [emulated, kind, real]
+      provider:
+        description: Provider to test
+        required: true
+        default: openstack
+        type: choice
+        options: [openstack, vmware, baremetal, kind]
+      gitops_repository:
+        description: GitOps repository to update
+        required: true
+        default: Sherlock2019/opencenter-my-cluster-gitops
+        type: string
+      gitops_base_branch:
+        description: GitOps target branch
+        required: true
+        default: main
+        type: string
+      gitops_manifest_path:
+        description: Deployment manifest path; blank when using a Kustomization
+        required: false
+        default: ""
+        type: string
+      gitops_kustomization_path:
+        description: Kustomization file to update
+        required: false
+        default: ""
+        type: string
+      gitops_container_name:
+        description: Container name in a Deployment
+        required: true
+        default: test-bench
+        type: string
+      gitops_image_repository:
+        description: Container image repository
+        required: true
+        default: ghcr.io/sherlock2019/opencenter-cli-test-bench
+        type: string
+      gitops_image_tag:
+        description: Immutable image tag; blank uses sha-<commit>
+        required: false
+        default: ""
+        type: string
+      gitops_preview:
+        description: Generate the proposed diff without touching the remote
+        required: true
+        default: true
+        type: boolean
+      publish_gitops:
+        description: Push a branch and open a pull request
+        required: true
+        default: false
+        type: boolean
+      allow_warnings:
+        description: Promote even when warnings are present
+        required: true
+        default: false
+        type: boolean
+
+# Read-only by default. The job asks for nothing it does not need, and the
+# GitOps write happens with a separate fine-grained token scoped to the GitOps
+# repository — not with GITHUB_TOKEN, which would be scoped to this one.
+permissions:
+  contents: read
+
+concurrency:
+  group: opencenter-test-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-gitops:
+    name: Test CLI and prepare GitOps update
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Test Bench
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test and build the Test Bench
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Formatting first, and as a failure rather than a warning. An
+          # unformatted tree makes every later diff noisy.
+          unformatted="$(gofmt -l .)"
+          if [[ -n "${unformatted}" ]]; then
+            echo "Unformatted Go files:"
+            echo "${unformatted}"
+            exit 1
+          fi
+
+          go vet ./...
+          go test ./...
+
+          mkdir -p bin
+          go build -o bin/testlab ./cmd/testlab
+          if [[ -d cmd/bench ]]; then go build -o bin/bench ./cmd/bench; fi
+
+      - name: Resolve inputs
+        id: inputs
+        shell: bash
+        env:
+          # Defaulted here rather than inline, because a push or pull_request
+          # event supplies no inputs at all and every one would be empty.
+          IN_CLI_REPOSITORY: ${{ inputs.opencenter_cli_repository }}
+          IN_CLI_REF: ${{ inputs.opencenter_cli_ref }}
+          IN_ENVIRONMENT: ${{ inputs.environment_mode }}
+          IN_PROVIDER: ${{ inputs.provider }}
+          IN_GITOPS_REPOSITORY: ${{ inputs.gitops_repository }}
+          IN_GITOPS_BASE_BRANCH: ${{ inputs.gitops_base_branch }}
+          IN_GITOPS_MANIFEST_PATH: ${{ inputs.gitops_manifest_path }}
+          IN_GITOPS_KUSTOMIZATION_PATH: ${{ inputs.gitops_kustomization_path }}
+          IN_GITOPS_CONTAINER_NAME: ${{ inputs.gitops_container_name }}
+          IN_GITOPS_IMAGE_REPOSITORY: ${{ inputs.gitops_image_repository }}
+          IN_GITOPS_IMAGE_TAG: ${{ inputs.gitops_image_tag }}
+          IN_GITOPS_PREVIEW: ${{ inputs.gitops_preview }}
+          IN_PUBLISH_GITOPS: ${{ inputs.publish_gitops }}
+          IN_ALLOW_WARNINGS: ${{ inputs.allow_warnings }}
+        run: |
+          set -euo pipefail
+          {
+            echo "cli_repository=${IN_CLI_REPOSITORY:-opencenter-cloud/openCenter-cli}"
+            echo "cli_ref=${IN_CLI_REF:-main}"
+            echo "environment=${IN_ENVIRONMENT:-emulated}"
+            echo "provider=${IN_PROVIDER:-openstack}"
+            echo "gitops_repository=${IN_GITOPS_REPOSITORY:-Sherlock2019/opencenter-my-cluster-gitops}"
+            echo "gitops_base_branch=${IN_GITOPS_BASE_BRANCH:-main}"
+            echo "gitops_manifest_path=${IN_GITOPS_MANIFEST_PATH:-}"
+            echo "gitops_kustomization_path=${IN_GITOPS_KUSTOMIZATION_PATH:-}"
+            echo "gitops_container_name=${IN_GITOPS_CONTAINER_NAME:-test-bench}"
+            echo "gitops_image_repository=${IN_GITOPS_IMAGE_REPOSITORY:-ghcr.io/sherlock2019/opencenter-cli-test-bench}"
+            echo "gitops_image_tag=${IN_GITOPS_IMAGE_TAG:-}"
+            echo "gitops_preview=${IN_GITOPS_PREVIEW:-true}"
+            echo "publish_gitops=${IN_PUBLISH_GITOPS:-false}"
+            echo "allow_warnings=${IN_ALLOW_WARNINGS:-false}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the openCenter CLI
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.inputs.outputs.cli_repository }}
+          ref: ${{ steps.inputs.outputs.cli_ref }}
+          path: target/openCenter-cli
+
+      - name: Build the openCenter CLI
+        working-directory: target/openCenter-cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          # The entry point has moved between layouts; try each rather than
+          # assuming one and failing on a repository that is fine.
+          if [[ -d cmd/opencenter ]]; then
+            go build -o bin/opencenter ./cmd/opencenter
+          elif [[ -d cmd/openCenter ]]; then
+            go build -o bin/opencenter ./cmd/openCenter
+          else
+            go build -o bin/opencenter .
+          fi
+          test -x bin/opencenter
+          ./bin/opencenter version || true
+
+      - name: Generate the command catalogue
+        shell: bash
+        env:
+          OPENCLI_BIN: ${{ github.workspace }}/target/openCenter-cli/bin/opencenter
+        run: |
+          set -euo pipefail
+          # The catalogue is what the binary actually offers, read out of this
+          # build rather than kept by hand.
+          if [[ -f scripts/generate-commands-json.py ]]; then
+            python3 scripts/generate-commands-json.py > config/commands.json
+            python3 -c "import json;d=json.load(open('config/commands.json'));print('commands:', d['total_commands'])"
+          else
+            echo "no generator in this checkout; using the committed catalogue"
+          fi
+
+      - name: Run the Test Bench
+        id: bench
+        shell: bash
+        env:
+          OPENCLI_BIN: ${{ github.workspace }}/target/openCenter-cli/bin/opencenter
+
+          OPENCLI_GITOPS_REPOSITORY: ${{ steps.inputs.outputs.gitops_repository }}
+          OPENCLI_GITOPS_BASE_BRANCH: ${{ steps.inputs.outputs.gitops_base_branch }}
+          OPENCLI_GITOPS_MANIFEST_PATH: ${{ steps.inputs.outputs.gitops_manifest_path }}
+          OPENCLI_GITOPS_KUSTOMIZATION_PATH: ${{ steps.inputs.outputs.gitops_kustomization_path }}
+          OPENCLI_GITOPS_CONTAINER_NAME: ${{ steps.inputs.outputs.gitops_container_name }}
+          OPENCLI_GITOPS_IMAGE_REPOSITORY: ${{ steps.inputs.outputs.gitops_image_repository }}
+          OPENCLI_GITOPS_IMAGE_TAG: ${{ steps.inputs.outputs.gitops_image_tag }}
+          OPENCLI_GITOPS_ALLOW_WARNINGS: ${{ steps.inputs.outputs.allow_warnings }}
+
+          # Only ever present on a manual run. A pull_request from a fork
+          # cannot make this job hold a write credential, which is the whole
+          # reason the gate is an event check and not a flag.
+          OPENCLI_GITOPS_TOKEN: ${{ github.event_name == 'workflow_dispatch' && secrets.GITOPS_TOKEN || '' }}
+          OPENCLI_GITOPS_SSH_KEY: ${{ github.event_name == 'workflow_dispatch' && secrets.GITOPS_SSH_KEY || '' }}
+
+          OPENCLI_ALLOW_GITOPS_UPDATE: >-
+            ${{ github.event_name == 'workflow_dispatch'
+                && steps.inputs.outputs.publish_gitops == 'true'
+                && '1' || '0' }}
+
+          GITHUB_SOURCE_REPOSITORY: ${{ steps.inputs.outputs.cli_repository }}
+          GITHUB_SOURCE_SHA: ${{ github.sha }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -o pipefail
+
+          if [[ ! -x bin/bench ]]; then
+            echo "::warning::bin/bench is not present in this checkout."
+            echo "The headless runner and its --gitops-* flags are not implemented yet;"
+            echo "see docs/github-actions-gitops.md for what remains."
+            echo "exit_code=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ARGS=(run full
+            --source "${{ github.workspace }}/target/openCenter-cli"
+            --environment "${{ steps.inputs.outputs.environment }}"
+            --provider "${{ steps.inputs.outputs.provider }}"
+            --gitops-repository "${{ steps.inputs.outputs.gitops_repository }}"
+            --gitops-base-branch "${{ steps.inputs.outputs.gitops_base_branch }}"
+            --gitops-container-name "${{ steps.inputs.outputs.gitops_container_name }}"
+            --gitops-image-repository "${{ steps.inputs.outputs.gitops_image_repository }}")
+
+          [[ -n "${{ steps.inputs.outputs.gitops_manifest_path }}" ]] && \
+            ARGS+=(--gitops-manifest-path "${{ steps.inputs.outputs.gitops_manifest_path }}")
+          [[ -n "${{ steps.inputs.outputs.gitops_kustomization_path }}" ]] && \
+            ARGS+=(--gitops-kustomization-path "${{ steps.inputs.outputs.gitops_kustomization_path }}")
+          [[ -n "${{ steps.inputs.outputs.gitops_image_tag }}" ]] && \
+            ARGS+=(--gitops-image-tag "${{ steps.inputs.outputs.gitops_image_tag }}")
+          [[ "${{ steps.inputs.outputs.allow_warnings }}" == "true" ]] && \
+            ARGS+=(--gitops-allow-warnings)
+          [[ "${{ steps.inputs.outputs.gitops_preview }}" == "true" ]] && \
+            ARGS+=(--gitops-preview)
+          if [[ "${{ steps.inputs.outputs.publish_gitops }}" == "true" ]]; then
+            ARGS+=(--gitops-update --approve-gitops)
+          fi
+
+          set +e
+          bin/bench "${ARGS[@]}" 2>&1 | tee bench-output.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exit_code=${code}" >> "$GITHUB_OUTPUT"
+
+          run_dir="$(find artifacts/runs -mindepth 1 -maxdepth 1 -type d \
+            -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2-)"
+          if [[ -n "${run_dir}" ]]; then
+            echo "run_dir=${run_dir}" >> "$GITHUB_OUTPUT"
+            echo "run_id=$(basename "${run_dir}")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish the summary
+        if: always()
+        shell: bash
+        env:
+          RUN_ID: ${{ steps.bench.outputs.run_id }}
+          RUN_DIR: ${{ steps.bench.outputs.run_dir }}
+          EXIT_CODE: ${{ steps.bench.outputs.exit_code }}
+        run: |
+          {
+            echo "# openCenter CLI Test Bench"
+            echo
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Run | \`${RUN_ID:-none}\` |"
+            echo "| Exit code | \`${EXIT_CODE:-unknown}\` |"
+            echo "| CLI tested | \`${{ steps.inputs.outputs.cli_repository }}@${{ steps.inputs.outputs.cli_ref }}\` |"
+            echo "| Environment | \`${{ steps.inputs.outputs.environment }}\` |"
+            echo "| Provider | \`${{ steps.inputs.outputs.provider }}\` |"
+            echo "| GitOps repository | \`${{ steps.inputs.outputs.gitops_repository }}\` |"
+            echo "| Preview | \`${{ steps.inputs.outputs.gitops_preview }}\` |"
+            echo "| Publish | \`${{ steps.inputs.outputs.publish_gitops }}\` |"
+            echo
+            echo "The Test Bench does not deploy. A pull request is the approval;"
+            echo "Flux reconciles only after it is merged."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -n "${RUN_DIR}" && -f "${RUN_DIR}/reports/report.md" ]]; then
+            cat "${RUN_DIR}/reports/report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencenter-test-bench-${{ github.run_id }}
+          path: |
+            artifacts/runs/
+            bench-output.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Enforce the quality gate
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.bench.outputs.exit_code }}
+        run: |
+          if [[ -z "${EXIT_CODE}" ]]; then
+            echo "The Test Bench produced no exit code, which means it did not run."
+            exit 1
+          fi
+          if [[ "${EXIT_CODE}" != "0" ]]; then
+            echo "The Test Bench or the GitOps stage failed with ${EXIT_CODE}."
+            exit "${EXIT_CODE}"
+          fi

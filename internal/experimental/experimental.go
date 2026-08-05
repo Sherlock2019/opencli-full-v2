@@ -120,15 +120,40 @@ type file struct {
 // the extra stages are additions, and the console's job is the command table
 // with or without them.
 func Load(root string) []Stage {
-	raw, err := os.ReadFile(filepath.Join(root, "config", "experimental-stages.yaml"))
-	if err != nil {
-		return nil
+	var stages []Stage
+
+	// Several files, one mechanism. A stage file is a stage file, and adding a
+	// second way to declare one is how the two drift — so config/stage files
+	// are simply read in turn and their stages appended.
+	//
+	// experimental-stages.yaml holds a `stages:` list. The single-stage files
+	// hold one `stage:` block, because a file about one stage reads better that
+	// way; both shapes are accepted.
+	for _, name := range []string{
+		"experimental-stages.yaml",
+		"github-actions-gitops.yaml",
+	} {
+		raw, err := os.ReadFile(filepath.Join(root, "config", name))
+		if err != nil {
+			continue
+		}
+		var many file
+		if err := yaml.Unmarshal(raw, &many); err == nil && len(many.Stages) > 0 {
+			stages = append(stages, many.Stages...)
+			continue
+		}
+		var one singleStage
+		if err := yaml.Unmarshal(raw, &one); err == nil && one.Stage.ID != "" {
+			stages = append(stages, one.Stage)
+		}
 	}
-	var parsed file
-	if err := yaml.Unmarshal(raw, &parsed); err != nil {
-		return nil
-	}
-	return parsed.Stages
+	return stages
+}
+
+// singleStage is a file describing one stage, as
+// config/github-actions-gitops.yaml does.
+type singleStage struct {
+	Stage Stage `yaml:"stage"`
 }
 
 // InsertOrder returns the stage order with the experimental stages placed

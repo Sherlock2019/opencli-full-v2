@@ -1,0 +1,188 @@
+# Stage 11 — GitHub Actions / GitOps Update.
+#
+# The last stage, and the only one that reaches outside this machine.
+#
+# What it is for. Everything before it answers "does this build work". This
+# answers "should this build be promoted", and it answers it by proposing rather
+# than deciding: it opens a pull request against a GitOps repository and stops.
+#
+# The chain, and where this sits in it:
+#
+#   Test Bench       tests, validates, produces evidence
+#   GitHub Actions   runs the bench, supplies the inputs
+#   this stage       updates a branch, opens a pull request
+#   a human          approves or rejects
+#   Flux             deploys, only after the merge
+#
+# So this stage never merges the pull request, never runs kubectl apply, and
+# never triggers Flux. Those are somebody else's job on purpose: a test bench
+# that can deploy is a test bench that can deploy something broken, and the
+# review step is the whole point of the GitOps model.
+#
+# Not to be confused with the "GitOps repository" prerequisite, which is where
+# a cluster's own generated manifests go. That is about the cluster under test.
+# This is about the tested build being promoted, and they are different
+# repositories doing different jobs.
+
+stage:
+  id: github-actions-gitops
+  name: GitHub Actions / GitOps Update
+  # After teardown, and therefore last. Teardown proves the test cleaned up
+  # after itself, and a run that left resources behind is not one to promote.
+  after: teardown
+  order: 11
+  # Experimental: the lifecycle stages are read out of the binary's own command
+  # tree, and this one is the bench's opinion about how a passing run should
+  # travel. The page says which is which.
+  experimental: true
+
+  colour: "#0EA5E9"
+  on_colour: "#04151F"
+
+  summary: >-
+    Publish a successful Test Bench result into the GitOps delivery flow. This
+    stage prepares evidence, updates the selected GitOps repository on a
+    dedicated branch, and opens a pull request. It never merges and never
+    deploys — review does the first and Flux does the second.
+
+  commands:
+    - id: gitops-config
+      task: github-actions-gitops
+      short: Validate GitOps configuration
+      plain: >-
+        Confirm the GitOps repository, base branch, update path, authentication
+        and GitHub Actions context are all present. Checked first, because
+        every failure after this point costs a clone.
+      metaphor: Check the delivery address and the approval paperwork.
+
+    - id: gitops-eligibility
+      task: github-actions-gitops
+      short: Check promotion eligibility
+      plain: >-
+        Confirm the run completed, nothing failed, the reports exist and cleanup
+        succeeded. Warnings block unless explicitly allowed. A run that left
+        resources behind is not a run to promote.
+      metaphor: Confirm the package passed inspection before shipping it.
+
+    - id: gitops-evidence
+      task: github-actions-gitops
+      short: Build GitOps evidence
+      plain: >-
+        Write a compact JSON record of what was tested — source version, commit,
+        environment, result counts, cleanup status and the Actions run — so the
+        deployment change can be traced back to the exact run that justified it.
+      metaphor: Attach the quality certificate to the package.
+
+    - id: gitops-checkout
+      task: github-actions-gitops
+      short: Checkout the GitOps repository
+      plain: >-
+        Clone the configured repository into this run's sandbox. Never into the
+        project root, and never outside the sandbox.
+      metaphor: Open the destination filing cabinet.
+
+    - id: gitops-branch
+      task: github-actions-gitops
+      short: Create an update branch
+      plain: >-
+        Create a branch named for this run. The default branch is never modified
+        directly, because the pull request is the approval.
+      metaphor: Draft the change on a separate sheet.
+
+    - id: gitops-update-image
+      task: github-actions-gitops
+      short: Update the deployment image
+      plain: >-
+        Set the image tag to the immutable tag for the tested commit, using a
+        YAML parser rather than a pattern. The tag is sha-<commit>; latest is
+        refused, because a moving tag makes the record meaningless.
+      metaphor: Write the approved version number into the deployment plan.
+
+    - id: gitops-write-evidence
+      task: github-actions-gitops
+      short: Add Test Bench evidence
+      plain: >-
+        Store the summary in the repository at the configured paths, both as
+        latest and as a dated record, so a future reader can find which run
+        justified which deployment.
+      metaphor: File the signed inspection certificate with the plan.
+
+    - id: gitops-validate-diff
+      task: github-actions-gitops
+      short: Validate the proposed change
+      plain: >-
+        Confirm only approved paths changed and that no credential, key, dotenv,
+        sandbox or binary file is included. This is the last point before
+        anything leaves the machine.
+      metaphor: Read the diff before signing it.
+
+    - id: gitops-commit
+      task: github-actions-gitops
+      short: Commit the proposal
+      plain: >-
+        Commit the manifest and evidence with the run id, source commit and
+        result counts in the message — and with no token, path or raw output in
+        it.
+      metaphor: Sign and date the proposal.
+
+    - id: gitops-push
+      task: github-actions-gitops
+      short: Push the update branch
+      plain: >-
+        Push the branch. Requires both gates: OPENCLI_ALLOW_GITOPS_UPDATE=1 in
+        the environment and --approve-gitops on the command. Either one alone is
+        refused.
+      metaphor: Send the proposal for review.
+
+    - id: gitops-create-pr
+      task: github-actions-gitops
+      short: Open the pull request
+      plain: >-
+        Open a pull request carrying the run summary and the deployment change.
+        It is never merged here. An existing request for the same branch is
+        reused rather than duplicated.
+      metaphor: Ask for approval before the official plan changes.
+
+    - id: gitops-verify
+      task: github-actions-gitops
+      short: Verify the request exists
+      plain: >-
+        Confirm the remote branch and the pull request are really there, and
+        record the branch, commit and URL in the reports. A stage that claims to
+        have opened a request should be able to point at it.
+      metaphor: Check the approval request was received.
+
+# The repository is an input, never a constant in code. Precedence, highest
+# first: a CLI flag, then a GitHub Actions input or environment variable, then
+# saved Test Bench configuration, then this default.
+defaults:
+  repository: Sherlock2019/opencenter-my-cluster-gitops
+  base_branch: main
+  container_name: test-bench
+  image_repository: ghcr.io/sherlock2019/opencenter-cli-test-bench
+  evidence_latest_path: test-evidence/opencenter-cli/latest.json
+  evidence_history_dir: test-evidence/opencenter-cli/runs
+  branch_prefix: automation/opencenter-testbench-
+
+# Both are required before anything is pushed. Deliberately separate from the
+# infrastructure mutation gate: agreeing to let a test build a cluster is not
+# agreeing to let it propose a production deployment.
+gates:
+  environment: OPENCLI_ALLOW_GITOPS_UPDATE
+  flag: --approve-gitops
+
+# Paths this stage is allowed to touch. Anything else in the diff fails the
+# validation step.
+approved_paths:
+  - test-evidence/opencenter-cli/latest.json
+  - test-evidence/opencenter-cli/runs/**
+  # plus whichever of manifest_path or kustomization_path was configured.
+
+# Never committed, whatever else changed.
+refused_paths:
+  - credentials.local.yaml
+  - "*.pem"
+  - "*.key"
+  - .env
+  - .ssh/**
+  - clouds.yaml
