@@ -389,6 +389,15 @@ func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 	if len(stages) == 0 {
 		return nil
 	}
+	// Results goes in first, before the added stages are placed.
+	//
+	// Ordering matters here and it caught me out: this used to run at the end of
+	// the function, after InsertOrder. So when a stage declared `after: results`
+	// there was no "results" in the order yet, the match failed, and the stage
+	// fell to the end — which is how GitHub Actions Integration stayed at 11
+	// while its config said 10.
+	insertResultsStage(catalogue)
+
 	catalogue.StageOrder = experimental.InsertOrder(catalogue.StageOrder, stages)
 
 	for ei := range catalogue.Environments {
@@ -433,7 +442,6 @@ func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 			}
 		}
 	}
-	insertResultsStage(catalogue)
 	return stages
 }
 
