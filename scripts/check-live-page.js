@@ -164,6 +164,12 @@ global.window = { CSS: null, location: {} };
     if (body.includes(stage)) ok('stage "' + stage + '" is shown');
     else fail('stage "' + stage + '" is missing');
   }
+  const flow = byId("flow").textContent;
+  if (flow.includes("results") && flow.indexOf("results") < flow.indexOf("teardown")) {
+    ok('the zero-command "results" stage is shown before teardown');
+  } else {
+    fail('the zero-command "results" stage is missing from the rail', flow);
+  }
 
   const counts = byId("counts").textContent;
   const shown = parseInt(counts, 10);
@@ -223,10 +229,17 @@ global.window = { CSS: null, location: {} };
   // heading that quietly disappears.
   const tasks = [...new Set(first.commands.map((c) => c.task).filter(Boolean))];
   let tasksShown = 0;
-  for (const task of tasks) if (body.includes(task)) tasksShown++;
+  const taskIsShown = (task) => {
+    if (body.includes(task)) return true;
+    // Prerequisite cards deliberately split "1 — Mise" into a number disc
+    // and a title, so the two visible pieces are not one text node.
+    const parts = task.split("—").map((part) => part.trim()).filter(Boolean);
+    return parts.length > 1 && parts.every((part) => body.includes(part));
+  };
+  for (const task of tasks) if (taskIsShown(task)) tasksShown++;
   if (tasksShown === tasks.length) ok("all " + tasksShown + " task groups are shown");
   else fail(tasksShown + " of " + tasks.length + " task groups shown",
-    "missing: " + tasks.filter((t) => !body.includes(t)).join(", "));
+    "missing: " + tasks.filter((task) => !taskIsShown(task)).join(", "));
 
   // Credentials have to be reachable, and they have to belong to the tab you
   // are on. Showing all twenty everywhere meant the VMware tab offered

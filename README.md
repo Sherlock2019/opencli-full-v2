@@ -179,6 +179,9 @@ export OPENCLI_BIN=/path/to/openCenter-cli/bin/opencenter
 Without `OPENCLI_BIN` the bench looks in `./bin/opencenter`, then in a sibling
 `opencli-benchmark` checkout, then on `PATH`.
 
+The dashboard keeps the detected CLI version, branch, commit, and binary path
+visible at the top. The results export also includes the repository.
+
 ### Credentials
 
 Every way of reaching a far end is in `config/credentials.yaml` and rendered as

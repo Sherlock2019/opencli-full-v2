@@ -438,6 +438,8 @@ func (c *console) handlePage(w http.ResponseWriter, r *http.Request) {
 
 func (c *console) handleCatalogue(w http.ResponseWriter, _ *http.Request) {
 	c.mu.Lock()
+	catalogue := c.catalogue
+	binary := c.binary
 	outcomes := make(map[string]Outcome, len(c.outcomes))
 	for key, outcome := range c.outcomes {
 		outcome.Stdout = c.redactor.String(outcome.Stdout)
@@ -445,10 +447,19 @@ func (c *console) handleCatalogue(w http.ResponseWriter, _ *http.Request) {
 		outcomes[key] = outcome
 	}
 	c.mu.Unlock()
+	repository, branch := c.sourceOf()
+	source := map[string]string{
+		"version":    catalogue.Version,
+		"repository": repository,
+		"branch":     branch,
+		"commit":     commitOf(catalogue.Version),
+		"binary":     binary,
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"catalogue":      c.catalogue,
-		"binary":         c.binary,
+		"catalogue":      catalogue,
+		"binary":         binary,
+		"source":         source,
 		"host":           hostDescription(),
 		"mutate_gate":    mutateGate,
 		"mutate_allowed": os.Getenv(mutateGate) == "1",
@@ -739,7 +750,7 @@ func (c *console) handleCSV(w http.ResponseWriter, _ *http.Request) {
 	// result is only meaningful against the binary that produced it and a
 	// spreadsheet gets separated from its context immediately.
 	_ = writer.Write([]string{
-		"at", "cli_version", "cli_commit", "platform",
+		"at", "cli_version", "cli_repository", "cli_ref", "cli_commit", "platform",
 		"environment", "mode", "stage", "command", "invocation",
 		"exit_code", "result", "millis",
 		"triage_category", "cause_group", "cause", "suggested_action",
@@ -785,7 +796,8 @@ func (c *console) handleCSV(w http.ResponseWriter, _ *http.Request) {
 
 		_ = writer.Write([]string{
 			outcome.At.Format(time.RFC3339),
-			report.Build.Version, report.Build.Commit, report.Build.Platform,
+			report.Build.Version, report.Build.Repo, report.Build.Branch,
+			report.Build.Commit, report.Build.Platform,
 			outcome.Env, failure.Mode, failure.Stage, outcome.Command,
 			"opencenter " + outcome.Args,
 			strconv.Itoa(outcome.ExitCode), verdict,
@@ -806,6 +818,8 @@ func (c *console) handleCSV(w http.ResponseWriter, _ *http.Request) {
 	_ = writer.Write([]string{"SUMMARY"})
 	for _, line := range [][2]string{
 		{"cli version", report.Build.Version},
+		{"repository", report.Build.Repo},
+		{"ref", report.Build.Branch},
 		{"commit", report.Build.Commit},
 		{"binary", report.Build.Binary},
 		{"platform", report.Build.Platform},

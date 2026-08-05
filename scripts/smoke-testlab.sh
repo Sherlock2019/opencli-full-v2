@@ -104,7 +104,9 @@ else
 fi
 
 CSV="$(curl -fsS "$BASE/api/results.csv")"
-[[ "$CSV" == at,environment* ]] && ok "CSV export" || bad "CSV export" "unexpected header"
+[[ "$CSV" == at,cli_version,cli_repository,cli_ref,cli_commit,platform,environment* ]] \
+  && ok "CSV export includes the tested Git repository and ref" \
+  || bad "CSV export" "unexpected header"
 
 echo
 [[ $status -eq 0 ]] && echo "  all good" || echo "  problems above"

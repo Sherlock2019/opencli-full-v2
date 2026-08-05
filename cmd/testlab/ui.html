@@ -182,7 +182,17 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 .listing .pub:hover,.listing .docs:hover{text-decoration:underline}
 .listing .docs{color:var(--fg2);text-decoration:none;font-size:12.5px}
 .listing .by .dot{color:var(--fg3)}
-.listing .ver{font-family:var(--mono);font-size:11.5px;color:var(--fg3)}
+.listing .build-id{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin-top:10px;padding:10px 12px;border:1px solid var(--line);
+  border-left:4px solid var(--accent);border-radius:5px;background:var(--bg);
+  font-family:var(--mono);color:var(--fg)}
+.listing .build-id .build-version{font-size:19px;font-weight:800;color:var(--fg)}
+.listing .build-id .build-repo{font-size:16px;font-weight:750;color:var(--accent);
+  text-decoration:none}
+.listing .build-id .build-repo:hover{text-decoration:underline}
+.listing .build-id .build-ref{font-size:13px;font-weight:700;color:var(--fg2)}
+.listing .build-id .build-binary{flex-basis:100%;font-size:11px;color:var(--fg3);
+  overflow-wrap:anywhere}
 .listing .tagline{margin:10px 0 0;color:var(--fg2);font-size:14px;line-height:1.5;
   max-width:74ch}
 .listing .badges{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
@@ -470,19 +480,19 @@ td.rd.has-install{white-space:normal;overflow:visible}
 /* Eight steps have to read as eight steps. Each is its own bordered card with
    its number in the margin, rather than a run of paragraphs separated by a
    hairline — which is what made the whole stage look like one wall of text. */
-.pq{margin:12px;padding:0;border-radius:6px;background:#0e0e11;
+.pq{margin:14px 12px;padding:0;border-radius:6px;background:#0e0e11;
   border:1px solid var(--line,#2a2a2e);overflow:hidden}
 .pq-head{display:flex;gap:11px;align-items:center;padding:11px 15px;
-  background:rgba(255,255,255,.035);border-bottom:1px solid var(--line,#2a2a2e)}
+  background:#0A84FF;border-bottom:1px solid #409CFF;color:#fff}
 /* The step number, in its own disc, so the sequence is visible at a glance. */
 .pq-step{display:inline-flex;align-items:center;justify-content:center;flex:none;
   width:26px;height:26px;border-radius:50%;font-size:12px;font-weight:750;
-  background:rgba(255,255,255,.1);color:var(--fg,#d4d4d4)}
+  background:rgba(0,0,0,.22);color:#fff}
 .pq-body{padding:13px 15px 15px}
-.pq-n{font-size:13.5px;font-weight:700;color:var(--fg,#d4d4d4)}
+.pq-n{font-size:13.5px;font-weight:750;color:#fff}
 .pq-state{margin-left:auto;font-size:9px;font-weight:800;letter-spacing:.07em;
   text-transform:uppercase;padding:2px 8px;border-radius:3px;
-  background:rgba(145,143,148,.22);color:var(--fg2)}
+  background:rgba(0,0,0,.24);color:#fff}
 .pq-state[data-s="ok"]{background:rgba(80,210,103,.2);color:#50D267}
 .pq-state[data-s="bad"]{background:rgba(250,60,50,.2);color:#FA6B63}
 .pq-why{margin:0 0 10px;font-size:11.5px;line-height:1.5;color:var(--fg2);max-width:82ch}
@@ -853,9 +863,8 @@ tr.colhead th.h-city{color:var(--c)}
           <a class="docs" href="https://docs.opencenter.dev/opencenter-cli/latest/index.html"
              target="_blank" rel="noopener noreferrer"
              title="openCenter CLI documentation">docs</a>
-          <span class="dot">·</span>
-          <span class="ver" id="ver"></span>
         </div>
+        <div class="build-id" id="ver" aria-label="OpenCLI build under test"></div>
         <p class="tagline">Runs every command this build of the CLI has, on every
           infrastructure type, in a throwaway sandbox — and tells you what broke,
           where, and what usually causes it.</p>
@@ -1093,7 +1102,7 @@ async function start() {
   app.outcomes = info.outcomes || {};
   app.env = info.catalogue.environments[0].id;
 
-  $("ver").textContent = info.catalogue.version + "  ·  " + info.binary;
+  renderBuildIdentity();
   const host = $("host");
   host.className = "pill host";
   host.textContent = info.host;
@@ -1120,6 +1129,35 @@ async function start() {
   wire();
   // Asked for after the page is up, so a slow docker cannot delay it.
   refreshCluster();
+}
+
+function renderBuildIdentity() {
+  const catalogue = (app.data && app.data.catalogue) || {};
+  const source = (app.data && app.data.source) || {
+    branch: "",
+    commit: "",
+    version: catalogue.version || "unknown",
+    binary: (app.data && app.data.binary) || catalogue.binary || "",
+  };
+  const box = clear($("ver"));
+  box.append(el("span", "build-version", source.version || "OpenCLI version unknown"));
+
+  if (source.repository) {
+    const repoName = source.repository
+      .replace(/^https:\/\/github\.com\//, "")
+      .replace(/\.git$/, "");
+    const repo = el("a", "build-repo", "GitHub: " + repoName);
+    repo.href = source.repository;
+    repo.target = "_blank";
+    repo.rel = "noopener noreferrer";
+    box.append(repo);
+  }
+
+  const ref = [source.branch, source.commit && source.commit.slice(0, 12)]
+    .filter(Boolean).join(" @ ");
+  if (ref) box.append(el("span", "build-ref", ref));
+  if (source.binary) box.append(el("code", "build-binary", "Binary: " + source.binary));
+  box.title = source.binary || "No openCenter CLI binary selected";
 }
 
 // How to use the thing. Six steps, in order, each naming the control it means
@@ -2038,17 +2076,14 @@ function triageDetail(failure) {
 // A rail row for the results stage. It has no commands to count, so it shows
 // what the run found instead, and clicking it goes to the panel rather than
 // filtering a table that has nothing in it for this stage.
-function resultsRailRow(node) {
+function resultsRailRow(node, countNode) {
   const report = app.triage;
   const summary = (report && report.summary) || null;
   node.__isResults = true;
   if (summary && summary.executed) {
-    const failed = summary.failed || 0;
-    node.__count = failed
-      ? failed + (failed === 1 ? " problem" : " problems")
-      : summary.passed + " passed";
+    countNode.textContent = (summary.passed || 0) + "/" + summary.executed;
   } else {
-    node.__count = "no run yet";
+    countNode.textContent = "0/0";
   }
   return node;
 }
@@ -2094,13 +2129,11 @@ function renderStats() {
 
   const commands = new Set();
   const tasks = new Set();
-  const stages = new Set();
   let mutating = 0;
   for (const environment of environments) {
     for (const command of environment.commands || []) {
       commands.add(command.id);
       if (command.task) tasks.add(command.task);
-      if (command.stage) stages.add(command.stage);
     }
   }
   // Counted over the selected environment only: whether a command mutates is
@@ -2121,7 +2154,7 @@ function renderStats() {
 
   box.append(stat(commands.size, "commands"));
   box.append(stat(environments.length, "infrastructure types"));
-  box.append(stat(stages.size, "lifecycle stages"));
+  box.append(stat((catalogue.stage_order || []).length, "lifecycle stages"));
   box.append(stat(tasks.size, "task groups"));
   box.append(stat(mutating, "need the mutation gate", "var(--vs-red)"));
   box.append(stat(ran, "run so far", ran ? "var(--vs-sage)" : null));
@@ -2200,6 +2233,10 @@ const STAGE_HELP = {
   operate: {
     do: "Day-two work — backups, drift, secrets, doctor.",
     known: "each reports on the running cluster rather than erroring.",
+  },
+  results: {
+    do: "Review every output and failure diagnosis.",
+    known: "the run totals and detailed results are ready to export.",
   },
   teardown: {
     do: "Remove everything that was built, and prove it is gone.",
@@ -2315,7 +2352,9 @@ function renderFlow() {
 
   for (const stage of app.data.catalogue.stage_order) {
     const count = env.commands.filter((c) => c.stage === stage).length;
-    if (!count) continue;
+    // Results is an output stage, not a command stage, so zero commands is
+    // expected. It must still be visible before the first run.
+    if (!count && stage !== "results") continue;
     number++;
 
     const step = el("button", "step");
@@ -2357,7 +2396,7 @@ function renderFlow() {
     // The results stage has no commands. Clicking it goes to the panel that
     // explains the run rather than filtering a table to nothing.
     if (stage === "results") {
-      resultsRailRow(step);
+      resultsRailRow(step, count_);
       step.addEventListener("click", goToResults);
       flow.append(step);
       continue;

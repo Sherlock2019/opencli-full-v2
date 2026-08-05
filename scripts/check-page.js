@@ -90,7 +90,7 @@ global.TextDecoder = class { decode() { return ""; } };
 // A catalogue shaped exactly like the real one.
 const catalogue = {
   binary: "/tmp/opencenter", version: "opencenter version: test", org: "testbench",
-  stage_order: ["init", "configure", "validate", "generate", "deploy", "operate", "teardown"],
+  stage_order: ["init", "configure", "validate", "generate", "deploy", "operate", "results", "teardown"],
   total_commands: 5,
   environments: [
     {
@@ -123,6 +123,14 @@ const catalogue = {
 
 const state = {
   catalogue, binary: "/tmp/opencenter", host: "linux/amd64",
+  source: {
+    repository: "https://github.com/example/openCenter-cli.git",
+    branch: "feature/source-picker",
+    commit: "1234567890abcdef1234567890abcdef12345678",
+    version: "opencenter version: test",
+    binary: "/tmp/opencenter",
+    ready: true,
+  },
   mutate_gate: "OPENCLI_ALLOW_MUTATE", mutate_allowed: false,
   credentials: [{ env: "OS_AUTH_URL", label: "Auth URL", group: "OpenStack", secret: false }],
   saved: {},
@@ -159,7 +167,12 @@ const state = {
 
 global.fetch = async (url) => ({
   ok: true, status: 200,
-  json: async () => (url === "/api/catalogue" ? state : {}),
+  json: async () => (url === "/api/catalogue" ? state :
+    url === "/api/results" ? {
+      summary: { executed: 0, passed: 0, failed: 0 },
+      categories: [], failures: [], matrix: [], causes: [], environments: [],
+      build: {}, cleanup: { note: "" },
+    } : {}),
   text: async () => "",
 });
 
@@ -178,6 +191,16 @@ global.fetch = async (url) => ({
   }
   if (strip.includes("Does it run?")) ok("the strip renders its points");
   else fail("the strip has no points");
+
+  // Every result is meaningful only for the exact binary named at the top.
+  if (byId("ver").textContent.includes("opencenter version: test") &&
+      byId("ver").textContent.includes("GitHub: example/openCenter-cli") &&
+      byId("ver").textContent.includes("feature/source-picker") &&
+      byId("ver").textContent.includes("1234567890ab")) {
+    ok("the CLI version, GitHub repository, branch and resolved commit are visible");
+  } else {
+    fail("the build version, branch or commit is missing", byId("ver").textContent);
+  }
 
   // One tab per environment.
   const tabs = byId("envtabs").textContent;
@@ -243,6 +266,33 @@ global.fetch = async (url) => ({
   }
   if (/1[\s\S]*init/.test(flow)) ok("the steps are numbered");
   else fail("the steps are not numbered");
+  if (flow.includes("results") && flow.indexOf("results") < flow.indexOf("teardown")) {
+    ok("the zero-command Results stage is visible before Teardown");
+  } else {
+    fail("the Results stage is missing or out of order", flow);
+  }
+  if (flow.includes("0/0")) ok("the Results stage shows passed/executed before a run");
+  else fail("the Results stage does not show 0/0 before a run", flow);
+
+  // Both result areas stay visible before the first run, with placeholders
+  // for every field rather than appearing only after a command finishes.
+  const summary = byId("tsum").textContent;
+  const detail = byId("triage").textContent;
+  for (const label of ["Executed", "Passed", "Failed", "Regressions",
+                       "Product defects", "Environment", "Blocked", "Duration"]) {
+    if (summary.includes(label)) ok("empty results summary shows " + label);
+    else fail("empty results summary is missing " + label, summary);
+  }
+  if (summary.includes("—") && summary.includes("waiting for a run")) {
+    ok("empty results summary uses dash placeholders");
+  } else {
+    fail("empty results summary has no waiting/dash state", summary);
+  }
+  if (detail.includes("Test results") && detail.includes("Nothing has run yet")) {
+    ok("the detailed Results section is visible before a run");
+  } else {
+    fail("the detailed Results section is missing before a run", detail);
+  }
 
   // A fallback --fill written after the named stages has the same specificity
   // and wins over all of them, turning every stage grey. It has happened
