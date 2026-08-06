@@ -141,37 +141,43 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	//
 	// Reused if it already exists. A trigger branch is scratch space; a new one
 	// per run would leave a repository full of them.
+	//
+	// Reused means anchored to what the remote already has. The second press of
+	// this button used to fail here: the branch was rebuilt from the base branch
+	// every time, so its commit was not a descendant of the one pushed last
+	// time, and git rejected the push as the non-fast-forward it was.
 	if err := repo.CreateBranch(ctx, TriggerBranch); err != nil {
 		return result.fail(StepBranch, err.Error())
 	}
-	result.set(StepBranch, StepOK, TriggerBranch)
+	parent, reused := remoteTip(ctx, repo, TriggerBranch)
+	if reused {
+		result.set(StepBranch, StepOK, TriggerBranch+" — already on the remote, committing onto it")
+	} else {
+		result.set(StepBranch, StepOK, TriggerBranch+" — new")
+	}
 
 	// ---- commit -------------------------------------------------------------
-	//
-	// --allow-empty, and its own identity flags rather than the repository's
-	// config: the sandbox has no user configured, and a machine with no global
-	// git identity would otherwise fail here with a message about
-	// user.email that has nothing to do with what was asked.
 	stamp := time.Now().UTC().Format(time.RFC3339)
 	message := "ci: trigger the openCenter Test Bench (" + stamp + ")\n\n" +
 		"An empty commit. Nothing in the tree changed; this exists to make the\n" +
 		"pipeline run against the current HEAD.\n"
-	if out, err := repo.Git(ctx,
-		"-c", "user.name=openCenter Test Bench",
-		"-c", "user.email=test-bench@opencenter.local",
-		"commit", "--allow-empty", "-m", message); err != nil {
-		return result.fail(StepCommit, firstLine(out))
+
+	var sha string
+	var commitErr error
+	if reused {
+		sha, commitErr = commitOnto(ctx, repo, TriggerBranch, parent, message)
+	} else {
+		sha, commitErr = commitEmpty(ctx, repo, message)
 	}
-	sha, err := repo.Git(ctx, "rev-parse", "HEAD")
-	if err != nil {
-		return result.fail(StepCommit, err.Error())
+	if commitErr != nil {
+		return result.fail(StepCommit, commitErr.Error())
 	}
-	result.Commit = gitopsupdate.ShortSHA(strings.TrimSpace(sha))
+	result.Commit = gitopsupdate.ShortSHA(sha)
 	result.set(StepCommit, StepOK, result.Commit)
 
 	// ---- push ---------------------------------------------------------------
 	if err := repo.Push(ctx, TriggerBranch); err != nil {
-		return result.fail(StepPush, explainPushFailure(err))
+		return result.fail(StepPush, explainTriggerPushFailure(err))
 	}
 	result.set(StepPush, StepOK, "pushed "+TriggerBranch)
 
@@ -190,6 +196,100 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 			"seconds — press \"Show run results\" to see what it found.",
 		result.Commit, result.Repository, TriggerBranch)
 	return result
+}
+
+// commitIdentity is who the trigger commit is by.
+//
+// Its own identity rather than the repository's config: the sandbox has no user
+// configured, and a machine with no global git identity would otherwise fail
+// with a message about user.email that has nothing to do with what was asked.
+var commitIdentity = []string{
+	"-c", "user.name=openCenter Test Bench",
+	"-c", "user.email=test-bench@opencenter.local",
+}
+
+func gitArgs(rest ...string) []string {
+	return append(append([]string{}, commitIdentity...), rest...)
+}
+
+// remoteTip is the commit the trigger branch points at on the remote, if it is
+// there at all.
+//
+// It has to be asked for by name. The clone is shallow and single-branch, so
+// the trigger branch is absent from it even when the remote has had one for
+// months, and asking the clone alone would answer "new" every time.
+func remoteTip(ctx context.Context, repo *gitopsupdate.Repo, branch string) (string, bool) {
+	if !repo.RemoteHasBranch(ctx, branch) {
+		return "", false
+	}
+	ref := "refs/remotes/origin/" + branch
+	if _, err := repo.Git(ctx, "fetch", "--depth", "1", "origin",
+		"refs/heads/"+branch+":"+ref); err != nil {
+		return "", false
+	}
+	sha, err := repo.Git(ctx, "rev-parse", ref)
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(sha), true
+}
+
+// commitEmpty records an empty commit on the checked-out branch. The first
+// trigger, when the remote has no branch to build on.
+func commitEmpty(ctx context.Context, repo *gitopsupdate.Repo, message string) (string, error) {
+	if out, err := repo.Git(ctx, gitArgs("commit", "--allow-empty", "-m", message)...); err != nil {
+		return "", fmt.Errorf("%s", firstLine(out))
+	}
+	sha, err := repo.Git(ctx, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(sha), nil
+}
+
+// commitOnto records a commit carrying the checked-out tree, with parent as its
+// only parent, and moves branch to it.
+//
+// `git commit` cannot express this. It commits on top of HEAD, and the two
+// properties wanted here belong to two different commits: the tree of the base
+// branch, so the pipeline tests current main rather than main as it stood at
+// the previous trigger, and a parent the remote already has, so the push is an
+// ordinary fast-forward instead of a rejection. commit-tree takes both.
+//
+// The tree is usually identical to the parent's, which is the point — an empty
+// commit is what starts the run.
+func commitOnto(ctx context.Context, repo *gitopsupdate.Repo, branch, parent, message string) (string, error) {
+	tree, err := repo.Git(ctx, "rev-parse", "HEAD^{tree}")
+	if err != nil {
+		return "", fmt.Errorf("read the tree to commit: %w", err)
+	}
+	out, err := repo.Git(ctx, gitArgs(
+		"commit-tree", strings.TrimSpace(tree), "-p", parent, "-m", message)...)
+	if err != nil {
+		return "", fmt.Errorf("build the commit: %s", firstLine(out))
+	}
+	sha := strings.TrimSpace(out)
+	// --hard, on a throwaway clone in the sandbox: HEAD is attached to the
+	// branch, so this moves the branch and syncs the working tree at once.
+	if out, err := repo.Git(ctx, "reset", "--hard", sha); err != nil {
+		return "", fmt.Errorf("move %s to the new commit: %s", branch, firstLine(out))
+	}
+	return sha, nil
+}
+
+// explainTriggerPushFailure keeps the token advice and drops the pull request.
+//
+// The shared push helper is written for the install flow, where a rejected push
+// really can mean an open pull request. This button opens none, and being sent
+// to look for one wastes the reader's time on a thing that does not exist.
+func explainTriggerPushFailure(err error) string {
+	text := explainPushFailure(err)
+	if strings.Contains(text, "may already be open") {
+		return "the remote's copy of " + TriggerBranch + " moved while this ran — " +
+			"something else pushed to it. Nothing was lost: press the button again " +
+			"and the next attempt starts from where the branch is now."
+	}
+	return text
 }
 
 func firstLine(text string) string {
