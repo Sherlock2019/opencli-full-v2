@@ -184,15 +184,43 @@ outputs:
 runs:
   using: composite
   steps:
-    # The bench itself. Checked out under a path of its own so it cannot
-    # collide with the caller's tree — a GitOps repository has its own
-    # config/ and scripts/ and they are not these.
-    - name: Checkout the Test Bench
-      uses: actions/checkout@v4
-      with:
-        repository: ${{ github.action_repository || 'Sherlock2019/opencenterclitest-Simple' }}
-        ref: ${{ github.action_ref || 'main' }}
-        path: .opencenter-test-bench
+    # The bench itself — copied from the action's own directory, not cloned.
+    #
+    # GitHub has already put this repository on the runner: that is what
+    # github.action_path is. Cloning it a second time was wrong in three ways,
+    # and the third one is what actually broke:
+    #
+    #   * it needs a credential the caller does not have. github.token is scoped
+    #     to the CALLER's repository, so checking out a private bench fails —
+    #     while the action itself still loads, because GitHub fetches that
+    #     through its own mechanism. The steps run and the tree is empty, which
+    #     is why this surfaced as "go.mod does not exist" two steps later
+    #     rather than as a checkout error.
+    #   * it cloned @main regardless of what the caller pinned, so
+    #     `uses: …@v1.2` would quietly test a different version of the bench
+    #     than the one it asked for.
+    #   * it cost a network round trip for files already on disk.
+    #
+    # Copied into the workspace rather than used in place, because the bench
+    # writes artifacts/ beside its own root and both upload-artifact and
+    # actions/cache need those paths inside the workspace.
+    - name: Stage the Test Bench
+      shell: bash
+      run: |
+        set -euo pipefail
+        destination="${{ github.workspace }}/.opencenter-test-bench"
+        mkdir -p "${destination}"
+        cp -a "${{ github.action_path }}/." "${destination}/"
+
+        # Fail here, naming the cause, rather than three steps later on a
+        # missing go.mod.
+        if [[ ! -f "${destination}/go.mod" ]]; then
+          echo "::error::The Test Bench was not staged: no go.mod under ${destination}."
+          echo "action_path was ${{ github.action_path }}"
+          ls -la "${{ github.action_path }}" || true
+          exit 1
+        fi
+        echo "staged $(find "${destination}" -type f | wc -l) file(s) from the action"
 
     - name: Set up Go
       uses: actions/setup-go@v5
