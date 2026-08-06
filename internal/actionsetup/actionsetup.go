@@ -48,6 +48,41 @@ const Gate = "OPENCLI_ALLOW_ACTIONS_SETUP"
 // ReadGate reports whether the environment permits a remote write.
 func ReadGate() bool { return os.Getenv(Gate) == "1" }
 
+// Approval is the two-gate decision for this package.
+//
+// Its own type rather than gitopsupdate.Approval, for one reason that only
+// showed up in front of somebody: that one's refusal names
+// OPENCLI_ALLOW_GITOPS_UPDATE, because it is the promotion gate. Reusing it
+// here printed a refusal naming a variable that has nothing to do with what was
+// refused, directly above a line reporting the real gate as unset. Two names for
+// one condition is worse than either alone.
+type Approval struct {
+	// GateSet is the environment's permission, given by whoever started the
+	// console. Approved is the operator's, given per action.
+	GateSet  bool
+	Approved bool
+}
+
+// Permits reports whether both gates are open, and says which is not.
+//
+// The message carries the fix, not just the fault: the gate is read at start-up
+// from the process environment, so "set it" means restarting the console, and a
+// refusal that does not say so leaves somebody exporting a variable in a shell
+// the console cannot see.
+func (a Approval) Permits() (bool, string) {
+	switch {
+	case !a.GateSet && !a.Approved:
+		return false, "not approved, and " + Gate + " is not set — tick the box " +
+			"beside the button, and restart the console with " + Gate + "=1"
+	case !a.GateSet:
+		return false, Gate + " is not set. It is read when the console starts, so " +
+			"restart it with:  " + Gate + "=1 ./bin/testlab"
+	case !a.Approved:
+		return false, "not approved — tick the box beside the button"
+	}
+	return true, ""
+}
+
 // EnvToken is the credential this package uses. It falls back to the GitOps
 // token so an operator who has already configured one is not asked twice — but
 // note that the GitOps token usually will NOT work here: writing under
@@ -335,7 +370,7 @@ type Request struct {
 	// helper and the redaction behave exactly as they do for a promotion.
 	Config   gitopsupdate.Config
 	Options  Options
-	Approval gitopsupdate.Approval
+	Approval Approval
 	Mode     Mode
 
 	SandboxRoot string

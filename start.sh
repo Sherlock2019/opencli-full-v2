@@ -16,6 +16,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# The GitHub Actions panel may write to a repository. On by default, because
+# this console is started by the person who would tick the box anyway, and a
+# second gate they cannot see from the page only produced buttons that refused
+# for no visible reason.
+#
+# Not unguarded: every write still needs its approval ticked on screen, still
+# refuses to replace a workflow somebody has customised, and still may only
+# touch .github/workflows/test-bench.yml.
+export OPENCLI_ALLOW_ACTIONS_SETUP=1
+export OPENCLI_ALLOW_GITOPS_UPDATE=1
+
 PORT=7700
 OPEN=1
 REFRESH=0

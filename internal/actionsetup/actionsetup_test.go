@@ -183,7 +183,7 @@ func request(t *testing.T, url string, mode Mode, approved bool) Request {
 	return Request{
 		Config:      config,
 		Options:     Options{Action: "Owner/bench@v1"},
-		Approval:    gitopsupdate.Approval{GateSet: approved, Approved: approved},
+		Approval:    Approval{GateSet: approved, Approved: approved},
 		Mode:        mode,
 		SandboxRoot: t.TempDir(),
 	}
@@ -364,7 +364,7 @@ func TestNeitherGateAloneWrites(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			url := remote(t, "")
 			req := request(t, url, ModeApproved, false)
-			req.Approval = gitopsupdate.Approval{
+			req.Approval = Approval{
 				GateSet: testCase.gateSet, Approved: testCase.approved,
 			}
 			result := Install(context.Background(), req)

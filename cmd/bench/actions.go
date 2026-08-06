@@ -189,7 +189,7 @@ func actionsConfig() error {
 func actionsRun(ctx context.Context, mode actionsetup.Mode, approved bool) error {
 	config := actionsConfigFor()
 
-	approval := gitopsupdate.Approval{
+	approval := actionsetup.Approval{
 		GateSet:  actionsetup.ReadGate(),
 		Approved: approved,
 	}
@@ -242,7 +242,7 @@ func actionsRun(ctx context.Context, mode actionsetup.Mode, approved bool) error
 // The end-to-end proof: install puts the workflow there, this makes it fire.
 func actionsTrigger(ctx context.Context, approved bool) error {
 	config := actionsConfigFor()
-	approval := gitopsupdate.Approval{
+	approval := actionsetup.Approval{
 		GateSet:  actionsetup.ReadGate(),
 		Approved: approved,
 	}

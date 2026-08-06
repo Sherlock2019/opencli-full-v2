@@ -478,7 +478,12 @@ func benchDiagnosis(combined string, exitCode int) *Diagnosis {
 	// the lot — "you did not tick the box" — back to the generic CLI advice.
 	markers := []string{
 		"ACTIONS SETUP —", "GITOPS UPDATE —", "PIPELINE TRIGGERED", "TRIGGER —",
-		"REFUSED —", "Not approved —",
+		// Both spellings. The card shouts REFUSED before it spends a clone; the
+		// binary says "refused:" lower case when it gets there first. Matching
+		// one and not the other sent half the refusals back to generic CLI
+		// advice, which is how the same wrong panel kept reappearing.
+		"REFUSED —", "Not approved —", "refused:",
+		"OPENCLI_ALLOW_ACTIONS_SETUP", "OPENCLI_ALLOW_GITOPS_UPDATE",
 	}
 	found := false
 	for _, marker := range markers {
@@ -514,7 +519,33 @@ func benchDiagnosis(combined string, exitCode int) *Diagnosis {
 
 	// A refusal that never left the card says exactly what is missing, and the
 	// panel repeating a generic version of it underneath only adds doubt.
-	if strings.Contains(combined, "REFUSED —") || strings.Contains(combined, "Not approved —") {
+	// A gate that is shut. Which of the two, and what to do about it, differ
+	// enough to be worth separating: one is a checkbox on screen, the other is
+	// an environment variable read when the console started — and telling
+	// somebody to "set" the second leaves them exporting it in a shell the
+	// console cannot see.
+	if strings.Contains(combined, "is not set") &&
+		(strings.Contains(combined, "OPENCLI_ALLOW_ACTIONS_SETUP") ||
+			strings.Contains(combined, "OPENCLI_ALLOW_GITOPS_UPDATE")) {
+		gate := "OPENCLI_ALLOW_ACTIONS_SETUP"
+		if strings.Contains(combined, "OPENCLI_ALLOW_GITOPS_UPDATE") {
+			gate = "OPENCLI_ALLOW_GITOPS_UPDATE"
+		}
+		return &Diagnosis{
+			Cause:      "The environment gate is not set, so this console may not write to a remote repository.",
+			Category:   "test-bench",
+			Confidence: "certain",
+			Location:   locate(combined),
+			Possible: []Cause{
+				{Why: "The gate is read once, when the console starts. Exporting it in another shell has no effect on this process.",
+					Check: gate + "=1 ./bin/testlab --addr 127.0.0.1:7700"},
+				{Why: "It is separate from the box on screen on purpose: the environment's permission is given by whoever started the console, the approval by whoever is looking at the page.",
+					Check: "both are required; neither alone is enough"},
+			},
+		}
+	}
+	if strings.Contains(combined, "REFUSED —") || strings.Contains(combined, "Not approved —") ||
+		strings.Contains(combined, "not approved") {
 		return &Diagnosis{
 			Cause:      "Refused before anything ran: the approval box is not ticked.",
 			Category:   "test-bench",
