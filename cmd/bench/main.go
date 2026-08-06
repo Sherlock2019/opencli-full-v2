@@ -107,6 +107,8 @@ func run() error {
 		return commandGitOps(ctx, root, args)
 	case "trace":
 		return commandTrace(root, args)
+	case "actions":
+		return commandActions(ctx, args)
 	case "report":
 		return commandReport(root, args)
 	case "runs":

@@ -31,11 +31,16 @@ inputs:
   # ---- what to test -------------------------------------------------------
   opencenter_cli_repository:
     description: >-
-      openCenter CLI repository to test. owner/name, an https:// URL or an
-      ssh remote — all three are accepted and normalised to owner/name, which
-      is the only form actions/checkout takes.
+      Repository to test. Leave blank — the default — and it tests the
+      repository whose workflow called this action, which is what almost every
+      caller wants. Set it only to test a different repository, such as a fork.
+      owner/name, an https:// URL or an ssh remote are all accepted and
+      normalised to owner/name, the only form actions/checkout takes.
     required: false
-    default: Sherlock2019/openCenter-cli-testDzoan
+    # Blank, not a repository name. A concrete default here is a trap: a repo
+    # that adds this action with no inputs would silently test somebody else's
+    # CLI and report a green tick about code it never looked at.
+    default: ""
   opencenter_cli_ref:
     description: Branch, tag or commit of the CLI to test
     required: false
@@ -252,9 +257,13 @@ runs:
       shell: bash
       env:
         RAW: ${{ inputs.opencenter_cli_repository }}
+        # Blank means "whoever called me". That is the zero-configuration case
+        # and the one that makes this action usable from any repository: drop it
+        # in, set nothing, and it tests the repository it is sitting in.
+        CALLER: ${{ github.repository }}
       run: |
         set -euo pipefail
-        value="${RAW:-}"
+        value="${RAW:-$CALLER}"
         value="${value%/}"
         value="${value%.git}"
 
@@ -286,7 +295,11 @@ runs:
           exit 2
         fi
         echo "slug=${slug}" >> "$GITHUB_OUTPUT"
-        echo "testing ${slug}"
+        if [[ -z "${RAW:-}" ]]; then
+          echo "testing ${slug} (this repository — no input set)"
+        else
+          echo "testing ${slug} (from opencenter_cli_repository)"
+        fi
 
     # The ledger has to outlive the runner or the count restarts at 1 every job.
     # A cache rather than an artifact: artifacts cannot be read back by a later
@@ -612,6 +625,7 @@ runs:
         name: opencenter-test-bench-${{ github.run_id }}
         path: |
           .opencenter-test-bench/artifacts/runs/
+          .opencenter-test-bench/artifacts/invocations.jsonl
           .opencenter-test-bench/bench-output.log
         if-no-files-found: warn
         retention-days: 30

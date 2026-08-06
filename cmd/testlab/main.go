@@ -53,6 +53,14 @@ type Catalogue struct {
 	StageOrder    []string      `json:"stage_order"`
 	TotalCommands int           `json:"total_commands"`
 	Environments  []Environment `json:"environments"`
+
+	// StageNotes is the long "how it works" text, by stage id.
+	//
+	// Stage-level rather than a field on Command, because it describes the
+	// stage and repeating it on every row would be the same paragraph four
+	// times. Only stages that declare one appear here, so the map is usually
+	// almost empty and a UI can treat its absence as "nothing to explain".
+	StageNotes map[string]string `json:"stage_notes,omitempty"`
 }
 
 // Environment is one infrastructure type with its own ready-to-run lines.
@@ -252,6 +260,7 @@ func main() {
 	mux.HandleFunc("/", c.handlePage)
 	mux.HandleFunc("/api/catalogue", c.handleCatalogue)
 	mux.HandleFunc("/api/source-branches", c.handleSourceBranches)
+	mux.HandleFunc("/api/source-clone", c.handleSourceClone)
 	mux.HandleFunc("/assets/city", c.handleAsset)
 	mux.HandleFunc("/api/city-image", c.handleAssetUpload)
 	mux.HandleFunc("/api/run", c.handleRun)
@@ -399,6 +408,16 @@ func addExperimental(catalogue *Catalogue, root string) []experimental.Stage {
 	insertResultsStage(catalogue)
 
 	catalogue.StageOrder = experimental.InsertOrder(catalogue.StageOrder, stages)
+
+	for _, stage := range stages {
+		if strings.TrimSpace(stage.HowItWorks) == "" {
+			continue
+		}
+		if catalogue.StageNotes == nil {
+			catalogue.StageNotes = map[string]string{}
+		}
+		catalogue.StageNotes[stage.ID] = stage.HowItWorks
+	}
 
 	for ei := range catalogue.Environments {
 		environment := &catalogue.Environments[ei]
@@ -674,8 +693,37 @@ func (c *console) streamResponse(w http.ResponseWriter, r *http.Request, writeHe
 		// The commands the CLI runs still go through the sandbox. Only these
 		// shell checks do not, and they are read-only by the contract at the
 		// top of config/quickstart.yaml.
-		result = runShell(r.Context(), command.Ready, homeDir(),
-			append(append(os.Environ(), c.emulationEnv()...), extra...), c.redactor)
+		// OPENCLI_BENCH_ROOT, so a step can name something that ships with the
+		// repository. These run in the user's HOME, so a relative path finds
+		// nothing — and an unset variable is worse than a missing one, because
+		// "${OPENCLI_BENCH_ROOT}/bin/bench" then expands to "/bin/bench" and
+		// fails with a path nobody wrote. The prerequisites path already set
+		// it; this one did not, so every card that called a bench binary broke
+		// the same way.
+		benchRoot := []string{"OPENCLI_BENCH_ROOT=" + c.root}
+
+		// The saved credentials, which these commands could not see.
+		//
+		// They were handed to the sandbox and only to the sandbox, and these
+		// shell steps deliberately do not run in one — so "Save credentials"
+		// wrote config/credentials.local.yaml and then nothing ever read it
+		// back. Every card that needs a token or a key was blank on the next
+		// visit however many times it had been saved.
+		//
+		// Before extra, so a value typed into a form still wins over a stored
+		// one: what is on screen is what the operator means right now.
+		var stored []string
+		for key, value := range c.savedCredentials() {
+			if strings.TrimSpace(value) != "" {
+				stored = append(stored, key+"="+value)
+			}
+		}
+
+		environment := append(os.Environ(), benchRoot...)
+		environment = append(environment, stored...)
+		environment = append(environment, c.emulationEnv()...)
+		environment = append(environment, extra...)
+		result = runShell(r.Context(), command.Ready, homeDir(), environment, c.redactor)
 	} else {
 		fields := splitArgs(args)
 		write("$ opencenter " + strings.Join(fields, " "))

@@ -105,11 +105,19 @@ type Stage struct {
 	// Before places a stage ahead of the one it names. Prerequisites use it:
 	// checking whether git and kubectl exist belongs in front of `init`, not
 	// after teardown, because none of the seven stages can run without them.
-	Before   string    `yaml:"before" json:"before"`
-	Colour   string    `yaml:"colour"       json:"colour"`
-	OnColour string    `yaml:"on_colour"    json:"on_colour"`
-	Summary  string    `yaml:"summary"      json:"summary"`
-	Commands []Command `yaml:"commands"     json:"commands"`
+	Before   string `yaml:"before" json:"before"`
+	Colour   string `yaml:"colour"       json:"colour"`
+	OnColour string `yaml:"on_colour"    json:"on_colour"`
+	Summary  string `yaml:"summary"      json:"summary"`
+	// HowItWorks is the long explanation: what the stage does, what it writes,
+	// and what it needs. Separate from Summary because they answer different
+	// questions — Summary is the one line on the band, this is what somebody
+	// reads once before trusting the stage with a credential.
+	//
+	// Preformatted. It is displayed verbatim, so its own line breaks and
+	// indentation are the layout; wrapping it would destroy the tables in it.
+	HowItWorks string    `yaml:"how_it_works" json:"how_it_works,omitempty"`
+	Commands   []Command `yaml:"commands"     json:"commands"`
 }
 
 type file struct {

@@ -432,8 +432,23 @@ func inputEnv(command Command, submitted map[string]string, redactor *redact.Red
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
-		// A newline would let one value become several environment entries.
-		if strings.ContainsAny(value, "\x00\n\r") {
+		// NUL always. It terminates a C string, so an environment entry
+		// containing one is truncated by execve itself — the value that arrives
+		// is not the value that was sent, which is the one case that cannot be
+		// made safe by being careful.
+		if strings.ContainsRune(value, 0) {
+			continue
+		}
+		// Newlines only in a secret, because a PEM private key is newlines by
+		// construction and refusing them made the SSH deploy key field unusable:
+		// the value was dropped in silence and the step ran as though nothing
+		// had been typed.
+		//
+		// Safe here specifically because Go's os/exec passes each "KEY=VALUE"
+		// straight to execve, where a newline is an ordinary byte. It would not
+		// be safe if this env were ever serialised into a shell script or a
+		// .env file, and that is the assumption to re-check if it ever is.
+		if !input.Secret() && strings.ContainsAny(value, "\n\r") {
 			continue
 		}
 		if input.Secret() {

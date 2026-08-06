@@ -13,7 +13,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -155,6 +158,122 @@ func List(ctx context.Context, repo string) (Refs, error) {
 	// version order, but it puts the recent releases where they are looked for.
 	sort.Sort(sort.Reverse(sort.StringSlice(refs.Tags)))
 	return refs, nil
+}
+
+// Checkout is where a clone landed.
+type Checkout struct {
+	Repository string `json:"repository"`
+	Ref        string `json:"ref,omitempty"`
+	Path       string `json:"path"`
+	Commit     string `json:"commit,omitempty"`
+	Reused     bool   `json:"reused"`
+}
+
+// CloneRoot is where checkouts are kept: beside the bench's other caches, not
+// in the repository and not in the run sandbox. A sandbox is deleted after
+// every run, and somebody who asked for a copy of the source wants it to still
+// be there afterwards.
+func CloneRoot() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "opencli-bench", "src")
+	}
+	return filepath.Join(home, ".cache", "opencli-bench", "src")
+}
+
+// Clone fetches a repository at a ref and returns where it is.
+//
+// Shallow and single-branch: this exists so somebody can read the code that was
+// tested, not so they can do archaeology in it, and a full history of a large
+// repository is a slow answer to a question nobody asked.
+//
+// An existing checkout is updated rather than re-cloned. Re-cloning would throw
+// away anything a person had done in there, and doing that silently to a
+// directory somebody may be working in is not a thing a button should do.
+func Clone(ctx context.Context, repo, ref string) (Checkout, error) {
+	repo = strings.TrimSpace(repo)
+	if err := ValidateRepository(repo); err != nil {
+		return Checkout{}, err
+	}
+	ref = strings.TrimSpace(ref)
+	if ref != "" {
+		if err := ValidateBranch(ref); err != nil {
+			return Checkout{}, err
+		}
+	}
+
+	// The directory is named from the repository, never from anything typed
+	// straight through: a name that walked out of CloneRoot would put a clone
+	// somewhere nobody asked for.
+	name := strings.TrimSuffix(path.Base(strings.TrimSuffix(repo, "/")), ".git")
+	name = safeSegment(name)
+	if name == "" {
+		return Checkout{}, errors.New("could not work out a directory name for that repository")
+	}
+	destination := filepath.Join(CloneRoot(), name)
+
+	if err := os.MkdirAll(CloneRoot(), 0o755); err != nil {
+		return Checkout{}, err
+	}
+
+	environment := func(command *exec.Cmd) *exec.Cmd {
+		command.Env = append(command.Environ(),
+			"GIT_TERMINAL_PROMPT=0",
+			"GIT_ASKPASS=/bin/echo",
+			"GIT_SSH_COMMAND=ssh -oBatchMode=yes -oStrictHostKeyChecking=accept-new",
+		)
+		return command
+	}
+
+	result := Checkout{Repository: repo, Ref: ref, Path: destination}
+	if _, err := os.Stat(filepath.Join(destination, ".git")); err == nil {
+		result.Reused = true
+		fetch := []string{"-C", destination, "fetch", "--depth", "1", "origin"}
+		if ref != "" {
+			fetch = append(fetch, ref)
+		}
+		if out, err := environment(exec.CommandContext(ctx, "git", fetch...)).CombinedOutput(); err != nil {
+			return result, fmt.Errorf("git fetch: %s", firstLine(string(out)))
+		}
+		target := "FETCH_HEAD"
+		if ref == "" {
+			target = "origin/HEAD"
+		}
+		if out, err := environment(exec.CommandContext(ctx, "git",
+			"-C", destination, "checkout", "--force", target)).CombinedOutput(); err != nil {
+			return result, fmt.Errorf("git checkout: %s", firstLine(string(out)))
+		}
+	} else {
+		args := []string{"clone", "--depth", "1", "--single-branch"}
+		if ref != "" {
+			args = append(args, "--branch", ref)
+		}
+		args = append(args, repo, destination)
+		if out, err := environment(exec.CommandContext(ctx, "git", args...)).CombinedOutput(); err != nil {
+			return result, fmt.Errorf("git clone: %s", firstLine(string(out)))
+		}
+	}
+
+	if out, err := exec.CommandContext(ctx, "git",
+		"-C", destination, "rev-parse", "--short", "HEAD").Output(); err == nil {
+		result.Commit = strings.TrimSpace(string(out))
+	}
+	return result, nil
+}
+
+// safeSegment keeps a directory name to characters that cannot escape a path.
+func safeSegment(value string) string {
+	var b strings.Builder
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('-')
+		}
+	}
+	return strings.Trim(b.String(), ".-")
 }
 
 func firstLine(text string) string {

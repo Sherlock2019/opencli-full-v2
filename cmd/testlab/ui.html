@@ -358,6 +358,21 @@ input:focus{outline:none;border-color:var(--vs-focus)}
   font-size:16px;line-height:1.2;font-weight:850;letter-spacing:.09em;
   box-shadow:0 3px 12px rgba(10,132,255,.22)}
 
+/* The GitHub Actions panel wears the same banner as Environment, because it is
+   the same kind of thing: configuration set once, above the rail, that governs
+   every run afterwards. Two header panels styled differently would read as one
+   header and one stray section. */
+.actions-block{padding:0 14px 14px;border:1px solid var(--line);border-radius:7px;
+  background:var(--panel);overflow:hidden}
+.actions-block>.block-head{margin:0 -14px 14px;padding:14px 17px;
+  background:linear-gradient(90deg,#0A84FF,#1B7CFA);color:#fff;
+  box-shadow:0 3px 12px rgba(10,132,255,.22);
+  display:flex;gap:10px;align-items:center}
+.actions-block>.block-head>.block-title{margin:0;color:#fff;
+  font-size:16px;line-height:1.2;font-weight:850;letter-spacing:.09em}
+/* On a blue fill the muted grey of the ordinary badge disappears. */
+.actions-block>.block-head>.exp{background:rgba(0,0,0,.26);color:#fff}
+
 /* --- the command table -------------------------------------------------- */
 /* The stage colour runs down the left edge and through its heading, so which
    stage a row belongs to is answerable without reading anything. */
@@ -559,6 +574,55 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .pq-field-i{width:100%;box-sizing:border-box;padding:5px 8px;border-radius:3px;
   background:#0d0d10;color:var(--fg,#d4d4d4);border:1px solid var(--line,#2a2a2e);
   font-family:var(--mono);font-size:11px}
+
+/* --- GitHub Actions panel -------------------------------------------------
+   One panel, not a row per command. The five-column table is right for eighty
+   CLI invocations being compared; it is wrong for one setup you are working
+   through, where the question is "what do I fill in and what happens next".
+   Sections in the order the work happens: repository, credentials, promotion,
+   then the steps promotion runs. */
+/* The sentence tying the panel to the rail. Given weight, because it is the
+   one idea somebody has to hold: this is not a second product, it is the rail
+   on the left running somewhere else. */
+.ga-railnote{margin:0 0 14px;padding:10px 13px;border-radius:5px;
+  background:rgba(10,132,255,.09);border:1px solid rgba(10,132,255,.34);
+  font-size:12px;line-height:1.55;color:var(--fg);max-width:96ch}
+/* Same idea, said once in the rail itself. */
+.rail-ci{display:block;margin-top:6px;color:#7FB6FF}
+.ga{padding:14px 16px 16px}
+/* The explanation, folded. Monospace and preformatted: it carries its own
+   tables and step lists, and reflowing it would destroy both. */
+.ga-how{margin-bottom:14px}
+.ga-howtext{margin:9px 0 0;padding:12px 14px;border-radius:4px;background:#08080a;
+  border:1px solid var(--line,#2a2a2e);font-family:var(--mono);font-size:11px;
+  line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg2);
+  max-height:460px;overflow:auto}
+.ga-sec{font-size:9px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--fg2);margin:16px 0 7px;padding-bottom:5px;
+  border-bottom:1px solid var(--line,#2a2a2e)}
+.ga-sec:first-child{margin-top:0}
+.ga-why{margin:0 0 9px;font-size:11.5px;line-height:1.5;color:var(--fg2);max-width:86ch}
+.ga-help{display:block;font-size:10px;line-height:1.45;color:var(--fg2);margin-top:3px}
+/* The credential line: presence only, never a value. */
+.ga-cred{display:flex;gap:22px;flex-wrap:wrap;font-size:11px;color:var(--fg2)}
+.ga-cred span{white-space:nowrap}
+.ga-on{color:#50D267;font-weight:650}
+.ga-off{color:#8b8b90}
+.ga-note{margin:8px 0 0;font-size:10.5px;line-height:1.5;color:var(--fg2)}
+.ga-savestate{align-self:center;font-size:10.5px;color:var(--fg2)}
+/* The approval gate gets a box of its own — it is the one control on this
+   page that authorises a write to somebody else's repository. */
+.ga-approve{display:flex;gap:9px;align-items:flex-start;margin:12px 0 9px;
+  padding:9px 11px;border-radius:4px;background:#0d0d10;
+  border:1px solid var(--line,#2a2a2e);font-size:11.5px;color:var(--fg,#d4d4d4)}
+.ga-approve input{margin:2px 0 0;flex:none}
+/* The eleven steps, read-only. Mirrors gitopsupdate.Steps. */
+.ga-steps{display:grid;gap:1px;background:var(--line,#2a2a2e);
+  border:1px solid var(--line,#2a2a2e);border-radius:4px;overflow:hidden}
+.ga-step{display:grid;grid-template-columns:170px 1fr;gap:14px;
+  padding:7px 11px;background:#0d0d10;font-size:11px;line-height:1.45}
+.ga-step b{font-weight:650;color:#9CDCFE;font-family:var(--mono);font-size:10.5px}
+.ga-step span{color:var(--fg2)}
 
 /* --- environment mode ---------------------------------------------------- */
 .envmode{margin:0 0 12px;padding:12px 14px;border-radius:6px;
@@ -951,8 +1015,13 @@ tr.colhead th.h-city{color:var(--c)}
 <div class="shell">
 
   <aside class="rail">
-    <h2 class="rail-title">Stages</h2>
-    <p class="rail-lead">The order of the work. Pick one to jump to it.</p>
+    <h2 class="rail-title">Test Bench Rail</h2>
+    <!-- Named, because it is referred to by name elsewhere now. The GitHub
+         Actions panel says a CI run executes this rail, and "the stages" is
+         not something you can point at; "the Test Bench Rail" is. -->
+    <p class="rail-lead">The order of the work. Pick one to jump to it.<br>
+      <span class="rail-ci">A GitHub Actions run executes this same rail,
+        top to bottom, on GitHub's machines.</span></p>
     <div class="flow" id="flow"></div>
   </aside>
 
@@ -1007,6 +1076,18 @@ tr.colhead th.h-city{color:var(--c)}
         </div>
       </details>
     </section>
+
+    <!-- GitHub Actions, above the rail rather than at stage ten.
+
+         It was the tenth of eleven stages, which said "do this near the end of
+         every run". That is true of promoting a passing build and false of
+         everything else in it: connecting a repository is done once, and
+         reading what CI found is done constantly. Both were behind ten stages
+         of scrolling.
+
+         Here it reads as what it is — configuration, beside the environment and
+         the credentials, that governs every run afterwards. -->
+    <section class="block actions-block" id="actions-block"></section>
 
     <section class="block">
       <div class="block-head">
@@ -1170,6 +1251,10 @@ async function start() {
   renderTabs();
   renderFlow();
   renderCredentials();
+  // After the credentials, because that is where it sits on the page and the
+  // order here is the order down the screen — easier to keep true than a
+  // comment saying so.
+  renderActionsPanel();
   renderCommands();
   wire();
   // Asked for after the page is up, so a slow docker cannot delay it.
@@ -1242,9 +1327,53 @@ function sourceInstallControls(source) {
   load.type = "button";
   load.title = "Ask that repository which branches and tags it has";
 
+  // Clone is not Install. Install builds a binary and repoints the bench, which
+  // changes what is being tested; this only puts the source on disk so it can
+  // be read — which is what somebody looking at a failing check actually wants,
+  // and it should not require installing anything.
+  //
+  // Ghost styling for the same reason "Load branches" has it: it does not
+  // change the machine's answer to any question.
+  const clone = el("button", "ghost", "Clone");
+  clone.type = "button";
+  clone.title = "Fetch a copy of the source into ~/.cache/opencli-bench/src "
+    + "so you can read it. Does not build or install anything.";
+
   const button = el("button", null, "Install OpenCLI");
   button.type = "button";
   const state = el("span", "source-state", "");
+
+  clone.addEventListener("click", async () => {
+    clone.disabled = true;
+    state.title = "";
+    state.textContent = "Cloning…";
+    try {
+      const response = await fetch("/api/source-clone", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          repository: repo.value.trim() || SOURCE_DEFAULT_REPO,
+          ref: branch.value,
+        }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (body.error) {
+        state.textContent = "Clone failed";
+        state.title = body.error;
+      } else {
+        state.textContent = (body.reused ? "Updated " : "Cloned ")
+          + (body.commit || "");
+        // The path is the point of pressing it, so it goes where it can be
+        // copied rather than only into a tooltip.
+        state.title = body.path || "";
+        if (body.path) state.textContent += " → " + body.path;
+      }
+    } catch (error) {
+      state.textContent = "Clone failed";
+      state.title = String(error);
+    } finally {
+      clone.disabled = false;
+    }
+  });
 
   // "release" is the empty branch: the install script takes the download path
   // when OPENCLI_BRANCH is empty, and the dropdown has to be able to say so.
@@ -1329,7 +1458,7 @@ function sourceInstallControls(source) {
     }
   });
 
-  controls.append(repo, load, branch, version, tags, button, state);
+  controls.append(repo, load, branch, version, tags, clone, button, state);
   return controls;
 }
 
@@ -1512,6 +1641,516 @@ async function streamInto(response, node) {
   const text = await response.text();
   node.textContent = text;
   return text;
+}
+
+// The GitHub Actions stage, as one panel.
+//
+// Four commands rendered as four table rows made the reader assemble the
+// sequence themselves, with the shell script taking the widest column and the
+// three fields that matter buried inside it. The work is: name your repository,
+// generate a workflow, and — only if you are promoting — supply a credential and
+// approve. So the panel is in that order, and the eleven steps promotion runs
+// are listed at the bottom as reference rather than as eleven buttons.
+//
+// Every value still comes from config/github-actions-gitops.yaml. Nothing about
+// which fields exist is decided here; this only lays them out.
+// The GitHub Actions panel, in the header rather than the rail.
+//
+// Called from the same place that renders the environment and the credentials,
+// because it is the same kind of thing: configuration set once that governs
+// every run afterwards. Finding its commands means looking through every
+// environment, since the catalogue stores them per environment.
+function renderActionsPanel() {
+  const host = document.getElementById("actions-block");
+  if (!host) return;
+  clear(host);
+
+  const catalogue = (app.data && app.data.catalogue) || {};
+  const commands = [];
+  const seen = {};
+  for (const environment of catalogue.environments || []) {
+    for (const command of environment.commands || []) {
+      if (command.stage === "github-actions-gitops" && !seen[command.id]) {
+        seen[command.id] = true;
+        commands.push(command);
+      }
+    }
+  }
+  if (!commands.length) {
+    host.classList.add("hidden");
+    return;
+  }
+  host.classList.remove("hidden");
+
+  const head = el("div", "block-head");
+  head.append(el("h2", "block-title", "GitHub Actions"));
+  head.append(el("span", "exp", "EXPERIMENTAL"));
+  host.append(head);
+
+  // The sentence that makes the rail and this panel one idea rather than two
+  // features. Somebody who does not read it will still see the same eleven
+  // stage names in the run output, but they should not have to work it out.
+  host.append(el("p", "ga-railnote",
+    "Everything in the Test Bench Rail on the left — all eleven stages — is "
+    + "what a GitHub Actions run executes. Locally you press the buttons; in "
+    + "CI the same rail runs top to bottom on every commit, and reports what "
+    + "it found. This panel is where you connect a repository to it."));
+
+  // What does and does not travel. Said here because the alternative is
+  // somebody assuming their real-provider run is what CI does, and reading a
+  // green tick as proof of something it never touched.
+  const state = (app.emulation || {}).state || {};
+  const mode = state.mode || "emulated";
+  const provider = (state.emulated ? state.provider : app.env) || "openstack";
+  const carried = el("p", "ga-note");
+  if (mode === "real") {
+    carried.textContent =
+      "Your Environment is set to real. A GitHub runner has no credentials for "
+      + "your cloud and cannot reach it, so the generated workflow leaves the "
+      + "mode out and CI runs emulated " + provider + " instead. Everything "
+      + "needing a real provider is skipped there. Credentials never leave this "
+      + "machine — for CI to reach one, add repository secrets deliberately.";
+  } else {
+    carried.textContent =
+      "The generated workflow carries your Environment selection: mode "
+      + mode + ", provider " + provider + ". Credentials do not travel — they "
+      + "stay in config/credentials.local.yaml on this machine.";
+  }
+  host.append(carried);
+
+  const notes = catalogue.stage_notes || {};
+  host.append(githubActionsPanel(commands, notes["github-actions-gitops"]));
+}
+
+function githubActionsPanel(commands, note) {
+  const panel = el("div", "ga");
+  const byId = {};
+  for (const command of commands) byId[command.id] = command;
+
+  // "How it works", first and folded.
+  //
+  // Folded because somebody who has done this before does not need it, and open
+  // by default would push the one field they came for below the fold. First
+  // because somebody who has NOT done it before is about to hand this stage a
+  // credential, and everything they need to decide that is in here.
+  //
+  // Preformatted: the text is written with its own tables and indentation, so
+  // it is displayed as authored rather than reflowed.
+  if (note) {
+    const box = el("details", "instl ga-how");
+    // Open by default. Folded, it was a line nobody clicked — and the one
+    // thing somebody needs before handing this stage a credential is exactly
+    // what is inside it. It can still be collapsed once it has been read.
+    box.open = true;
+    box.append(el("summary", null, "How it works — read this first"));
+    box.append(el("pre", "ga-howtext", note));
+    panel.append(box);
+  }
+
+  // Shared field state. The GitOps fields are read by three different buttons,
+  // so they are collected once rather than duplicated per command.
+  const fields = {};
+
+  // What is typed here survives, because re-typing a repository URL and a
+  // manifest path on every visit is how people stop using a page.
+  //
+  // Two stores, and the split is the point:
+  //
+  //   settings  ->  localStorage. Repository, paths, choices. Dull, useful,
+  //                 and worth keeping across a browser restart.
+  //   secrets   ->  memory only. A token or a private deploy key must not be
+  //                 written to disk in a browser profile, where it outlives
+  //                 the session, syncs, and is readable by any script on the
+  //                 origin. Kept for this page's lifetime so a re-render does
+  //                 not wipe a pasted key, and gone on reload.
+  const STORE = "opencli-actions-fields";
+  const remembered = (() => {
+    try { return JSON.parse(window.localStorage.getItem(STORE) || "{}"); }
+    catch (error) { return {}; }
+  })();
+  window.__opencliSecrets = window.__opencliSecrets || {};
+
+  const remember = (env, value, secret) => {
+    if (secret) { window.__opencliSecrets[env] = value; return; }
+    try {
+      remembered[env] = value;
+      window.localStorage.setItem(STORE, JSON.stringify(remembered));
+    } catch (error) { /* private browsing: keep working, just do not persist */ }
+  };
+
+  // `only` names which of a command's inputs this section draws.
+  //
+  // Commands declare more than they show. shell.go's inputEnv() accepts a value
+  // only for a variable the command itself declares, so every command has to
+  // declare everything it reads — install reads the repository typed in
+  // section one, update reads the token typed in section three. Rendering all
+  // of them would put the GitOps fields in the middle of "Your repository", so
+  // the section says explicitly what it owns and the rest stay declared but
+  // undrawn.
+  const addFields = (into, command, only) => {
+    if (!command) return;
+    const wanted = new Set(only || []);
+    const form = el("div", "pq-form");
+    for (const input of command.inputs || []) {
+      if (wanted.size && !wanted.has(input.env)) continue;
+      if (fields[input.env]) continue;   // already drawn by an earlier section
+      const secret = input.kind === "secret";
+
+      // What the console already has on disk, from Save credentials. A secret
+      // comes back as the mask rather than the value — the server never sends
+      // one back — and the mask means "keep what is stored", so leaving it in
+      // the box preserves it and typing over it replaces it.
+      const onDisk = ((app.data || {}).saved || {})[input.env];
+      let saved = secret ? window.__opencliSecrets[input.env] : remembered[input.env];
+      if (saved === undefined && onDisk !== undefined) saved = onDisk;
+
+      const field = el("label", "pq-field");
+      field.append(el("span", "pq-field-l", input.label || input.env));
+      let control;
+      if (input.kind === "select") {
+        control = el("select", "pq-field-i");
+        for (const option of input.options || []) {
+          const node = el("option", null, option);
+          node.value = option;
+          if (option === (saved !== undefined ? saved : input.default)) node.selected = true;
+          control.append(node);
+        }
+      } else {
+        control = el("input", "pq-field-i");
+        control.type = secret ? "password" : "text";
+        control.placeholder = input.placeholder || "";
+        if (saved !== undefined && saved !== "") control.value = saved;
+        else if (!secret && input.default) control.value = input.default;
+      }
+      control.addEventListener("input", () => remember(input.env, control.value, secret));
+      control.addEventListener("change", () => remember(input.env, control.value, secret));
+
+      fields[input.env] = control;
+      field.append(control);
+      if (input.help) field.append(el("span", "ga-help", input.help));
+      form.append(field);
+    }
+    into.append(form);
+  };
+
+  // Only the fields a command declares, so a token typed for promotion is not
+  // sent to a command that has no business seeing it.
+  //
+  // The environment mode and provider are not fields — they are the console's
+  // own Environment selection, above. Sent here so the workflow this writes
+  // runs what is on screen: without them the action falls back to emulated
+  // openstack, and a vmware path could stay green for months without CI ever
+  // having tested it.
+  const inputsFor = (command) => {
+    const values = {};
+    for (const input of command.inputs || []) {
+      if (input.env === "OPENCLI_ACTIONS_ENV_MODE") {
+        const mode = ((app.emulation || {}).state || {}).mode;
+        if (mode) values[input.env] = mode;
+        continue;
+      }
+      if (input.env === "OPENCLI_ACTIONS_PROVIDER") {
+        // The emulated provider when emulating, otherwise the selected tab —
+        // which is the provider those commands run against.
+        const state = (app.emulation || {}).state || {};
+        const provider = state.emulated ? state.provider : app.env;
+        if (provider) values[input.env] = provider;
+        continue;
+      }
+      const control = fields[input.env];
+      if (control && control.value) values[input.env] = control.value;
+    }
+    return values;
+  };
+
+  const runner = (command, button, out, extra) => async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    const was = button.textContent;
+    button.textContent = "Running…";
+    out.classList.add("on");
+    out.textContent = "";
+    try {
+      const response = await fetch("/api/run", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          env: app.env, command: command.id, args: command.ready,
+          inputs: Object.assign(inputsFor(command), extra ? extra() : {}),
+        }),
+      });
+      await streamInto(response, out);
+    } catch (error) {
+      out.textContent = String(error);
+    } finally {
+      button.disabled = false;
+      button.textContent = was;
+    }
+  };
+
+  // ---- your repository ------------------------------------------------------
+  const generate = byId["gitops-generate-workflow"];
+  panel.append(el("div", "ga-sec", "Your repository"));
+  if (generate) {
+    panel.append(el("p", "ga-why", generate.plain || ""));
+    addFields(panel, generate, [
+      "OPENCLI_ACTIONS_REPOSITORY", "OPENCLI_ACTIONS_SSH_KEY", "OPENCLI_ACTIONS_TOKEN",
+    ]);
+    // The install controls belong beside the repository they act on, not in a
+    // section of their own two screens down.
+    addFields(panel, byId["actions-install"],
+      ["OPENCLI_ACTIONS_APPROVE", "OPENCLI_ACTIONS_REPLACE"]);
+    const bar = el("div", "pq-bar");
+    const out = el("pre", "pq-out", "");
+    const button = el("button", "pq-run go", "Generate workflow");
+    button.setAttribute("data-risk", "safe");
+    button.addEventListener("click", runner(generate, button, out));
+    bar.append(button);
+
+    // The two that reach the repository, beside the one that only prints —
+    // in increasing order of consequence, left to right.
+    const install = byId["actions-install"];
+    if (install) {
+      const dry = el("button", "pq-run", "Preview against the repo");
+      dry.title = "Clone it, work out what would change, and send nothing.";
+      dry.addEventListener("click", runner(install, dry, out,
+        () => ({ OPENCLI_ACTIONS_APPROVE: "no" })));
+      bar.append(dry);
+
+      const real = el("button", "pq-run go", "Install into the repo");
+      real.setAttribute("data-risk", "root");
+      real.title = "Push a branch and open a pull request on that repository. "
+        + "Needs the approval box below.";
+      real.addEventListener("click", runner(install, real, out));
+      bar.append(real);
+    }
+
+    const copy = el("button", "pq-run", "Copy output");
+    copy.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigator.clipboard.writeText(out.textContent || "");
+      copy.textContent = "Copied";
+      setTimeout(() => { copy.textContent = "Copy output"; }, 1200);
+    });
+    bar.append(copy);
+    panel.append(bar);
+    panel.append(out);
+  }
+
+  // ---- credentials ----------------------------------------------------------
+  //
+  // Presence, never the value — the same rule `bench gitops config` follows.
+  // A field that says whether a token exists is useful; one that says what it
+  // is is a leak with a tidy interface.
+  panel.append(el("div", "ga-sec", "Credentials"));
+  const cred = el("div", "ga-cred");
+  const credLine = (label, control) => {
+    const span = el("span");
+    span.append(document.createTextNode(label + ": "));
+    const state = el("b", "ga-off", "not set");
+    span.append(state);
+    const refresh = () => {
+      const value = control ? control.value.trim() : "";
+      const on = value !== "";
+      // The mask means it is on disk, which is a different fact from "typed
+      // just now" — and the one somebody wants after a reload.
+      state.textContent = !on ? "not set"
+        : value === "__saved__" ? "saved" : "set";
+      state.className = on ? "ga-on" : "ga-off";
+    };
+    if (control) control.addEventListener("input", refresh);
+    refresh();
+    return span;
+  };
+  cred.append(credLine("SSH deploy key", fields["OPENCLI_ACTIONS_SSH_KEY"]));
+  cred.append(credLine("GitHub token", fields["OPENCLI_ACTIONS_TOKEN"]));
+  cred.append(credLine("GitOps key", fields["OPENCLI_GIT_SSH_KEY"]));
+  cred.append(credLine("GitOps token", fields["OPENCLI_GIT_TOKEN"]));
+  panel.append(cred);
+  panel.append(el("p", "ga-note",
+    "Either credential installs the workflow. A key pushes the branch and you "
+    + "open the request with one click; a token also opens it for you, but only "
+    + "if it carries the workflow permission — a plain contents:write token is "
+    + "refused by GitHub, and a key has no scopes to be refused for. Neither is "
+    + "needed just to print the file."));
+  // Saving a credential properly: to the console's own store, not the browser.
+  //
+  // config/credentials.local.yaml, written 0600 by the process on this machine,
+  // and gitignored. That is where a secret belongs — localStorage would put a
+  // private key in a browser profile, where it outlives the session, syncs
+  // between devices and is readable by any script on the origin.
+  //
+  // The endpoint already exists and already masks on read; this only points the
+  // button at it.
+  const saveBar = el("div", "pq-bar");
+  const saveState = el("span", "ga-savestate", "");
+  const save = el("button", "pq-run", "Save credentials");
+  save.title = "Writes them to config/credentials.local.yaml on this machine, "
+    + "readable only by you. Never to the browser.";
+  save.addEventListener("click", async (event) => {
+    event.preventDefault();
+    const payload = {};
+    for (const env of ["OPENCLI_ACTIONS_SSH_KEY", "OPENCLI_ACTIONS_TOKEN",
+                       "OPENCLI_GIT_SSH_KEY", "OPENCLI_GIT_TOKEN",
+                       "OPENCLI_ACTIONS_REPOSITORY",
+                       "OPENCLI_GIT_REPOSITORY", "OPENCLI_GIT_MANIFEST_PATH"]) {
+      const control = fields[env];
+      if (control && control.value) payload[env] = control.value;
+    }
+    if (!Object.keys(payload).length) {
+      saveState.textContent = "nothing to save";
+      return;
+    }
+    save.disabled = true;
+    saveState.textContent = "saving…";
+    try {
+      const response = await fetch("/api/credentials", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await response.json().catch(() => ({}));
+      saveState.textContent = response.ok
+        ? "saved to " + (body.file || "credentials.local.yaml")
+        : "failed: " + (body.error || response.status);
+    } catch (error) {
+      saveState.textContent = "failed: " + error;
+    } finally {
+      save.disabled = false;
+    }
+  });
+  saveBar.append(save);
+  saveBar.append(saveState);
+  panel.append(saveBar);
+
+  panel.append(el("p", "ga-note",
+    "Settings are remembered in this browser. Credentials are not — they stay "
+    + "in this page and are gone when you reload, unless you press Save, which "
+    + "writes them to config/credentials.local.yaml on this machine (mode 0600, "
+    + "gitignored). A token or a private key does not belong in browser storage."));
+
+  // ---- optional promotion ---------------------------------------------------
+  const config = byId["gitops-config"];
+  const preview = byId["gitops-preview"];
+  const update = byId["gitops-update"];
+  if (config || preview || update) {
+    panel.append(el("div", "ga-sec", "Optional — promote a passing run"));
+    if (config) panel.append(el("p", "ga-why", config.plain || ""));
+    addFields(panel, config, [
+      "OPENCLI_GIT_REPOSITORY", "OPENCLI_GIT_MANIFEST_PATH",
+      "OPENCLI_GIT_SSH_KEY", "OPENCLI_GIT_TOKEN",
+    ]);
+
+    const out = el("pre", "pq-out", "");
+    const bar = el("div", "pq-bar");
+
+    // The two that touch nothing, then the one that does — left to right in
+    // increasing order of consequence.
+    for (const [command, label] of [
+      [config, "Check settings"], [preview, "Preview the change"],
+    ]) {
+      if (!command) continue;
+      const button = el("button", "pq-run", label);
+      button.addEventListener("click", runner(command, button, out));
+      bar.append(button);
+    }
+
+    let approve = null;
+    if (update) {
+      const box = el("label", "ga-approve");
+      approve = el("input", null);
+      approve.type = "checkbox";
+      const text = (update.inputs || []).find((i) => i.env === "OPENCLI_GITOPS_APPROVE");
+      box.append(approve);
+      box.append(document.createTextNode(
+        (text && text.label) || "I approve pushing a branch and opening a pull request"));
+      panel.append(box);
+
+      const button = el("button", "pq-run go", "Open pull request");
+      button.setAttribute("data-risk", "root");
+      button.addEventListener("click", runner(update, button, out,
+        () => ({ OPENCLI_GITOPS_APPROVE: approve.checked ? "yes" : "no" })));
+      bar.append(button);
+    }
+    panel.append(bar);
+    panel.append(out);
+  }
+
+  // ---- results --------------------------------------------------------------
+  //
+  // Last, because it is the answer rather than the setup — and the section
+  // somebody comes back to. Everything above is done once; this is read every
+  // time a run goes red.
+  const results = byId["actions-results"];
+  if (results) {
+    panel.append(el("div", "ga-sec", "Run it, and see what it found"));
+    panel.append(el("p", "ga-why", results.plain || ""));
+    // The approval box is rendered once, in the first section, and governs both
+    // writes — installing and triggering are the same permission over the same
+    // repository. A second checkbox saying the same thing is a second thing to
+    // forget to tick.
+
+    const out = el("pre", "pq-out", "");
+    const bar = el("div", "pq-bar");
+
+    // Trigger sits beside results because they are one loop: make it run, then
+    // read what it found. Putting the trigger three sections up would mean
+    // scrolling back and forth to do the only thing anybody does twice.
+    const trigger = byId["actions-trigger"];
+    if (trigger) {
+      const fire = el("button", "pq-run go", "Run GitHub Action test");
+      fire.setAttribute("data-risk", "root");
+      fire.title = "Push an empty commit to a branch of its own so GitHub runs "
+        + "the bench. Needs the approval box below.";
+      fire.addEventListener("click", runner(trigger, fire, out));
+      bar.append(fire);
+    }
+
+    const button = el("button", "pq-run go", "Show run results");
+    button.setAttribute("data-risk", "safe");
+    button.addEventListener("click", runner(results, button, out));
+    bar.append(button);
+
+    const copy = el("button", "pq-run", "Copy output");
+    copy.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigator.clipboard.writeText(out.textContent || "");
+      copy.textContent = "Copied";
+      setTimeout(() => { copy.textContent = "Copy output"; }, 1200);
+    });
+    bar.append(copy);
+    panel.append(bar);
+    panel.append(out);
+    panel.append(el("p", "ga-note",
+      "Read from GitHub, not from this machine: the run CI did, against the "
+      + "commit that was pushed. Needs the token above — read access is enough."));
+  }
+
+  // ---- what promotion runs --------------------------------------------------
+  //
+  // Read-only. These are the ids in internal/gitopsupdate/result.go, in the
+  // order Steps declares them, so a row that never lights is traceable to a
+  // step that never ran rather than to a name that drifted.
+  panel.append(el("div", "ga-sec", "What “Open pull request” runs, in order"));
+  const steps = el("div", "ga-steps");
+  for (const [id, what] of [
+    ["preflight", "Confirm the run finished, the report exists, and a GitOps repository is configured."],
+    ["quality-gate", "Refuse a run that failed, was cancelled, or left resources behind."],
+    ["evidence", "Record what was tested: source commit, CLI version, environment, counts."],
+    ["checkout", "Clone the GitOps repository into a throwaway sandbox."],
+    ["branch", "Create a branch for this run. The base branch is never written to."],
+    ["manifest", "Rewrite the image tag with a YAML parser. A moving tag is refused."],
+    ["validate", "Only approved paths may change, and no credential may be included."],
+    ["commit", "Commit with the run id and the result counts in the message."],
+    ["push", "Push the branch. Needs both gates."],
+    ["pull-request", "Open the request. Never merged here."],
+    ["verify", "Ask the remote whether the branch and request really exist."],
+  ]) {
+    const row = el("div", "ga-step");
+    row.append(el("b", null, id));
+    row.append(el("span", null, what));
+    steps.append(row);
+  }
+  panel.append(steps);
+  return panel;
 }
 
 function prerequisiteCard(command) {
@@ -2600,6 +3239,22 @@ function renderFlow() {
       continue;
     }
 
+    // GitHub Actions is a header panel, not a band in the table, so there is
+    // no details.stage to scroll to — clicking it did nothing at all. It goes
+    // to the panel instead, the same way results goes to its own.
+    if (stage === "github-actions-gitops") {
+      step.addEventListener("click", () => {
+        app.stage = stage;
+        renderFlow();
+        const target = document.getElementById("actions-block");
+        if (target && target.scrollIntoView) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+      flow.append(step);
+      continue;
+    }
+
     step.addEventListener("click", () => {
       app.stage = stage;
       app.open[stage] = true;
@@ -2658,6 +3313,14 @@ function renderCommands() {
         block.append(prerequisiteCard(command));
       }
       container.append(block);
+      continue;
+    }
+
+    // The GitHub Actions stage does not go in the rail at all. It is rendered
+    // once, into the header beside Environment and Credentials — see
+    // renderActionsPanel. Left here as well it would appear twice, and the
+    // second copy would be the one nobody scrolled to.
+    if (stage === "github-actions-gitops") {
       continue;
     }
 
@@ -2752,7 +3415,27 @@ function commandRows(command, outcome) {
   // the cell.
   const shown = command.shell ? command.ready : "opencenter " + command.ready;
   const ready = el("td", "rd");
-  ready.append(el("code", "rdline", shown));
+
+  // A one-line command is worth showing: "command -v git" tells a reader
+  // exactly what is about to happen, and they may want to copy it.
+  //
+  // A twenty-line script is not. It cannot be acted on from a table cell, and
+  // printing it crowds out the two things in this row that can be — the
+  // description and the form. So anything longer folds into a disclosure and
+  // stays one click away rather than being hidden or dumped.
+  //
+  // Reuses the install block's classes deliberately: same shape (a summary
+  // over a shell block), so it needs no new styling and cannot drift from it.
+  const lines = shown.trim().split("\n");
+  if (lines.length === 1 && shown.length <= 140) {
+    ready.append(el("code", "rdline", shown));
+  } else {
+    ready.classList.add("has-install");
+    const box = el("details", "instl");
+    box.append(el("summary", null, "shell script · " + lines.length + " lines"));
+    box.append(el("pre", "instl-cmd", shown.trim()));
+    ready.append(box);
+  }
   ready.title = shown;
 
   // The fix, beside the check that finds it missing. Shown and never run:
