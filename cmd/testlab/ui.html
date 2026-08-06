@@ -846,6 +846,13 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 .step:hover{filter:brightness(1.07)}
 .step.on{outline:2px solid var(--on-fill);outline-offset:-4px}
 
+/* The strip above the rail. Separated from it by a rule rather than by gap
+   alone, so "above the rail" reads as a different kind of thing and not as an
+   unnumbered first step of the same list. */
+.rail-top{margin:0 0 10px;padding:0 0 10px;border-bottom:1px solid var(--line)}
+.step-actions .runs{display:block;margin-top:5px;font-size:9.5px;font-weight:700;
+  letter-spacing:.03em;color:var(--on-fill);opacity:.9}
+
 /* The fills are the supplied palette and are not changed. The text on them is
    chosen per colour, because none of these takes white: measured, white on
    the red is 2.98:1 and on the pink 3.02:1, where 4.5:1 is the floor. They
@@ -935,6 +942,13 @@ tr.colhead th.h-city{color:var(--c)}
 .howto li{margin-bottom:3px;break-inside:avoid}
 .howto li b{color:var(--fg);font-weight:650}
 .howto li::marker{color:var(--vs-lightblue);font-weight:700}
+.howto .howto-lead{margin:0 0 8px;font-size:11.5px;color:var(--fg2);line-height:1.45}
+.howto .howto-lead b{color:var(--fg);font-weight:700}
+/* The second route, marked off from the numbered one so it does not read as a
+   seventh item that lost its number. */
+.howto .howto-ci{margin:9px 0 0;font-size:11.5px;color:var(--fg2);line-height:1.45;
+  border-top:1px dashed var(--line);padding-top:8px}
+.howto .howto-ci b{color:var(--vs-lightblue);font-weight:700}
 .howto .gate-note{margin:7px 0 0;font-size:11px;color:var(--fg3);
   border-top:1px dashed var(--line);padding-top:6px}
 @media(max-width:900px){.howto ol{columns:1}}
@@ -1024,6 +1038,13 @@ tr.colhead th.h-city{color:var(--c)}
 <div class="shell">
 
   <aside class="rail">
+    <!-- Above the title, and outside the numbering. GitHub Actions is not a
+         step of the work — it is the thing that runs every step below, on
+         somebody else's machine. Numbered second in the rail it claimed a
+         place in an order it has nothing to do with, and made the rail read
+         1, 2, 3 where the work itself goes 1, 3, 4. -->
+    <div class="flow rail-top" id="flow-top"></div>
+
     <h2 class="rail-title">Test Bench Rail</h2>
     <!-- Named, because it is referred to by name elsewhere now. The GitHub
          Actions panel says a CI run executes this rail, and "the stages" is
@@ -1036,6 +1057,20 @@ tr.colhead th.h-city{color:var(--c)}
 
   <main class="main">
     <div id="cluster-output" class="hidden"></div>
+
+    <!-- GitHub Actions, first of everything.
+
+         It was the tenth of eleven stages, which said "do this near the end of
+         every run". That is true of promoting a passing build and false of
+         everything else in it: connecting a repository is done once, and
+         reading what CI found is done constantly. Both were behind ten stages
+         of scrolling.
+
+         Above Environment rather than below it, because the environment and
+         the credentials chosen underneath are what the generated workflow
+         carries. Reading downwards now states that in order: this is where the
+         run happens, and here is what it runs with. -->
+    <section class="block actions-block" id="actions-block"></section>
 
     <section class="block environment-block">
       <h2 class="block-title">Environment</h2>
@@ -1085,18 +1120,6 @@ tr.colhead th.h-city{color:var(--c)}
         </div>
       </details>
     </section>
-
-    <!-- GitHub Actions, above the rail rather than at stage ten.
-
-         It was the tenth of eleven stages, which said "do this near the end of
-         every run". That is true of promoting a passing build and false of
-         everything else in it: connecting a repository is done once, and
-         reading what CI found is done constantly. Both were behind ten stages
-         of scrolling.
-
-         Here it reads as what it is — configuration, beside the environment and
-         the credentials, that governs every run afterwards. -->
-    <section class="block actions-block" id="actions-block"></section>
 
     <section class="block">
       <div class="block-head">
@@ -2924,6 +2947,19 @@ function renderHowto() {
   const head = el("h2", null, "How to use this");
   box.append(head);
 
+  // The two routes, said before the six steps rather than after them.
+  //
+  // The list below is one of them. A reader who takes it for the only one
+  // connects no repository and presses eighty buttons by hand, which is the
+  // work the Actions panel exists to remove.
+  const lead = el("p", "howto-lead");
+  lead.append(el("b", null, "Two ways to run it."));
+  lead.append(document.createTextNode(
+    " By hand, one command at a time, in the stage it belongs to — the six " +
+    "steps below. Or from GitHub, which runs every one of them for you on " +
+    "every commit."));
+  box.append(lead);
+
   const list = el("ol");
   for (const step of HOWTO) {
     const item = el("li");
@@ -2932,6 +2968,18 @@ function renderHowto() {
     list.append(item);
   }
   box.append(list);
+
+  // The other route. Kept out of the numbered list because it is not a seventh
+  // step of the first one — it is the alternative to all six.
+  const ci = el("p", "howto-ci");
+  ci.append(el("b", null, "Or let GitHub trigger it"));
+  ci.append(document.createTextNode(
+    " — the GitHub Actions panel at the top. Connect a repository once, and " +
+    "every commit pushed to it runs this same rail on GitHub's machines: the " +
+    "same commands as the buttons below, unattended, reporting which one " +
+    "failed and what it expected. \"Run a GitHub Actions test\" proves it " +
+    "immediately, without waiting for somebody to commit."));
+  box.append(ci);
 
   const note = el("p", "gate-note");
   note.textContent = app.data.mutate_allowed
@@ -3170,14 +3218,25 @@ function showClusterOutput(text) {
 // that stage and scrolls to it.
 function renderFlow() {
   const flow = clear($("flow"));
+  const top = clear($("flow-top"));
   const env = environment();
   let number = 0;
+
+  // GitHub Actions goes above the rail, in its own strip, and takes no number.
+  // See the comment beside #flow-top.
+  if (env.commands.some((c) => c.stage === "github-actions-gitops")) {
+    top.append(actionsRailStep());
+  }
 
   for (const stage of app.data.catalogue.stage_order) {
     const count = env.commands.filter((c) => c.stage === stage).length;
     // Results is an output stage, not a command stage, so zero commands is
     // expected. It must still be visible before the first run.
     if (!count && stage !== "results") continue;
+    // Skipped before the counter moves, so the numbering belongs entirely to
+    // the work: incrementing here and continuing later would leave a gap where
+    // this used to sit.
+    if (stage === "github-actions-gitops") continue;
     number++;
 
     const step = el("button", "step");
@@ -3225,22 +3284,6 @@ function renderFlow() {
       continue;
     }
 
-    // GitHub Actions is a header panel, not a band in the table, so there is
-    // no details.stage to scroll to — clicking it did nothing at all. It goes
-    // to the panel instead, the same way results goes to its own.
-    if (stage === "github-actions-gitops") {
-      step.addEventListener("click", () => {
-        app.stage = stage;
-        renderFlow();
-        const target = document.getElementById("actions-block");
-        if (target && target.scrollIntoView) {
-          target.scrollIntoView({ behavior: "smooth", block: "start" });
-        }
-      });
-      flow.append(step);
-      continue;
-    }
-
     step.addEventListener("click", () => {
       app.stage = stage;
       app.open[stage] = true;
@@ -3251,6 +3294,50 @@ function renderFlow() {
     });
     flow.append(step);
   }
+}
+
+// The strip above the rail: the one thing that runs everything under it.
+//
+// Built separately from the numbered steps rather than sharing their loop,
+// because almost everything about it differs — no number, a different target
+// to scroll to, and a line saying what it does to the rail below. Threading
+// three conditions through the loop to express that was how it ended up
+// numbered as step two in the first place.
+function actionsRailStep() {
+  const stage = "github-actions-gitops";
+  const inStage = environment().commands.filter((c) => c.stage === stage);
+
+  const step = el("button", "step step-actions");
+  step.setAttribute("data-stage", stage);
+  step.append(el("span", "cnt", String(inStage.length)));
+  step.append(el("span", "nm", stage));
+  if (inStage.some((command) => command.experimental)) {
+    step.append(el("span", "exp", "EXPERIMENTAL"));
+  }
+
+  const help = STAGE_HELP[stage];
+  if (help) {
+    step.append(el("span", "do", help.do));
+    const known = el("span", "knw");
+    known.append(el("b", null, "done when: "));
+    known.append(document.createTextNode(help.known));
+    step.append(known);
+  }
+
+  // The sentence the position is making, said out loud. A panel sitting above
+  // a list does not by itself explain that it runs the list.
+  step.append(el("span", "runs", "runs every stage below, on GitHub ↓"));
+
+  if (app.stage === stage) step.classList.add("on");
+  step.addEventListener("click", () => {
+    app.stage = stage;
+    renderFlow();
+    const target = document.getElementById("actions-block");
+    if (target && target.scrollIntoView) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+  return step;
 }
 
 // Grouped by stage, then task, in the order of the journey.

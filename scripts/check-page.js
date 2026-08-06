@@ -90,13 +90,22 @@ global.TextDecoder = class { decode() { return ""; } };
 // A catalogue shaped exactly like the real one.
 const catalogue = {
   binary: "/tmp/opencenter", version: "opencenter version: test", org: "testbench",
-  stage_order: ["init", "configure", "validate", "generate", "deploy", "operate", "results", "teardown"],
-  total_commands: 5,
+  // github-actions-gitops is in the order and first, as it is in the real
+  // catalogue. It must be present for the checks to mean anything: without it
+  // the rail renders identically whether or not the code that lifts it out of
+  // the numbering works.
+  stage_order: ["github-actions-gitops", "init", "configure", "validate", "generate",
+    "deploy", "operate", "results", "teardown"],
+  total_commands: 6,
   environments: [
     {
       id: "openstack", name: "OpenStack", cluster: "tb-openstack", detail: "cloud",
       fixture: "cluster init tb-openstack --org testbench --type openstack",
       commands: [
+        { id: "actions-trigger", name: "trigger", task: "actions",
+          stage: "github-actions-gitops", short: "Run a GitHub Actions test",
+          needs: [], mutating: false, is_group: false, experimental: true,
+          ready: "bench actions trigger --approve" },
         { id: "cluster init", name: "init", task: "cluster", stage: "init", short: "Initialize",
           needs: [], mutating: false, is_group: false,
           ready: "cluster init tb-openstack --org testbench --type openstack" },
@@ -291,6 +300,37 @@ global.fetch = async (url) => ({
   if (flow.includes("0/0")) ok("the Results stage shows passed/executed before a run");
   else fail("the Results stage does not show 0/0 before a run", flow);
 
+  // GitHub Actions is above the rail, not a step inside it.
+  //
+  // It ran the whole rail while sitting in the middle of it numbered "2",
+  // which read as "do this after prerequisites and before init". Two things
+  // must hold: it renders into its own strip, and the numbered steps below do
+  // not include it — a version that skipped it after incrementing the counter
+  // would leave the work numbered 1, 3, 4.
+  const top = byId("flow-top").textContent;
+  if (top.includes("github-actions-gitops")) {
+    ok("GitHub Actions sits in the strip above the rail");
+  } else {
+    fail("GitHub Actions is not in the strip above the rail", top);
+  }
+  if (top.includes("runs every stage below")) {
+    ok("the strip says it runs the rail below it");
+  } else {
+    fail("the strip does not say what it does to the rail", top);
+  }
+  if (!flow.includes("github-actions-gitops")) {
+    ok("GitHub Actions is not also a numbered step");
+  } else {
+    fail("GitHub Actions appears twice: in the rail and above it", flow);
+  }
+  // The stage sits first in stage_order, so if it were skipped after the
+  // counter moved the work below would start at 2.
+  if (/1[\s\S]*init[\s\S]*2[\s\S]*validate/.test(flow)) {
+    ok("the rail numbering has no gap where it used to sit");
+  } else {
+    fail("the rail numbering skips a number", flow);
+  }
+
   // Both result areas stay visible before the first run, with placeholders
   // for every field rather than appearing only after a command finishes.
   const summary = byId("tsum").textContent;
@@ -300,8 +340,9 @@ global.fetch = async (url) => ({
     if (summary.includes(label)) ok("empty results summary shows " + label);
     else fail("empty results summary is missing " + label, summary);
   }
-  if (summary.includes("0 / 5") && summary.includes("0 passed") &&
-      summary.includes("0 failed") && summary.includes("5 not run")) {
+  // Six: the five journey commands plus the Actions one added above.
+  if (summary.includes("0 / 6") && summary.includes("0 passed") &&
+      summary.includes("0 failed") && summary.includes("6 not run")) {
     ok("the results header shows command status per environment");
   } else {
     fail("the results header is missing per-environment command status", summary);
@@ -403,6 +444,29 @@ global.fetch = async (url) => ({
   // provider commands work is not a panel to hide.
   if (/id="cred-fold"[^>]*\sopen/.test(html)) ok("credentials are open by default");
   else fail("credentials are collapsed by default", "they have to be found before anything provider-backed runs");
+
+  // Both ways of running the bench have to be stated. The six numbered steps
+  // are one of them, and a reader who takes them for the only one presses
+  // every command by hand forever.
+  for (const [what, wanted] of [
+    ["that there are two ways to run it", "Two ways to run it"],
+    ["that GitHub can trigger it", "Or let GitHub trigger it"],
+    ["that CI runs the same commands", "same commands as the buttons below"],
+  ]) {
+    if (howto.includes(wanted)) ok("the how-to explains " + what);
+    else fail("the how-to does not explain " + what, wanted);
+  }
+
+  // The Actions panel governs what a CI run does, so it goes above the
+  // environment and credentials it carries into the generated workflow.
+  const at3 = (needle) => html.indexOf(needle);
+  if (at3('id="actions-block"') > 0 &&
+      at3('id="actions-block"') < at3('class="block environment-block"')) {
+    ok("the GitHub Actions panel is above the Environment panel");
+  } else {
+    fail("the GitHub Actions panel is not above the Environment panel",
+      "it is the run those settings are carried into");
+  }
 
   // The environment bar decides what the credentials panel contains, so it
   // belongs above it.
