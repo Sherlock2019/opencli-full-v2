@@ -448,6 +448,31 @@ func truncate(value string, width int) string {
 	return value[:width] + "..."
 }
 
+// wrapAt breaks text into indented lines no wider than width.
+//
+// For prose the console prints beside its step lists. truncate is the wrong
+// tool there: a warning worth printing is worth printing in full, and cutting
+// it at 68 characters loses the half that says what to do. Each line ends with
+// a newline, so the result is appended rather than formatted around.
+func wrapAt(text string, width int, indent string) string {
+	var out strings.Builder
+	line := indent
+	for _, word := range strings.Fields(text) {
+		if len(line) > len(indent) && len(line)+1+len(word) > width {
+			out.WriteString(line + "\n")
+			line = indent
+		}
+		if len(line) > len(indent) {
+			line += " "
+		}
+		line += word
+	}
+	if len(line) > len(indent) {
+		out.WriteString(line + "\n")
+	}
+	return out.String()
+}
+
 // credentialsFromEnvironment collects whatever the person already has exported,
 // so the terminal runner needs no flags to use an existing cloud profile.
 func credentialsFromEnvironment(loaded *spec.Spec, environment string) map[string]string {

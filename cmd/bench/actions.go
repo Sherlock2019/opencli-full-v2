@@ -284,6 +284,12 @@ func actionsTrigger(ctx context.Context, approved bool) error {
 		}[step.Status]
 		fmt.Printf("    %s %-12s %s\n", symbol, step.ID, truncate(step.Detail, 62))
 	}
+	// Before the result, not after it. What this warns about has already
+	// happened by the time the result is read, and the point of saying it is
+	// that the next press is an informed one.
+	if result.Warning != "" {
+		fmt.Printf("\n  heads up\n%s", wrapAt(result.Warning, 68, "    "))
+	}
 	fmt.Printf("\n  %s\n", result.Message)
 	if result.ActionsURL != "" {
 		fmt.Printf("\n  %s\n", result.ActionsURL)

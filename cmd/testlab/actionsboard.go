@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/opencenter-cloud/opencli-testbench/internal/actionsetup"
+	"github.com/opencenter-cloud/opencli-testbench/internal/gitopsupdate"
+)
+
+// What GitHub found, on the same board as what this machine found.
+//
+// The two answers belong together. A developer asking "can I ship this" gets a
+// different answer from a laptop that has run eleven commands than from a CI
+// run that has run all of them on a clean machine, and until now the second
+// answer lived behind a button in another panel. The board states both and
+// says which is which.
+
+// actionsBoard is the shape the page reads.
+type actionsBoard struct {
+	// Configured is false when no repository has been connected yet. The page
+	// draws nothing at all in that case rather than an error: not having
+	// connected a repository is a normal state, not a fault.
+	Configured bool   `json:"configured"`
+	Repository string `json:"repository,omitempty"`
+	Runs       []struct {
+		Number   int    `json:"number"`
+		Title    string `json:"title"`
+		Outcome  string `json:"outcome"`
+		Commit   string `json:"commit"`
+		Branch   string `json:"branch"`
+		Age      string `json:"age"`
+		Duration string `json:"duration"`
+		URL      string `json:"url"`
+	} `json:"runs,omitempty"`
+	// Error is reported rather than swallowed. A board that silently shows no
+	// runs when the token expired is worse than one that says so.
+	Error string `json:"error,omitempty"`
+}
+
+// tokenOnce copies a saved token into the environment that actionsetup reads.
+//
+// actionsetup.api takes its token from the process environment, which is right
+// for a CLI invoked with one exported. The console holds it in the credentials
+// file instead, so it has to be put where that code looks. Done once, and only
+// when nothing has already set it, so an explicitly exported token still wins.
+var tokenOnce sync.Once
+
+func (c *console) actionsCredentials() (repository string, ok bool) {
+	saved := c.savedCredentials()
+
+	repository = strings.TrimSpace(saved["OPENCLI_ACTIONS_REPOSITORY"])
+	if repository == "" {
+		repository = strings.TrimSpace(os.Getenv("OPENCLI_ACTIONS_REPOSITORY"))
+	}
+	if repository == "" {
+		return "", false
+	}
+
+	tokenOnce.Do(func() {
+		if strings.TrimSpace(os.Getenv(gitopsupdate.EnvToken)) != "" {
+			return
+		}
+		token := strings.TrimSpace(saved["OPENCLI_ACTIONS_TOKEN"])
+		if token == "" {
+			return
+		}
+		_ = os.Setenv(gitopsupdate.EnvToken, token)
+	})
+	return repository, true
+}
+
+func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	board := actionsBoard{}
+	repository, ok := c.actionsCredentials()
+	if !ok {
+		_ = json.NewEncoder(w).Encode(board)
+		return
+	}
+	board.Configured = true
+	board.Repository = gitopsupdate.StripCredentials(repository)
+
+	// Short. This runs on every page render, and a board that blocks for a
+	// minute because GitHub is slow is a board nobody keeps open.
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	runs, err := actionsetup.ListRuns(ctx,
+		gitopsupdate.Config{Repository: repository}, c.redactor, 5)
+	if err != nil {
+		board.Error = c.redactor.String(err.Error())
+		_ = json.NewEncoder(w).Encode(board)
+		return
+	}
+
+	for _, run := range runs {
+		entry := struct {
+			Number   int    `json:"number"`
+			Title    string `json:"title"`
+			Outcome  string `json:"outcome"`
+			Commit   string `json:"commit"`
+			Branch   string `json:"branch"`
+			Age      string `json:"age"`
+			Duration string `json:"duration"`
+			URL      string `json:"url"`
+		}{
+			Number:   run.Number,
+			Title:    run.Title,
+			Outcome:  run.Outcome(),
+			Commit:   shortCommit(run.Commit),
+			Branch:   run.Branch,
+			Duration: durationWords(run.Seconds),
+			URL:      run.URL,
+		}
+		if !run.Started.IsZero() {
+			entry.Age = ageWords(time.Since(run.Started))
+		}
+		board.Runs = append(board.Runs, entry)
+	}
+	_ = json.NewEncoder(w).Encode(board)
+}
+
+func shortCommit(sha string) string {
+	sha = strings.TrimSpace(sha)
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+func durationWords(seconds int) string {
+	if seconds <= 0 {
+		return ""
+	}
+	if seconds < 60 {
+		return strconv.Itoa(seconds) + "s"
+	}
+	return strconv.Itoa(seconds/60) + "m " + strconv.Itoa(seconds%60) + "s"
+}
+
+func ageWords(since time.Duration) string {
+	switch {
+	case since < time.Minute:
+		return "just now"
+	case since < time.Hour:
+		return strconv.Itoa(int(since.Minutes())) + " min ago"
+	case since < 24*time.Hour:
+		return strconv.Itoa(int(since.Hours())) + "h ago"
+	}
+	return strconv.Itoa(int(since.Hours()/24)) + "d ago"
+}

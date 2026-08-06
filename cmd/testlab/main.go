@@ -269,6 +269,8 @@ func main() {
 	mux.HandleFunc("/api/credentials", c.handleCredentials)
 	mux.HandleFunc("/api/results.csv", c.handleCSV)
 	mux.HandleFunc("/api/results", c.handleResults)
+	// What GitHub found, beside what this machine found. See actionsboard.go.
+	mux.HandleFunc("/api/actions-board", c.handleActionsBoard)
 	mux.HandleFunc("/api/baseline", c.handleBaseline)
 	mux.HandleFunc("/api/emulation", c.handleEmulation)
 	mux.HandleFunc("/api/kind", c.handleKind)

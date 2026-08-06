@@ -177,30 +177,54 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 .listing h1 a{color:var(--fg);text-decoration:none}
 .listing h1 a:hover{color:var(--accent);text-decoration:underline}
 
-.listing .by{display:flex;gap:8px;align-items:center;margin-top:5px;font-size:13px}
+.listing .by{display:flex;gap:8px;align-items:center;margin-top:5px;font-size:13px;
+  flex-wrap:wrap}
+/* The big picture, living on the byline. Closed it is another item on the
+   line, so it loses the panel's own margin and border radius. Opened it claims
+   the whole row: the diagram and the table inside are unreadable in the
+   column a byline item would give them. */
+.listing .by .about{margin:0}
+.listing .by .about[open]{flex:1 0 100%;margin:9px 0 0}
 .listing .pub{color:var(--accent);font-weight:600;text-decoration:none}
 .listing .pub:hover,.listing .docs:hover{text-decoration:underline}
 .listing .docs{color:var(--fg2);text-decoration:none;font-size:12.5px}
 .listing .by .dot{color:var(--fg3)}
-.listing .build-id{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-  margin-top:10px;padding:10px 12px;border:1px solid var(--line);
-  border-left:4px solid var(--accent);border-radius:5px;background:var(--bg);
+/* Two lines: what is under test, then how to change it.
+
+   It was four rows and the loudest thing on the page — a 19px version, a 16px
+   repository, a label on its own line and the binary path on another. All of
+   it is a detail of this run, and it was set larger than the name of the
+   product and the description of what the bench does. Nothing was removed;
+   it is sized like the reference it is. */
+.listing .build-id{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin-top:10px;padding:7px 10px;border:1px solid var(--line);
+  border-left:3px solid var(--accent);border-radius:5px;background:var(--bg);
   font-family:var(--mono);color:var(--fg)}
-.listing .build-id .build-label{flex-basis:100%;font-family:var(--sans,system-ui);
-  font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
-.listing .build-id .build-version{font-size:19px;font-weight:800;color:var(--fg)}
-.listing .build-id .build-repo{font-size:16px;font-weight:750;color:var(--accent);
+.listing .build-id .build-label{font-family:var(--sans,system-ui);
+  font-size:8.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--accent);white-space:nowrap}
+.listing .build-id .build-version{font-size:13px;font-weight:800;color:var(--fg)}
+.listing .build-id .build-repo{font-size:11.5px;font-weight:700;color:var(--accent);
   text-decoration:none}
 .listing .build-id .build-repo:hover{text-decoration:underline}
-.listing .build-id .build-ref{font-size:13px;font-weight:700;color:var(--fg2)}
-.listing .build-id .build-binary{flex-basis:100%;font-size:11px;color:var(--fg3);
-  overflow-wrap:anywhere}
-.source-actions{margin-left:auto;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
-.source-actions select{min-width:150px;padding:7px 9px;border-radius:4px;background:var(--input-bg);
-  border:1px solid var(--input-line);color:var(--fg);font:600 12px var(--mono)}
-.source-actions button{padding:7px 12px;background:var(--accent);border-color:var(--accent);
-  color:#fff;font-weight:750;white-space:nowrap}
-.source-actions .source-state{font:11px var(--sans,system-ui);color:var(--fg2);min-width:58px}
+.listing .build-id .build-ref{font-size:10.5px;font-weight:700;color:var(--fg2)}
+/* Last on the line and the first to give way. It is the longest of the four
+   and the one least often read; truncating it keeps the line from wrapping
+   into the third row this change exists to remove. The full path stays in the
+   box's title attribute. */
+.listing .build-id .build-binary{margin-left:auto;font-size:10px;color:var(--fg3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34ch}
+/* The whole second line. It used to sit on the first one behind
+   margin-left:auto, which left the row to wrap wherever it ran out of width —
+   so the Install button landed on a line of its own and the controls read as
+   three unrelated groups instead of one. */
+.source-actions{flex-basis:100%;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.source-actions select{min-width:132px;padding:5px 8px;border-radius:4px;background:var(--input-bg);
+  border:1px solid var(--input-line);color:var(--fg);font:600 11px var(--mono)}
+.source-actions button{padding:5px 10px;background:var(--accent);border-color:var(--accent);
+  color:#fff;font-weight:750;white-space:nowrap;font-size:11.5px}
+.source-actions input{padding:5px 8px;font:600 11px var(--mono)}
+.source-actions .source-state{font:10.5px var(--sans,system-ui);color:var(--fg2);min-width:52px}
 /* "Load branches" only reads; it must not look like the button that changes
    the machine. */
 .source-actions button.ghost{background:transparent;border-color:var(--line);
@@ -208,9 +232,9 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 .source-actions button.ghost:hover:not(:disabled){background:var(--panel2);color:var(--fg)}
 /* The repository is the widest field because a fork URL is the longest thing
    typed on this page, and a box it does not fit in is a box you cannot check. */
-.source-actions .src-repo{flex:1 1 340px;min-width:240px}
-.source-actions .src-branch{min-width:170px}
-.source-actions .src-version{width:130px}
+.source-actions .src-repo{flex:1 1 300px;min-width:210px}
+.source-actions .src-branch{min-width:150px}
+.source-actions .src-version{width:104px}
 .source-actions .src-version:disabled{opacity:.45}
 .listing .tagline{margin:10px 0 0;color:var(--fg2);font-size:14px;line-height:1.5;
   max-width:74ch}
@@ -225,7 +249,12 @@ button.big{padding:9px 16px;font-size:13.5px;font-weight:600}
 /* The numbers that say how big this is, the way a listing shows installs
    and ratings. Every one is counted from the catalogue. */
 .stats{display:flex;gap:0;margin-top:18px;border:1px solid var(--line);
-  border-radius:10px;overflow:hidden;background:var(--bg)}
+  border-radius:10px;overflow:hidden;background:var(--bg);flex-wrap:wrap}
+/* The row's own name, across the top of it. Six large numbers directly above
+   the results band were read as results; they are the catalogue. */
+.stats .s-title{flex:1 0 100%;padding:6px 16px;border-bottom:1px solid var(--line);
+  font-size:9px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--fg3)}
 @media(max-width:760px){.stats{flex-wrap:wrap}}
 .stats .s{flex:1;min-width:0;padding:11px 16px;border-right:1px solid var(--line)}
 .stats .s:last-child{border-right:0}
@@ -436,7 +465,7 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .instl-out:empty{display:none}
 
 /* --- failure triage ---------------------------------------------------- */
-.tsum{margin:0 0 12px;padding:11px 14px;border-radius:6px;
+.tsum{margin:0 0 12px;padding:11px 14px;border-radius:7px;overflow:hidden;
   background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
 .tsum-build{display:flex;gap:9px;align-items:baseline;margin-bottom:9px;flex-wrap:wrap}
 .tsum-k{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
@@ -453,6 +482,114 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .tsum-cell.ok .tsum-n{color:#50D267}
 .tsum-cell.bad .tsum-n{color:#FA3C32}
 .tsum-cell.warn .tsum-n{color:#FFCB30}
+/* The board: can this build ship, where is it broken, what to do next — and
+   the same question answered again by GitHub underneath. Compact on purpose;
+   the whole point is that it is read in seconds, and a screen of counters is
+   not read at all. */
+/* The same blue banner Environment and GitHub Actions wear, bled to the panel
+   edges by the negative margins that cancel .tsum's padding. Three header
+   panels styled alike read as three sections; one of them styled as plain text
+   read as a stray heading somebody forgot to finish. */
+.tsum-board-t{margin:-11px -14px 13px;padding:14px 17px;
+  background:linear-gradient(90deg,#0A84FF,#1B7CFA);color:#fff;
+  font-size:16px;line-height:1.2;font-weight:850;letter-spacing:.09em;
+  text-transform:uppercase;box-shadow:0 3px 12px rgba(10,132,255,.22)}
+
+/* The two halves under it: marked with the same blue, at the weight of a
+   subsection rather than a banner, so the hierarchy is one board containing
+   two answers. */
+.tsum-head{display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;
+  margin:0 0 9px;padding:0 0 6px 9px;border-bottom:1px solid var(--line);
+  border-left:3px solid #0A84FF}
+.tsum-title{font-size:12px;font-weight:850;letter-spacing:.09em;text-transform:uppercase;
+  color:#69b7ff}
+/* Where the numbers came from. Two sets of results that can disagree need to
+   say which machine produced them, or the disagreement looks like a bug. */
+.tsum-from{font-size:10px;color:var(--fg3)}
+
+.tsum-hero{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:9px}
+.tsum-health{display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-width:92px;padding:7px 12px;border-radius:6px;border:1px solid var(--line);
+  background:#0d0d10}
+.tsum-health.ok{border-color:rgba(80,210,103,.5);background:rgba(80,210,103,.09)}
+.tsum-health.bad{border-color:rgba(250,60,50,.5);background:rgba(250,60,50,.09)}
+.tsum-health.warn{border-color:rgba(255,203,48,.5);background:rgba(255,203,48,.09)}
+.tsum-pct{font-size:25px;font-weight:800;line-height:1;color:var(--fg)}
+.tsum-health.ok .tsum-pct{color:#50D267}
+.tsum-health.bad .tsum-pct{color:#FA3C32}
+.tsum-health.warn .tsum-pct{color:#FFCB30}
+.tsum-hk{font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg2);
+  margin-top:3px}
+.tsum-heroright{flex:1 1 320px;min-width:260px}
+.tsum-verdict{font-size:14.5px;font-weight:750;color:var(--fg)}
+.tsum-verdict.ok{color:#50D267}
+.tsum-verdict.bad{color:#FA3C32}
+.tsum-verdict.warn{color:#FFCB30}
+.tsum-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.tsum-chip{font-size:10.5px;color:var(--fg2);background:#0d0d10;border:1px solid var(--line);
+  border-radius:3px;padding:2px 7px}
+.tsum-chip b{color:var(--fg);font-weight:750}
+.tsum-chip.ok b{color:#50D267}
+.tsum-chip.bad b{color:#FA3C32}
+.tsum-chip.warn b{color:#FFCB30}
+.tsum-chip.click{cursor:pointer}
+.tsum-chip.click:hover{border-color:#D1D1D6}
+
+.tsum-sec{margin-top:9px}
+.tsum-sk{font-size:9px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--fg3);margin-bottom:5px}
+.tsum-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:4px 14px}
+.tsum-bar{display:flex;gap:7px;align-items:center;font-size:10.5px}
+.tsum-bn{min-width:74px;color:var(--fg);font-weight:650}
+/* A drawn bar, not one made of block characters: at this size only a width can
+   show 82% and 98% as visibly different lengths. */
+.tsum-track{flex:1 1 60px;height:6px;border-radius:3px;background:#0d0d10;
+  border:1px solid var(--line);overflow:hidden}
+.tsum-fill{display:block;height:100%;background:var(--fg3)}
+.tsum-fill.ok{background:#50D267}
+.tsum-fill.bad{background:#FA3C32}
+.tsum-fill.warn{background:#FFCB30}
+.tsum-bp2{min-width:32px;text-align:right;font-weight:750;color:var(--fg2)}
+.tsum-bp2.ok{color:#50D267}
+.tsum-bp2.bad{color:#FA3C32}
+.tsum-bp2.warn{color:#FFCB30}
+.tsum-bd{color:var(--fg3);white-space:nowrap}
+
+.tsum-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:9px 20px}
+.tsum-top{display:flex;gap:8px;align-items:baseline;font-size:11px;padding:2px 0;cursor:pointer}
+.tsum-top:hover .tsum-topc{text-decoration:underline}
+.tsum-topn{min-width:20px;font-weight:800;text-align:right}
+.tsum-topn.bad{color:#FA3C32}
+.tsum-topn.warn{color:#FFCB30}
+.tsum-topc{font-family:var(--mono);color:var(--fg)}
+.tsum-tag{font-size:8.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+  color:#FA3C32;border:1px solid rgba(250,60,50,.5);border-radius:2px;padding:0 4px}
+.tsum-act{display:flex;gap:7px;font-size:11px;color:var(--fg2);padding:2px 0;line-height:1.4}
+.tsum-actn{flex:0 0 auto;font-weight:800;color:var(--vs-lightblue)}
+
+/* The GitHub half. Rows link out, because the next thing anybody wants after
+   reading a red one is the log. */
+/* Set off from the local half, because the whole point is that these are a
+   different machine's answer to the same question. */
+.tsum-ci{margin:13px -14px -11px;padding:12px 14px 13px;
+  border-top:1px solid var(--line);background:rgba(10,132,255,.05)}
+.tsum-ci-row{display:flex;gap:8px;align-items:baseline;font-size:10.5px;padding:2px 0;
+  text-decoration:none;color:var(--fg2)}
+.tsum-ci-row:hover .tsum-ci-title{text-decoration:underline;color:var(--fg)}
+.tsum-ci-dot{width:7px;height:7px;border-radius:50%;background:var(--fg3);flex:0 0 auto}
+.tsum-ci-dot.ok{background:#50D267}
+.tsum-ci-dot.bad{background:#FA3C32}
+.tsum-ci-dot.warn{background:#FFCB30}
+.tsum-ci-out{min-width:64px;font-weight:750;text-transform:uppercase;font-size:9px;
+  letter-spacing:.06em;color:var(--fg2)}
+.tsum-ci-out.ok{color:#50D267}
+.tsum-ci-out.bad{color:#FA3C32}
+.tsum-ci-out.warn{color:#FFCB30}
+.tsum-ci-sha{color:var(--vs-lightblue);font-size:10px}
+.tsum-ci-title{flex:1 1 200px;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.tsum-ci-meta{color:var(--fg3);white-space:nowrap}
+.tsum-ci-err,.tsum-ci-none{font-size:10.5px;color:var(--fg3)}
 .tsum-empty{font-size:11px;color:var(--fg2);padding:2px 0}
 .tsum-cell.click,.tri-break-r.click{cursor:pointer}
 .tsum-cell.click:hover{border-color:#D1D1D6}
@@ -990,8 +1127,23 @@ tr.colhead th.h-city{color:var(--c)}
           <a class="docs" href="https://docs.opencenter.dev/opencenter-cli/latest/index.html"
              target="_blank" rel="noopener noreferrer"
              title="openCenter CLI documentation">docs</a>
+
+          <!-- The big picture, on the byline beside the source and the docs.
+
+               It is the third thing of that kind — what openCenter is, rather
+               than anything this bench did — and it sits with them instead of
+               as a bar of its own under the header. Closed it is one more item
+               on the line; opened it takes the full width of the row, because
+               the diagram inside is unreadable in a byline-sized column. -->
+          <details class="about" id="about" open></details>
         </div>
-        <div class="build-id" id="ver" aria-label="OpenCLI build under test"></div>
+        <!-- What the thing does, and where it is running, directly under the
+             name — above the build box rather than below it.
+
+             Underneath, both were separated from the title by a panel about
+             something else: which CLI build is under test. That is a detail of
+             this run, and it was answering "which one" before anything had
+             said what the thing is. -->
         <p class="tagline">Runs every command this build of the CLI has, on every
           infrastructure type, in a throwaway sandbox — and tells you what broke,
           where, and what usually causes it.</p>
@@ -1000,6 +1152,8 @@ tr.colhead th.h-city{color:var(--c)}
           <span class="pill" id="gate"></span>
           <span class="pill" id="envcount"></span>
         </div>
+
+        <div class="build-id" id="ver" aria-label="OpenCLI build under test"></div>
       </div>
 
       <div class="actions">
@@ -1009,11 +1163,6 @@ tr.colhead th.h-city{color:var(--c)}
         <button id="theme" title="Switch between the dark and light theme">Theme</button>
       </div>
     </div>
-
-    <!-- The big picture, immediately under the name of the thing. What
-         openCenter is has to come before what this bench does to it; below
-         the numbers and the results band it read as an appendix. -->
-    <details class="about" id="about" open></details>
 
     <div class="stats" id="stats"></div>
 
@@ -1319,8 +1468,12 @@ function renderBuildIdentity() {
   const ref = [source.branch, source.commit && source.commit.slice(0, 12)]
     .filter(Boolean).join(" @ ");
   if (ref) box.append(el("span", "build-ref", ref));
-  box.append(sourceInstallControls(source));
+
+  // The binary path before the controls, not after them. The controls take a
+  // whole line, so anything appended after them starts a third — which is the
+  // row this layout exists to remove.
   if (source.binary) box.append(el("code", "build-binary", "Binary: " + source.binary));
+  box.append(sourceInstallControls(source));
   box.title = source.binary || "No openCenter CLI binary selected";
 }
 
@@ -2512,24 +2665,16 @@ async function renderTriage() {
     // It was one line of grey text, which is indistinguishable from nothing —
     // and being told a panel is there while seeing nothing is worse than the
     // panel being absent.
-    clear(band);
-    const head = el("div", "tsum-build");
-    head.append(el("span", "tsum-k", "Test results"));
-    head.append(el("span", "tsum-wait", "waiting for a run"));
-    band.append(head);
-    const grid = el("div", "tsum-grid");
-    for (const label of ["Executed", "Passed", "Failed", "Regressions",
-                         "Product defects", "Blocked", "Duration"]) {
-      const cell = el("div", "tsum-cell");
-      cell.append(el("div", "tsum-n", "—"));
-      cell.append(el("div", "tsum-l", label));
-      grid.append(cell);
-    }
-    appendEnvironmentStatusCells(grid, report.environment_statuses);
-    band.append(grid);
-    band.append(el("div", "tsum-envs",
-      "Press Run on any command and this fills in. Every failure is classified, "
-      + "and clicking a count jumps to it at the bottom of the page."));
+    // One board, in both states.
+    //
+    // There used to be a second layout here — a row of dashes over the old
+    // counters — so before anything had run the page showed something that was
+    // not the dashboard at all, and the dashboard appeared only once a command
+    // had been pressed. The board draws itself perfectly well with zeros: the
+    // health reads "—", the verdict says nothing has run, and the environment
+    // bars sit empty at their full width, which is a truer picture of the work
+    // ahead than seven dashes.
+    renderTriageBand(band, report);
 
     clear(panel).append(el("h2", "tri-h", "Test results"));
     panel.append(el("p", "tri-note",
@@ -2558,43 +2703,271 @@ function emptyResultDetails() {
   return grid;
 }
 
-function appendEnvironmentStatusCells(grid, statuses) {
-  for (const status of statuses || []) {
-    const total = Number(status.total) || 0;
-    const executed = Number(status.executed) || 0;
-    const passed = Number(status.passed) || 0;
-    const failed = Number(status.failed) || 0;
-    const blocked = Number(status.blocked) || 0;
-    const notRun = Math.max(0, total - executed);
-    const tone = failed ? " bad" : blocked ? " warn" : executed === total && total ? " ok" : "";
-    const cell = el("div", "tsum-cell tsum-env-cell" + tone);
-    cell.append(el("div", "tsum-n", executed + " / " + total));
-    cell.append(el("div", "tsum-l", status.name || status.id || "Environment"));
-    cell.append(el("div", "tsum-env-detail",
-      passed + " passed · " + failed + " failed · " + blocked + " blocked · " + notRun + " not run"));
-    grid.append(cell);
+
+// Can this build ship?
+//
+// The one question the band exists to answer, and the one it used not to. It
+// was eight counters and a per-environment rollup — inventory, not status. A
+// reader could see "109 commands, 4 environments, 3 failed" and still not know
+// whether to merge, what to fix, or whether the CLI or the environment was at
+// fault.
+//
+// Everything below is derived from the run that just happened. Nothing here
+// needs history the bench does not keep: there is no trend line, no flake
+// detection and no estimate of time-to-green, because a number invented for a
+// dashboard is worse than an empty space where one should be.
+function shipVerdict(summary) {
+  const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+  // Regressions first. A command that worked in the last build and fails in
+  // this one is the only failure that says the change under test broke it.
+  if (summary.regressions > 0) {
+    return { text: "Do not merge — " + plural(summary.regressions, "regression"), tone: "bad" };
   }
+  if (summary.product_defects > 0) {
+    return { text: "Not ready — " + plural(summary.product_defects, "product defect"), tone: "bad" };
+  }
+  if (summary.failed > 0) {
+    return { text: "Not ready — " + summary.failed + " failing", tone: "warn" };
+  }
+  if (!summary.executed) return { text: "Nothing has run", tone: "" };
+  if (summary.blocked > 0) {
+    return { text: "Ready — " + plural(summary.blocked, "command") + " blocked, none failing", tone: "warn" };
+  }
+  return { text: "Ready to merge", tone: "ok" };
+}
+
+// Which command is costing the most red. Fixing the top row is usually the
+// cheapest way to turn a page green, and that is invisible in a total.
+function topFailures(report, limit) {
+  const counts = new Map();
+  for (const failure of report.failures || []) {
+    const name = failure.command || "(unnamed)";
+    const seen = counts.get(name) || { command: name, count: 0, regression: false };
+    seen.count += 1;
+    if (failure.regression) seen.regression = true;
+    counts.set(name, seen);
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.command.localeCompare(b.command))
+    .slice(0, limit || 4);
+}
+
+// One environment red and the rest green is the signature of an infrastructure
+// problem, not a CLI one — and it is the difference between a wasted afternoon
+// reading CLI source and a look at a credential.
+function onlyFailingEnvironment(report) {
+  const ran = (report.environment_statuses || []).filter((e) => Number(e.executed) > 0);
+  const failing = ran.filter((e) => Number(e.failed) > 0);
+  if (ran.length >= 2 && failing.length === 1) {
+    return failing[0].name || failing[0].id || "";
+  }
+  return "";
+}
+
+// What to do next, in the order worth doing it.
+function nextActions(report) {
+  const summary = countedSummary(report.summary);
+  const actions = [];
+  const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
+  // Nothing run yet is a state with obvious next actions, and they are the two
+  // ways of running the bench rather than a placeholder apologising for empty
+  // numbers.
+  if (!summary.executed) {
+    return [
+      "Press Run on any command below. Every failure is classified, and clicking"
+        + " a count jumps straight to it.",
+      "Or connect a repository in the GitHub Actions panel above and let a CI run"
+        + " press all " + (summary.total || "of them") + " on a clean machine.",
+    ];
+  }
+
+  if (summary.regressions > 0) {
+    actions.push("Fix the " + plural(summary.regressions, "regression")
+      + " first — those commands passed before this build.");
+  }
+  const worst = topFailures(report, 1)[0];
+  if (worst && worst.count > 1) {
+    actions.push("Fix " + worst.command + " — it accounts for " + worst.count
+      + " of " + summary.failed + " failures on its own.");
+  }
+  const drift = onlyFailingEnvironment(report);
+  if (drift) {
+    actions.push("Only " + drift + " is failing — look at that environment before the CLI.");
+  }
+  if (summary.blocked > 0) {
+    actions.push("Unblock " + plural(summary.blocked, "command") + " — they never ran, so the verdict does not cover them.");
+  }
+  const notRun = Math.max(0, summary.total - summary.executed);
+  if (notRun > 0) {
+    actions.push("Run the remaining " + plural(notRun, "command") + " — this verdict only covers what ran.");
+  }
+  if (!actions.length) actions.push("Nothing outstanding. Everything that ran passed.");
+  return actions;
+}
+
+// The GitHub Actions half of the board.
+//
+// Asked for separately and drawn when it answers, so a slow or unreachable
+// GitHub delays nothing on the page. A board that blocks on a network call is
+// a board that appears broken every time the network is.
+async function refreshActionsBoard() {
+  const host = $("tsum-ci");
+  if (!host) return;
+  try {
+    const response = await fetch("/api/actions-board");
+    if (!response.ok) return;
+    renderActionsBoard(host, await response.json());
+  } catch (error) {
+    // Silent. This section is additional; the local results above it stand on
+    // their own, and an error banner for a panel nobody configured is noise.
+  }
+}
+
+function renderActionsBoard(host, board) {
+  clear(host);
+  // Nothing connected is a normal state, not a fault: draw nothing.
+  if (!board || !board.configured) return;
+
+  host.append(sectionHeading("GitHub Actions results",
+    "run on GitHub's machines, from " + (board.repository || "the connected repository")
+    + " — the full rail on a clean runner"));
+
+  if (board.error) {
+    host.append(el("div", "tsum-ci-err", "Could not read the runs: " + board.error));
+    return;
+  }
+  if (!board.runs || !board.runs.length) {
+    host.append(el("div", "tsum-ci-none",
+      "No runs yet. Press “Run a GitHub Actions test” in the panel above."));
+    return;
+  }
+
+  for (const run of board.runs) {
+    const tone = run.outcome === "success" ? "ok"
+      : run.outcome === "failure" ? "bad"
+      : run.outcome === "cancelled" ? "warn" : "";
+    const row = el(run.url ? "a" : "div", "tsum-ci-row");
+    if (run.url) {
+      row.href = run.url;
+      row.target = "_blank";
+      row.rel = "noopener noreferrer";
+    }
+    row.append(el("span", "tsum-ci-dot " + tone, ""));
+    row.append(el("span", "tsum-ci-out " + tone, run.outcome || "unknown"));
+    row.append(el("code", "tsum-ci-sha", run.commit || ""));
+    row.append(el("span", "tsum-ci-title", run.title || ""));
+    row.append(el("span", "tsum-ci-meta",
+      [run.branch, run.duration, run.age].filter(Boolean).join(" · ")));
+    host.append(row);
+  }
+}
+
+// A heading that says what the numbers under it are, and where they came from.
+//
+// The board carries two sets of results that can disagree: eleven commands run
+// on this laptop, and every command run on a clean GitHub runner. Disagreeing
+// numbers with no label are worse than either on its own.
+function sectionHeading(title, provenance) {
+  const head = el("div", "tsum-head");
+  head.append(el("span", "tsum-title", title));
+  head.append(el("span", "tsum-from", provenance));
+  return head;
+}
+
+// Every count read as a number, and a missing one read as zero.
+//
+// The board does arithmetic on these — a percentage, a not-run subtraction —
+// and a field the server did not send put "undefined regressions" and "NaN not
+// run" on screen. A dashboard that prints NaN is worse than one that prints
+// nothing, because it looks like a measurement.
+function countedSummary(summary) {
+  const raw = summary || {};
+  const count = (value) => Number(value) || 0;
+  return {
+    executed: count(raw.executed),
+    total: count(raw.total),
+    passed: count(raw.passed),
+    failed: count(raw.failed),
+    regressions: count(raw.regressions),
+    product_defects: count(raw.product_defects),
+    blocked: count(raw.blocked),
+    expected_failures: count(raw.expected_failures),
+    duration: raw.duration || "0s",
+    environments_affected: raw.environments_affected || [],
+  };
 }
 
 function renderTriageBand(band, report) {
   clear(band);
-  const summary = report.summary;
+  const summary = countedSummary(report.summary);
 
-  // Build identity first, because a result without the binary that produced
-  // it is not reproducible — and this band gets screenshotted into tickets.
+  // The name of the whole thing, above its two halves.
+  //
+  // It had none: the band opened straight into "Local results", so the section
+  // a reader was looking at was identified only by one of the two answers
+  // inside it.
+  band.append(el("h2", "tsum-board-t", "Test Results Summary"));
+
+  band.append(sectionHeading("Local results", summary.executed
+    ? "run on this machine, by the buttons below — only the commands actually pressed"
+    : "run on this machine, by the buttons below — nothing pressed yet"));
+
+  // --- can it ship ---------------------------------------------------------
+  const health = summary.executed
+    ? Math.round((summary.passed / summary.executed) * 100) : 0;
+  const verdict = shipVerdict(summary);
+
+  const hero = el("div", "tsum-hero");
+  const dial = el("div", "tsum-health " + verdict.tone);
+  // A dash, not 0%. Nothing has been run is not the same claim as everything
+  // that ran failed, and 0% in red says the second.
+  dial.append(el("div", "tsum-pct", summary.executed ? health + "%" : "—"));
+  dial.append(el("div", "tsum-hk", "build health"));
+  hero.append(dial);
+
+  const right = el("div", "tsum-heroright");
+  right.append(el("div", "tsum-verdict " + verdict.tone, verdict.text));
+
+  // The counters, kept — but as a line under the verdict rather than as the
+  // headline. They are the evidence for it, not the answer.
+  const chips = el("div", "tsum-chips");
+  for (const [label, value, tone, category] of [
+    ["passed", summary.passed, "ok", undefined],
+    ["failed", summary.failed, "bad", null],
+    ["regressions", summary.regressions, "bad", "Regression"],
+    ["product defects", summary.product_defects, "bad", "Product defect"],
+    ["blocked", summary.blocked, "warn", undefined],
+    ["not run", Math.max(0, summary.total - summary.executed), "", undefined],
+    ["took", summary.duration || "0s", "", undefined],
+  ]) {
+    const live = value !== 0 && value !== "0";
+    const chip = el("span", "tsum-chip" + (live && tone ? " " + tone : ""));
+    chip.append(el("b", null, String(value)));
+    chip.append(document.createTextNode(" " + label));
+    if (category !== undefined && live) {
+      chip.classList.add("click");
+      chip.title = "Jump to the failures";
+      chip.addEventListener("click", () => jumpToCategory(category));
+    }
+    chips.append(chip);
+  }
+  right.append(chips);
+  hero.append(right);
+  band.append(hero);
+
+  // Build identity, kept because this band gets screenshotted into tickets and
+  // a result without the binary that produced it is not reproducible. One line,
+  // not the headline it used to be.
   const build = el("div", "tsum-build");
-  build.append(el("span", "tsum-k", "Build under test"));
   for (const [key, value] of [
     ["version", report.build.version],
     ["commit", report.build.commit],
-    // Where it came from. A version on its own does not say which fork or
-    // branch produced it, and choosing a branch is the point.
     ["source", report.build.repo
       ? report.build.repo.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "")
         + " @ " + (report.build.branch || "main")
       : ""],
     ["platform", report.build.platform],
-    ["binary", report.build.binary],
   ]) {
     if (!value) continue;
     const pair = el("span", "tsum-bp");
@@ -2602,46 +2975,86 @@ function renderTriageBand(band, report) {
     pair.append(el("code", "tsum-v", value));
     build.append(pair);
   }
-  band.append(build);
+  if (build.children.length) band.append(build);
 
-  const cells = [
-    ["Executed", summary.executed + " / " + summary.total, ""],
-    ["Passed", String(summary.passed), summary.passed ? "ok" : ""],
-    ["Failed", String(summary.failed), summary.failed ? "bad" : ""],
-    // The two that mean openCenter is at fault, separated from the rest —
-    // this is the whole point of the band.
-    ["Regressions", String(summary.regressions), summary.regressions ? "bad" : ""],
-    ["Product defects", String(summary.product_defects), summary.product_defects ? "bad" : ""],
-    ["Expected", String(summary.expected_failures), ""],
-    ["Blocked", String(summary.blocked), ""],
-    // "08m 42s", not "522s". The server formats it, so the CSV and the page
-    // cannot disagree about it.
-    ["Duration", summary.duration || "0s", ""],
-  ];
-  const grid = el("div", "tsum-grid");
-  for (const [label, value, tone] of cells) {
-    const cell = el("div", "tsum-cell" + (tone ? " " + tone : ""));
-    cell.append(el("div", "tsum-n", value));
-    cell.append(el("div", "tsum-l", label));
-    // The counts that mean something is wrong take you to it.
-    const target = {
-      "Failed": null, "Regressions": "Regression",
-      "Product defects": "Product defect", "Environment": "Environment issue",
-    }[label];
-    if (target !== undefined && value !== "0") {
-      cell.classList.add("click");
-      cell.title = "Jump to the failures";
-      cell.addEventListener("click", () => jumpToCategory(target));
+  // --- where it is broken --------------------------------------------------
+  // Every environment the server reports, including ones with nothing in them
+  // yet. Filtering to those with commands hid Kind entirely on a fresh page,
+  // and an environment missing from the board reads as one that does not exist.
+  const environments = report.environment_statuses || [];
+  if (environments.length) {
+    const section = el("div", "tsum-sec");
+    section.append(el("div", "tsum-sk", "Environments"));
+    const bars = el("div", "tsum-bars");
+    for (const status of environments) {
+      const executed = Number(status.executed) || 0;
+      const passed = Number(status.passed) || 0;
+      const failed = Number(status.failed) || 0;
+      const total = Number(status.total) || 0;
+      const pct = executed ? Math.round((passed / executed) * 100) : 0;
+      const tone = failed ? "bad" : !executed ? "" : pct === 100 ? "ok" : "warn";
+
+      const row = el("div", "tsum-bar");
+      row.append(el("span", "tsum-bn", status.name || status.id || "environment"));
+      const track = el("span", "tsum-track");
+      const fill = el("span", "tsum-fill " + tone);
+      // Width, not a row of blocks: a bar drawn in characters cannot show 82%
+      // and 98% as different lengths at this size.
+      fill.setAttribute("style", "width:" + (executed ? pct : 0) + "%");
+      track.append(fill);
+      row.append(track);
+      row.append(el("span", "tsum-bp2 " + tone, executed ? pct + "%" : "—"));
+      row.append(el("span", "tsum-bd",
+        executed + "/" + total + (failed ? " · " + failed + " failed" : executed ? " · clean" : " · not run")));
+      bars.append(row);
     }
-    grid.append(cell);
+    section.append(bars);
+    band.append(section);
   }
-  appendEnvironmentStatusCells(grid, report.environment_statuses);
-  band.append(grid);
 
-  if (summary.environments_affected && summary.environments_affected.length) {
-    band.append(el("div", "tsum-envs",
-      "Environments affected: " + summary.environments_affected.join(", ")));
+  // --- what is broken, and what to do about it -----------------------------
+  const columns = el("div", "tsum-cols");
+
+  const worst = topFailures(report, 4);
+  if (worst.length) {
+    const box = el("div", "tsum-sec");
+    box.append(el("div", "tsum-sk", "Top failures"));
+    for (const entry of worst) {
+      const row = el("div", "tsum-top click");
+      row.append(el("span", "tsum-topn " + (entry.regression ? "bad" : "warn"), String(entry.count)));
+      row.append(el("span", "tsum-topc", entry.command));
+      if (entry.regression) row.append(el("span", "tsum-tag", "regression"));
+      row.title = "Jump to the failures";
+      row.addEventListener("click", () => jumpToCategory(entry.regression ? "Regression" : null));
+      box.append(row);
+    }
+    columns.append(box);
   }
+
+  const actions = el("div", "tsum-sec");
+  actions.append(el("div", "tsum-sk", "Next actions"));
+  let number = 0;
+  for (const action of nextActions(report)) {
+    number += 1;
+    const row = el("div", "tsum-act");
+    row.append(el("span", "tsum-actn", String(number)));
+    row.append(document.createTextNode(action));
+    actions.append(row);
+  }
+  columns.append(actions);
+  band.append(columns);
+
+  // The second results section, filled in asynchronously. Its host lives
+  // inside this band so the two sets of results read as one board.
+  //
+  // With an id, because refreshActionsBoard finds it by one. Built with a class
+  // alone, the lookup returned null and the whole GitHub section silently never
+  // appeared — the failure mode of an optional panel is that nobody can tell it
+  // is missing rather than broken.
+  const ci = el("div", "tsum-ci");
+  ci.id = "tsum-ci";
+  band.append(ci);
+  refreshActionsBoard();
 }
 
 function renderTriagePanel(panel, report) {
@@ -3022,6 +3435,11 @@ function renderStats() {
     node.append(el("div", "k", key));
     return node;
   };
+
+  // Named, because sitting unlabelled directly above the results it read as
+  // part of them — six large numbers that are not test outcomes at all. This
+  // row is what the bench *can* run; everything below it is what happened.
+  box.append(el("div", "s-title", "What this bench covers"));
 
   box.append(stat(commands.size, "commands"));
   box.append(stat(environments.length, "infrastructure types"));

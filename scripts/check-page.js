@@ -335,22 +335,67 @@ global.fetch = async (url) => ({
   // for every field rather than appearing only after a command finishes.
   const summary = byId("tsum").textContent;
   const detail = byId("triage").textContent;
-  for (const label of ["Executed", "Passed", "Failed", "Regressions",
-                       "Product defects", "Blocked", "Duration", "OpenStack", "Kind"]) {
-    if (summary.includes(label)) ok("empty results summary shows " + label);
-    else fail("empty results summary is missing " + label, summary);
+  // The board is the same board before and after the first run.
+  //
+  // There were two layouts here: a row of dashed counters before anything ran,
+  // and the dashboard afterwards — so the thing a newcomer saw first was the
+  // one thing that was not the dashboard. These assertions are what stops that
+  // coming back: every part of the board must be present with nothing run.
+  for (const label of ["Local results", "build health", "Environments",
+                       "Next actions", "passed", "failed", "regressions",
+                       "OpenStack", "Kind"]) {
+    if (summary.includes(label)) ok("the empty board still shows " + label);
+    else fail("the empty board is missing " + label, summary);
   }
-  // Six: the five journey commands plus the Actions one added above.
-  if (summary.includes("0 / 6") && summary.includes("0 passed") &&
-      summary.includes("0 failed") && summary.includes("6 not run")) {
-    ok("the results header shows command status per environment");
+  // Where the numbers came from. Two results sections that can disagree have
+  // to say which machine produced each.
+  if (summary.includes("run on this machine")) {
+    ok("the board says where the local numbers came from");
   } else {
-    fail("the results header is missing per-environment command status", summary);
+    fail("the board does not say where its numbers came from", summary);
   }
-  if (summary.includes("—") && summary.includes("waiting for a run")) {
-    ok("empty results summary uses dash placeholders");
+  // A dash, not 0%: nothing ran is not the same claim as everything failed.
+  if (summary.includes("—") && summary.includes("Nothing has run")) {
+    ok("an unrun board reads as unrun rather than as failing");
   } else {
-    fail("empty results summary has no waiting/dash state", summary);
+    fail("an unrun board does not distinguish itself from a failing one", summary);
+  }
+  // The board is named, and its GitHub half is reachable.
+  //
+  // The CI host was built with a class where the code that fills it looks up an
+  // id, so the lookup returned null and the entire GitHub Actions section never
+  // appeared — silently, because an optional panel that draws nothing looks the
+  // same as one nobody configured.
+  if (summary.includes("Test Results Summary")) {
+    ok("the board says what it is");
+  } else {
+    fail("the results board has no name", summary);
+  }
+  // Walked, not looked up: byId here creates whatever is asked for, so asking
+  // it would answer yes even when the board never appended the host at all —
+  // which is precisely the bug.
+  const findById = (node, wanted) => {
+    if (!node || typeof node !== "object") return null;
+    if (node.id === wanted) return node;
+    for (const child of node.children || []) {
+      const hit = findById(child, wanted);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  if (findById(byId("tsum"), "tsum-ci")) {
+    ok("the GitHub Actions half has a host the loader can find");
+  } else {
+    fail("the GitHub Actions section can never be filled in",
+      "refreshActionsBoard looks up #tsum-ci by id, and the board appended no such node");
+  }
+
+  // The two ways to run it, offered where the actions go.
+  if (summary.includes("Press Run on any command") &&
+      summary.includes("GitHub Actions panel")) {
+    ok("the empty board offers both ways to run the bench");
+  } else {
+    fail("the empty board does not say how to fill itself in", summary);
   }
   if (detail.includes("Test results") && detail.includes("Nothing has run yet")) {
     ok("the detailed Results section is visible before a run");

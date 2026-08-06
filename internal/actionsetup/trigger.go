@@ -29,6 +29,18 @@ import (
 // their history carries forever for a question answered in two minutes.
 const TriggerBranch = "automation/test-bench-trigger"
 
+// PreviousTrigger is what was already on the branch when this button was
+// pressed — the commit a previous press left there.
+type PreviousTrigger struct {
+	Commit  string `json:"commit"`
+	Subject string `json:"subject"`
+	When    string `json:"when,omitempty"`
+	Age     string `json:"age,omitempty"`
+	// Ours distinguishes a commit this button made from anything else that
+	// found its way onto the branch.
+	Ours bool `json:"ours"`
+}
+
 // TriggerResult is what happened.
 type TriggerResult struct {
 	Status     Status `json:"status"`
@@ -37,7 +49,10 @@ type TriggerResult struct {
 	Commit     string `json:"commit,omitempty"`
 	ActionsURL string `json:"actionsUrl,omitempty"`
 	Message    string `json:"message"`
-	Steps      []Step `json:"steps,omitempty"`
+	// Warning is said before the result, not instead of it. See triggerWarning.
+	Warning  string           `json:"warning,omitempty"`
+	Previous *PreviousTrigger `json:"previous,omitempty"`
+	Steps    []Step           `json:"steps,omitempty"`
 }
 
 // TriggerSteps are the phases, in order.
@@ -151,6 +166,8 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	}
 	parent, reused := remoteTip(ctx, repo, TriggerBranch)
 	if reused {
+		result.Previous = describeTip(ctx, repo, parent)
+		result.Warning = triggerWarning(result.Previous)
 		result.set(StepBranch, StepOK, TriggerBranch+" — already on the remote, committing onto it")
 	} else {
 		result.set(StepBranch, StepOK, TriggerBranch+" — new")
@@ -232,6 +249,79 @@ func remoteTip(ctx context.Context, repo *gitopsupdate.Repo, branch string) (str
 		return "", false
 	}
 	return strings.TrimSpace(sha), true
+}
+
+// triggerSubject is how a commit from this button is recognised later.
+const triggerSubject = "ci: trigger the openCenter Test Bench"
+
+// describeTip reads what is already sitting on the trigger branch.
+func describeTip(ctx context.Context, repo *gitopsupdate.Repo, sha string) *PreviousTrigger {
+	out, err := repo.Git(ctx, "show", "-s", "--format=%s%n%cI", sha)
+	if err != nil {
+		return nil
+	}
+	lines := strings.SplitN(strings.TrimSpace(out), "\n", 2)
+	previous := &PreviousTrigger{
+		Commit:  gitopsupdate.ShortSHA(sha),
+		Subject: strings.TrimSpace(lines[0]),
+	}
+	previous.Ours = strings.HasPrefix(previous.Subject, triggerSubject)
+	if len(lines) > 1 {
+		previous.When = strings.TrimSpace(lines[1])
+		if at, err := time.Parse(time.RFC3339, previous.When); err == nil {
+			previous.Age = humanAge(time.Since(at))
+		}
+	}
+	return previous
+}
+
+func humanAge(since time.Duration) string {
+	switch {
+	case since < time.Minute:
+		return "less than a minute ago"
+	case since < 2*time.Minute:
+		return "a minute ago"
+	case since < time.Hour:
+		return fmt.Sprintf("%d minutes ago", int(since.Minutes()))
+	case since < 2*time.Hour:
+		return "an hour ago"
+	case since < 24*time.Hour:
+		return fmt.Sprintf("%d hours ago", int(since.Hours()))
+	}
+	return fmt.Sprintf("%d days ago", int(since.Hours()/24))
+}
+
+// triggerWarning is the guardrail: what pressing this again costs.
+//
+// Not a refusal, and not a confirmation prompt. Pressing twice is a reasonable
+// thing to want — the first run may have been cancelled, or run against code
+// that has since changed. What is not reasonable is not being told the price,
+// which is specific and easy to miss: the workflow this bench installs sets
+//
+//	concurrency: { group: test-bench-<ref>, cancel-in-progress: true }
+//
+// Both commits land on the same ref, so a second push cancels the run still
+// going for the first. Somebody watching that run sees it die and reasonably
+// concludes CI is broken, when what happened is that they pressed the button
+// again while waiting.
+func triggerWarning(previous *PreviousTrigger) string {
+	if previous == nil {
+		return ""
+	}
+	if !previous.Ours {
+		return "the tip of " + TriggerBranch + " is not a commit from this button: " +
+			previous.Commit + " " + previous.Subject + ". This branch is scratch " +
+			"space owned by the Test Bench. The new commit goes on top; nothing " +
+			"already there is changed or lost."
+	}
+	when := previous.Age
+	if when == "" {
+		when = "earlier"
+	}
+	return "this branch already carries a trigger from " + when + " (" + previous.Commit +
+		"). The installed workflow cancels an in-progress run when a new commit " +
+		"arrives on the same branch, so if that run has not finished, this push " +
+		"ends it. The results that come back will be for the new commit only."
 }
 
 // commitEmpty records an empty commit on the checked-out branch. The first
