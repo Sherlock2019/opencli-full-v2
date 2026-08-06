@@ -36,6 +36,26 @@ on:
         required: false
         default: ""
         type: string
+      # Blank means "this repository", which is what a CI run of your own CLI
+      # wants. Fill it in to point the bench at any other repository — a fork, a
+      # colleague's branch, or an entirely different CLI — without editing this
+      # file. owner/name, an https:// URL or an ssh remote all work; the action
+      # normalises whichever you give.
+      cli_repository:
+        description: CLI repository to test. Blank uses this repository.
+        required: false
+        default: ""
+        type: string
+      gitops_repository:
+        description: GitOps repository to propose the update against
+        required: false
+        default: git@github.com:Sherlock2019/opencenter-my-cluster-gitops.git
+        type: string
+      gitops_kustomization_path:
+        description: Kustomization file to update in the GitOps repository
+        required: false
+        default: clusters/my-cluster/kustomization.yaml
+        type: string
       environment_mode:
         description: Test Bench environment
         required: true
@@ -79,19 +99,24 @@ jobs:
         id: bench
         uses: Sherlock2019/opencenterclitest-Simple@main
         with:
-          # This repository, at whichever ref triggered the run. github.sha
-          # rather than a branch name so a run always names the exact commit it
-          # tested.
-          opencenter_cli_repository: ${{ github.repository }}
+          # This repository by default, at whichever ref triggered the run —
+          # github.sha rather than a branch name, so a run always names the exact
+          # commit it tested. A push or pull_request supplies no inputs at all,
+          # so both fall back and CI behaves exactly as before.
+          opencenter_cli_repository: ${{ inputs.cli_repository || github.repository }}
           opencenter_cli_ref: ${{ inputs.ref || github.sha }}
 
           environment_mode: ${{ inputs.environment_mode || 'emulated' }}
           provider: ${{ inputs.provider || 'openstack' }}
 
-          # Where a passing build gets recorded.
-          gitops_repository: git@github.com:Sherlock2019/opencenter-my-cluster-gitops.git
+          # Where a passing build gets recorded. Overridable on a manual run.
+          gitops_repository: >-
+            ${{ inputs.gitops_repository
+                || 'git@github.com:Sherlock2019/opencenter-my-cluster-gitops.git' }}
           gitops_base_branch: main
-          gitops_kustomization_path: clusters/my-cluster/kustomization.yaml
+          gitops_kustomization_path: >-
+            ${{ inputs.gitops_kustomization_path
+                || 'clusters/my-cluster/kustomization.yaml' }}
           gitops_image_repository: ghcr.io/sherlock2019/opencenter-cli-test-bench
 
           # Publishing needs three things at once: a manual run, the box ticked,
@@ -103,6 +128,17 @@ jobs:
             ${{ github.event_name == 'workflow_dispatch'
                 && inputs.publish == true
                 && secrets.GITOPS_TOKEN || '' }}
+          # Only needed when gitops_repository is an ssh remote, which the
+          # default above is. An ssh remote cannot authenticate with a token, so
+          # without this the clone fails; set GITOPS_SSH_KEY, or switch the
+          # repository to owner/name and rely on the token alone.
+          gitops_ssh_key: >-
+            ${{ github.event_name == 'workflow_dispatch'
+                && inputs.publish == true
+                && secrets.GITOPS_SSH_KEY || '' }}
+          # ghcr.io accepts the job's own token for packages under this owner, so
+          # this needs no secret in the common case.
+          registry_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Report
         if: always()
@@ -114,6 +150,8 @@ jobs:
           echo "failed  : ${{ steps.bench.outputs.failed }}"
           echo "image   : ${{ steps.bench.outputs.image }}"
           echo "PR      : ${{ steps.bench.outputs.pull_request_url }}"
+          echo "call #  : ${{ steps.bench.outputs.invocation_sequence }} (this repo: ${{ steps.bench.outputs.invocation_from_repo }})"
+          echo "caller  : ${{ steps.bench.outputs.invocation_repository }} @ ${{ steps.bench.outputs.invocation_commit }}"
 
           # The step above already fails the job on a failing run. This exists
           # so the reason is legible in the log rather than only in an exit code.

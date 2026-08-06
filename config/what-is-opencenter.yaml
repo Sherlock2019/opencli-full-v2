@@ -1,4 +1,4 @@
-# The "What is openCenter" panel at the top of the page.
+# The "OpenCenter : the big picture" panel at the top of the page.
 #
 # The table is transcribed from the digital-city diagram, and it is the same
 # metaphor the command table's "like building a city" column already uses.
@@ -10,7 +10,7 @@
 # and it appears above this table; without it the table stands on its own and
 # nothing is broken. See `image` below for the paths that are tried.
 
-title: What is openCenter
+title: "OpenCenter : the big picture"
 lead: >-
   openCenter plans, deploys and supervises a Kubernetes platform the way a
   command centre runs a city — from the ground it is built on to the events

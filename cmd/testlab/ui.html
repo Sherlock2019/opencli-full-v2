@@ -201,6 +201,17 @@ code,pre,.mono{font-family:var(--mono);font-size:12px}
 .source-actions button{padding:7px 12px;background:var(--accent);border-color:var(--accent);
   color:#fff;font-weight:750;white-space:nowrap}
 .source-actions .source-state{font:11px var(--sans,system-ui);color:var(--fg2);min-width:58px}
+/* "Load branches" only reads; it must not look like the button that changes
+   the machine. */
+.source-actions button.ghost{background:transparent;border-color:var(--line);
+  color:var(--fg2);font-weight:600}
+.source-actions button.ghost:hover:not(:disabled){background:var(--panel2);color:var(--fg)}
+/* The repository is the widest field because a fork URL is the longest thing
+   typed on this page, and a box it does not fit in is a box you cannot check. */
+.source-actions .src-repo{flex:1 1 340px;min-width:240px}
+.source-actions .src-branch{min-width:170px}
+.source-actions .src-version{width:130px}
+.source-actions .src-version:disabled{opacity:.45}
 .listing .tagline{margin:10px 0 0;color:var(--fg2);font-size:14px;line-height:1.5;
   max-width:74ch}
 .listing .badges{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
@@ -617,9 +628,9 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .tri-clean-p{margin-top:7px;display:flex;flex-direction:column;gap:3px;
   font-family:var(--mono);font-size:10px;color:var(--fg2)}
 
-/* "What is openCenter": collapsed by default, because the fifth visit wants
-   the command table and not the introduction. */
-.about{margin:0 0 12px;border:1px solid var(--line,#2a2a2e);border-radius:6px;
+/* "OpenCenter : the big picture": the panel directly under the page title,
+   open by default and remembered closed. */
+.about{margin:0 0 14px;border:1px solid var(--line,#2a2a2e);border-radius:6px;
   background:var(--panel,#1b1b1f);padding:0}
 .about[open]{padding-bottom:12px}
 .about-t{cursor:pointer;user-select:none;padding:11px 14px;font-size:13px;
@@ -912,18 +923,17 @@ tr.colhead th.h-city{color:var(--c)}
       </div>
     </div>
 
+    <!-- The big picture, immediately under the name of the thing. What
+         openCenter is has to come before what this bench does to it; below
+         the numbers and the results band it read as an appendix. -->
+    <details class="about" id="about" open></details>
+
     <div class="stats" id="stats"></div>
 
     <!-- The band a developer reads first after a run. Hidden until something
          has been run, because a row of zeros above an untouched page is noise
          pretending to be information. -->
     <div class="tsum hidden" id="tsum"></div>
-
-
-    <!-- What the thing under test actually is, before the numbers about it.
-         Collapsed by default: someone returning for the fifth time wants the
-         command table, not the introduction. -->
-    <details class="about" id="about" open></details>
 
     <div class="strip" id="strip"></div>
 
@@ -1031,6 +1041,11 @@ tr.colhead th.h-city{color:var(--c)}
 
 const app = { data: null, env: null, outcomes: {}, output: {}, running: false,
   open: {} };
+
+// Where the OpenCLI comes from when nobody says otherwise. The same default
+// the server has in internal/source; repeated here so the field is filled in
+// before the first request rather than after it.
+const SOURCE_DEFAULT_REPO = "https://github.com/opencenter-cloud/openCenter-cli.git";
 
 const $ = (id) => document.getElementById(id);
 
@@ -1192,30 +1207,114 @@ function renderBuildIdentity() {
   box.title = source.binary || "No openCenter CLI binary selected";
 }
 
+// Which openCenter CLI is under test, and how to change it.
+//
+// Two ways in, and the branch picker decides which: with a branch chosen the
+// install script clones that repository and builds it, which is the only way
+// to test something unreleased; with "release" chosen it downloads the tag
+// named beside it. The repository is a field rather than a link because a fork
+// is the ordinary case — you test a change before it is merged, and it is not
+// in the main repository yet.
 function sourceInstallControls(source) {
   const controls = el("div", "source-actions");
-  const version = el("input", null);
+
+  const repo = el("input", "src-repo");
+  repo.type = "text";
+  repo.setAttribute("aria-label", "Git repository to install the OpenCLI from");
+  repo.placeholder = SOURCE_DEFAULT_REPO;
+  repo.value = source.repository || SOURCE_DEFAULT_REPO;
+  repo.title = "https://…, ssh://…, git://… or user@host:path";
+
+  const branch = el("select", "src-branch");
+  branch.setAttribute("aria-label", "Branch to clone and build");
+
+  const version = el("input", "src-version");
   version.type = "text";
   version.setAttribute("aria-label", "OpenCLI release tag to install");
   version.placeholder = "latest";
   version.value = source.branch && source.branch !== "main" ? source.branch : "latest";
+  // The tags this repository actually has, offered rather than remembered.
+  const tags = el("datalist");
+  tags.id = "src-tags";
+  version.setAttribute("list", "src-tags");
+
+  const load = el("button", "ghost", "Load branches");
+  load.type = "button";
+  load.title = "Ask that repository which branches and tags it has";
+
   const button = el("button", null, "Install OpenCLI");
   button.type = "button";
   const state = el("span", "source-state", "");
+
+  // "release" is the empty branch: the install script takes the download path
+  // when OPENCLI_BRANCH is empty, and the dropdown has to be able to say so.
+  const setBranches = (names, selected) => {
+    clear(branch);
+    const release = el("option", null, "release (no clone)");
+    release.value = "";
+    branch.append(release);
+    for (const name of names) {
+      const option = el("option", null, name);
+      option.value = name;
+      branch.append(option);
+    }
+    branch.value = selected && names.includes(selected) ? selected : "";
+    version.disabled = branch.value !== "";
+  };
+  setBranches([], "");
+
+  load.addEventListener("click", async () => {
+    const url = repo.value.trim() || SOURCE_DEFAULT_REPO;
+    load.disabled = true;
+    state.textContent = "Reading…";
+    try {
+      const response = await fetch("/api/source-branches?repo=" + encodeURIComponent(url));
+      if (!response.ok) {
+        state.textContent = (await response.text()).trim() || "Could not read that repository";
+        return;
+      }
+      const refs = await response.json();
+      setBranches(refs.branches || [], branch.value);
+      clear(tags);
+      for (const tag of refs.tags || []) {
+        const option = el("option");
+        option.value = tag;
+        tags.append(option);
+      }
+      state.textContent = refs.error
+        ? refs.error
+        : (refs.branches || []).length + " branches, " + (refs.tags || []).length + " tags";
+      state.title = refs.error || "";
+    } catch (error) {
+      state.textContent = "Could not read that repository";
+      state.title = String(error);
+    } finally {
+      load.disabled = false;
+    }
+  });
+  // A new repository invalidates the branch list it was read from.
+  repo.addEventListener("change", () => { setBranches([], ""); state.textContent = ""; });
+  branch.addEventListener("change", () => { version.disabled = branch.value !== ""; });
+
   button.addEventListener("click", async () => {
+    const cloning = branch.value !== "";
     button.disabled = true;
-    state.textContent = "Installing…";
+    state.textContent = cloning ? "Cloning and building…" : "Installing…";
     try {
       const response = await fetch("/api/run", {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           env: app.env, command: "prereq-opencenter", part: "install", args: "",
-          inputs: {OPENCLI_VERSION: version.value.trim() || "latest"},
+          inputs: {
+            OPENCLI_REPO: repo.value.trim() || SOURCE_DEFAULT_REPO,
+            OPENCLI_BRANCH: branch.value,
+            OPENCLI_VERSION: version.value.trim() || "latest",
+          },
         }),
       });
       const output = await response.text();
       if (output.includes("[exit 0")) {
-        state.textContent = "Installed";
+        state.textContent = cloning ? "Built and installed" : "Installed";
         app.data = await (await fetch("/api/catalogue")).json();
         renderBuildIdentity();
       } else {
@@ -1229,7 +1328,8 @@ function sourceInstallControls(source) {
       button.disabled = false;
     }
   });
-  controls.append(version, button, state);
+
+  controls.append(repo, load, branch, version, tags, button, state);
   return controls;
 }
 
@@ -1251,7 +1351,7 @@ const HOWTO = [
     detail: "CSV, top right. One row per run with the exit code, timing and diagnosis." },
 ];
 
-// renderAbout draws the "What is openCenter" panel.
+// renderAbout draws the "OpenCenter : the big picture" panel.
 //
 // The diagram is optional and the table is not. A console whose front page
 // depends on a picture nobody shipped would show a broken image icon to
@@ -1282,7 +1382,7 @@ function renderAbout(overview) {
   } catch (error) {}
   box.open = want;
 
-  box.append(el("summary", "about-t", overview.title || "What is openCenter"));
+  box.append(el("summary", "about-t", overview.title || "OpenCenter : the big picture"));
   if (overview.lead) box.append(el("p", "about-l", overview.lead));
 
   // The diagram: its own collapsible block, so it can be folded away without

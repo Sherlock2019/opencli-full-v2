@@ -13,6 +13,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -31,9 +32,30 @@ import (
 
 func main() {
 	if err := run(); err != nil {
+		var coded codedError
+		if errors.As(err, &coded) {
+			// A distinct status, so a workflow can branch on the reason rather
+			// than on the wording of a log line.
+			fmt.Fprintln(os.Stderr, "bench:", coded.message)
+			os.Exit(coded.code)
+		}
 		fmt.Fprintln(os.Stderr, "bench:", err)
 		os.Exit(1)
 	}
+}
+
+// codedError carries a specific exit status out through the ordinary error
+// return, so no command has to call os.Exit from halfway down a call stack and
+// skip the deferred cleanup on its way out.
+type codedError struct {
+	code    int
+	message string
+}
+
+func (e codedError) Error() string { return e.message }
+
+func exitWith(code int, message string) error {
+	return codedError{code: code, message: message}
 }
 
 func run() error {
@@ -81,6 +103,10 @@ func run() error {
 		return commandToolsCheck(ctx, loaded, dropWord(args, "check"))
 	case "credentials":
 		return commandCredentialsCheck(ctx, loaded, dropWord(args, "check"))
+	case "gitops":
+		return commandGitOps(ctx, root, args)
+	case "trace":
+		return commandTrace(root, args)
 	case "report":
 		return commandReport(root, args)
 	case "runs":
@@ -121,6 +147,15 @@ func usage() {
   bench runs                list previous runs
   bench report <run-id>     print a previous run's report
   bench cleanup <run-id>    show what a run left behind and how to remove it
+
+  bench gitops preflight    whether the last run may be promoted
+  bench gitops preview      prepare the GitOps change; push nothing
+  bench gitops update --approve
+                            commit, push and open a pull request
+
+  bench trace record        record this CI invocation in the ledger
+  bench trace count         how many times, and from which repositories
+  bench trace list          the most recent invocations
 
   bench run --env <id>      advanced: one environment, any selection of checks
   bench list                advanced: environments, checks, checklist coverage

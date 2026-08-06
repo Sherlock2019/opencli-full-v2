@@ -10,8 +10,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The "What is openCenter" panel: the digital-city diagram and the table that
-// goes with it.
+// The "OpenCenter : the big picture" panel: the digital-city diagram and the
+// table that goes with it.
 //
 // The table is data rather than markup because it is the same metaphor the
 // command table's "like building a city" column uses, and two copies of a

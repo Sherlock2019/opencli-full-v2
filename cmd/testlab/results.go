@@ -122,6 +122,13 @@ func (c *console) sourceOf() (string, string) {
 					if input.Default != "" {
 						release = input.Default
 					}
+				case "OPENCLI_REPO":
+					// The same rule as the release: the field decides, so the
+					// repository box opens on the one this bench is configured
+					// to test rather than on the default.
+					if input.Default != "" {
+						repo = input.Default
+					}
 				}
 			}
 		}

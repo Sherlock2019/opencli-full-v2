@@ -30,7 +30,10 @@ branding:
 inputs:
   # ---- what to test -------------------------------------------------------
   opencenter_cli_repository:
-    description: openCenter CLI repository to test
+    description: >-
+      openCenter CLI repository to test. owner/name, an https:// URL or an
+      ssh remote — all three are accepted and normalised to owner/name, which
+      is the only form actions/checkout takes.
     required: false
     default: Sherlock2019/openCenter-cli-testDzoan
   opencenter_cli_ref:
@@ -102,6 +105,23 @@ inputs:
       repository. Only needed when publish is true. Never echoed.
     required: false
     default: ""
+  gitops_ssh_key:
+    description: >-
+      Private deploy key, when gitops_repository is an ssh remote
+      (git@github.com:owner/name.git). An ssh remote cannot authenticate with a
+      token, so without this a run using one fails at clone. Opening the pull
+      request still needs gitops_token — the API has no ssh equivalent.
+    required: false
+    default: ""
+  registry_token:
+    description: >-
+      Token for pushing the image to the registry. Defaults to gitops_token,
+      then to the job's github.token, which is what ghcr.io wants when publishing
+      under the calling repository's owner. Separate from gitops_token because
+      pushing a package and writing to a delivery repository are different
+      permissions that are not always held by the same credential.
+    required: false
+    default: ""
 
 outputs:
   result:
@@ -128,6 +148,38 @@ outputs:
   update_branch:
     description: The branch pushed, when one was pushed
     value: ${{ steps.gitops.outputs.update_branch }}
+  # Exposed so a caller can branch on the promotion without grepping the log.
+  # blocked and failed are deliberately different values: blocked means the run
+  # was not good enough to promote, failed means the promotion machinery broke,
+  # and a caller that retries should only retry the second.
+  gitops_status:
+    description: >-
+      passed, preview, blocked, failed, not_configured or
+      pull_request_created
+    value: ${{ steps.gitops.outputs.gitops_status }}
+  gitops_eligible:
+    description: Whether the run cleared the promotion gate
+    value: ${{ steps.gitops.outputs.gitops_eligible }}
+  gitops_evidence:
+    description: Evidence document published with the update, when one was written
+    value: ${{ steps.gitops.outputs.gitops_evidence }}
+
+  # The call itself, for whoever is counting how much this integration is used.
+  invocation_sequence:
+    description: Which call this was, across every repository in the ledger
+    value: ${{ steps.trace.outputs.invocation_sequence }}
+  invocation_total:
+    description: Total recorded calls to the Test Bench
+    value: ${{ steps.trace.outputs.invocation_total }}
+  invocation_from_repo:
+    description: Recorded calls from the repository that triggered this one
+    value: ${{ steps.trace.outputs.invocation_from_repo }}
+  invocation_repository:
+    description: The repository whose workflow called the Test Bench
+    value: ${{ steps.trace.outputs.invocation_repository }}
+  invocation_commit:
+    description: The commit that triggered this call
+    value: ${{ steps.trace.outputs.invocation_commit }}
 
 runs:
   using: composite
@@ -158,13 +210,112 @@ runs:
         go build -o bin/testlab ./cmd/testlab
         if [[ -d cmd/bench ]]; then go build -o bin/bench ./cmd/bench; fi
 
+    # actions/checkout takes owner/name and nothing else — an https:// URL or an
+    # ssh remote fails there with "repository not found", which reads like a typo
+    # rather than a format problem and costs an afternoon. Both are perfectly
+    # reasonable things to paste (they are what `git clone` accepts, and what the
+    # gitops_repository input accepts), so they are normalised here instead of
+    # refused.
+    #
+    # The same three spellings internal/gitopsupdate.Slug() accepts, on purpose:
+    # one rule for repository names across the whole action.
+    - name: Resolve the CLI repository
+      id: cli
+      shell: bash
+      env:
+        RAW: ${{ inputs.opencenter_cli_repository }}
+      run: |
+        set -euo pipefail
+        value="${RAW:-}"
+        value="${value%/}"
+        value="${value%.git}"
+
+        case "$value" in
+          git@*:*)  value="${value#*:}" ;;          # git@github.com:owner/name
+          *://*)    value="${value#*://}"           # https://host/owner/name
+                    value="${value#*/}" ;;          # drop the host
+        esac
+
+        # The last two segments, so a GitHub Enterprise path with a longer prefix
+        # still resolves to owner/name.
+        #
+        # Only when there is a separator left. Without this guard a bare word
+        # takes the ##/%% expansions on a string containing no slash, both return
+        # it whole, and "testDzoan" becomes "testDzoan/testDzoan" — which then
+        # satisfies the regex below and fails much later as a missing repository.
+        slug="$value"
+        case "$value" in
+          */*)
+            name="${value##*/}"
+            rest="${value%/*}"
+            owner="${rest##*/}"
+            slug="${owner}/${name}"
+            ;;
+        esac
+
+        if [[ ! "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+          echo "::error::opencenter_cli_repository='${RAW}' is not owner/name, an https:// URL or an ssh remote."
+          exit 2
+        fi
+        echo "slug=${slug}" >> "$GITHUB_OUTPUT"
+        echo "testing ${slug}"
+
+    # The ledger has to outlive the runner or the count restarts at 1 every job.
+    # A cache rather than an artifact: artifacts cannot be read back by a later
+    # run without an API call and a token, and this needs no permission at all.
+    #
+    # restore-keys makes it cumulative — each run saves under a key containing
+    # its own run id, and the next run restores the newest matching prefix. A
+    # single fixed key would be written once and never updated.
+    - name: Restore the invocation ledger
+      uses: actions/cache/restore@v4
+      with:
+        path: .opencenter-test-bench/artifacts/invocations.jsonl
+        key: opencli-bench-invocations-${{ github.repository }}-${{ github.run_id }}
+        restore-keys: |
+          opencli-bench-invocations-${{ github.repository }}-
+          opencli-bench-invocations-
+
+    # Recorded before anything is tested, so a call whose run then fails is still
+    # counted. The question this answers — how often, and by whom — is about the
+    # integration, not about whether any one run passed.
+    - name: Record this invocation
+      id: trace
+      shell: bash
+      working-directory: .opencenter-test-bench
+      run: |
+        set -o pipefail
+        if [[ -x bin/bench ]]; then
+          bin/bench trace record
+        else
+          echo "::warning::bin/bench is not built, so this call was not recorded."
+        fi
+
     - name: Checkout the openCenter CLI
       uses: actions/checkout@v4
       with:
-        repository: ${{ inputs.opencenter_cli_repository }}
+        repository: ${{ steps.cli.outputs.slug }}
         ref: ${{ inputs.opencenter_cli_ref }}
         token: ${{ inputs.opencenter_cli_token || github.token }}
         path: .opencenter-cli
+
+    # A second toolchain, from the CLI's own go.mod rather than the bench's.
+    #
+    # The two are not the same version and there is no reason they should be:
+    # the bench declares go 1.24, the CLI under test declares 1.26.4, and a CLI
+    # is entitled to require a newer Go than the harness testing it. Building it
+    # with the bench's toolchain fails at "go.mod requires go >= 1.26.4", which
+    # names the CLI's file and so reads as a problem with the CLI rather than
+    # with the harness that chose the compiler.
+    #
+    # Ordered after the bench is already built, so switching the toolchain
+    # underneath costs nothing — everything later runs the compiled binary.
+    - name: Set up Go for the CLI
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: .opencenter-cli/go.mod
+        cache: true
+        cache-dependency-path: .opencenter-cli/go.sum
 
     - name: Build the openCenter CLI
       shell: bash
@@ -205,22 +356,20 @@ runs:
         version="$("${OPENCLI_BIN}" version 2>/dev/null | head -1 || echo unknown)"
         echo "cli_version=${version}" >> "$GITHUB_OUTPUT"
 
+        # A hard failure, not a skip. bin/bench is built two steps above, so its
+        # absence means that build failed — and a green run that tested nothing
+        # is the one outcome this action must never produce.
         if [[ ! -x bin/bench ]]; then
-          echo "::warning::The headless runner is not implemented yet."
-          echo "This action builds the bench and the CLI and reports the version."
-          echo "Running the stages headlessly needs bin/bench; see"
-          echo "docs/github-actions-gitops.md for what remains."
-          {
-            echo "result=skipped"
-            echo "passed=0"
-            echo "failed=0"
-          } >> "$GITHUB_OUTPUT"
-          exit 0
+          echo "::error::bin/bench was not built, so no stage ran."
+          echo "result=error" >> "$GITHUB_OUTPUT"
+          exit 1
         fi
 
+        # The environment mode travels in OPENCLI_ENV_MODE, above, rather than on
+        # the command line: `run full` has no --environment flag and passing one
+        # aborts at flag parsing before a single stage runs.
         set +e
         bin/bench run full --source "${{ github.workspace }}/.opencenter-cli" \
-          --environment "${{ inputs.environment_mode }}" \
           --provider "${{ inputs.provider }}" 2>&1 | tee bench-output.log
         code=${PIPESTATUS[0]}
         set -e
@@ -251,6 +400,10 @@ runs:
       if: steps.bench.outputs.result == 'pass'
       shell: bash
       working-directory: .opencenter-test-bench
+      env:
+        # Through the environment, never inline: a secret interpolated into a
+        # command line lands in the process list and in any trace of the shell.
+        REGISTRY_TOKEN: ${{ inputs.registry_token || inputs.gitops_token || github.token }}
       run: |
         set -euo pipefail
         tag="${{ inputs.gitops_image_tag }}"
@@ -269,12 +422,17 @@ runs:
           exit 0
         fi
         docker build -t "${reference}" .
-        if [[ "${{ inputs.publish }}" != "true" || -z "${{ inputs.gitops_token }}" ]]; then
+
+        # Its own credential, falling back so the common case needs no input at
+        # all: ghcr.io accepts the job's github.token for packages under the
+        # calling repository's owner.
+        registry_token="${REGISTRY_TOKEN:-}"
+        if [[ "${{ inputs.publish }}" != "true" || -z "${registry_token}" ]]; then
           echo "::notice::Image built, not pushed."
           echo "pushed=false" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        echo "${{ inputs.gitops_token }}" | docker login ghcr.io \
+        echo "${registry_token}" | docker login ghcr.io \
           -u "${GITHUB_ACTOR}" --password-stdin
         docker push "${reference}"
         echo "pushed=true" >> "$GITHUB_OUTPUT"
@@ -284,23 +442,42 @@ runs:
       if: steps.bench.outputs.result == 'pass'
       shell: bash
       working-directory: .opencenter-test-bench
+      # These are the names internal/gitopsupdate actually reads — see the Env
+      # block in internal/gitopsupdate/config.go. A near-miss here is silent: the
+      # variable is set, nothing reads it, the stage falls back to its default
+      # repository and the token is simply absent.
       env:
         # Defaults to the repository calling this action, which is the common
         # case when a GitOps repository runs it against itself.
-        OPENCLI_GITOPS_REPOSITORY: ${{ inputs.gitops_repository || github.repository }}
-        OPENCLI_GITOPS_BASE_BRANCH: ${{ inputs.gitops_base_branch }}
-        OPENCLI_GITOPS_MANIFEST_PATH: ${{ inputs.gitops_manifest_path }}
-        OPENCLI_GITOPS_KUSTOMIZATION_PATH: ${{ inputs.gitops_kustomization_path }}
-        OPENCLI_GITOPS_CONTAINER_NAME: ${{ inputs.gitops_container_name }}
-        OPENCLI_GITOPS_IMAGE_REPOSITORY: ${{ inputs.gitops_image_repository }}
-        OPENCLI_GITOPS_IMAGE_TAG: ${{ steps.image.outputs.tag }}
-        OPENCLI_GITOPS_TOKEN: ${{ inputs.gitops_token }}
+        OPENCLI_GIT_REPOSITORY: ${{ inputs.gitops_repository || github.repository }}
+        OPENCLI_GIT_BASE_BRANCH: ${{ inputs.gitops_base_branch }}
+        # One path, not two. The updater reads a kustomization.yaml with an
+        # images: block or a Deployment, and works out which from the file it is
+        # given, so the kustomization input wins when both are supplied.
+        OPENCLI_GIT_MANIFEST_PATH: >-
+          ${{ inputs.gitops_kustomization_path || inputs.gitops_manifest_path }}
+        OPENCLI_GIT_CONTAINER_NAME: ${{ inputs.gitops_container_name }}
+        OPENCLI_IMAGE_REPOSITORY: ${{ inputs.gitops_image_repository }}
+        OPENCLI_IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        OPENCLI_GIT_TOKEN: ${{ inputs.gitops_token }}
+        # Read by internal/gitopsupdate/repository.go, which writes it to a file
+        # inside the sandbox and points GIT_SSH_COMMAND at it — the key never
+        # reaches a command line. Required when the repository is an ssh remote,
+        # ignored otherwise.
+        OPENCLI_GIT_SSH_KEY: ${{ inputs.gitops_ssh_key }}
         OPENCLI_GITOPS_ALLOW_WARNINGS: ${{ inputs.allow_warnings }}
-        # Both conditions, not either. A token present by accident must not be
-        # enough, and neither must a flag set by someone who cannot supply one.
+        OPENCLI_GIT_CREATE_PR: ${{ inputs.publish }}
+        # Both conditions, not either. A credential present by accident must not
+        # be enough, and neither must a flag set by someone who cannot supply
+        # one.
+        #
+        # Either credential opens the gate, because either one can push: a token
+        # over https, a deploy key over ssh. They are not equivalent afterwards —
+        # only the token can open the pull request, and a key-only run stops
+        # after the push and says so rather than failing.
         OPENCLI_ALLOW_GITOPS_UPDATE: >-
           ${{ inputs.publish == 'true'
-              && inputs.gitops_token != ''
+              && (inputs.gitops_token != '' || inputs.gitops_ssh_key != '')
               && steps.image.outputs.pushed == 'true'
               && '1' || '0' }}
       run: |
@@ -309,12 +486,48 @@ runs:
           echo "::warning::Stage 11 needs the headless runner and a completed run."
           exit 0
         fi
+
+        # Printed first, so a workflow that ends up proposing nothing shows which
+        # settings reached the runner. No secret is printed; the token appears as
+        # token_present only.
+        bin/bench gitops config || true
+
+        set +e
         if [[ "${OPENCLI_ALLOW_GITOPS_UPDATE}" == "1" ]]; then
           bin/bench gitops update "${{ steps.bench.outputs.run_id }}" --approve
+          code=$?
+          mode=update
         else
           echo "::notice::Preview only — no branch pushed and no pull request opened."
           bin/bench gitops preview "${{ steps.bench.outputs.run_id }}"
+          code=$?
+          mode=preview
         fi
+        set -e
+
+        # 0 ok · 2 configuration · 3 not eligible · 4 approval missing
+        # 5 git failed · 6 pull request failed
+        [[ ${code} -eq 0 ]] && exit 0
+
+        # Whether this fails the job depends on what was asked for, and the split
+        # is the rule stage 11 exists to protect: a functional verdict about the
+        # CLI must not be moved by whether a delivery pull request opened.
+        #
+        # A preview touches no remote and nobody asked it for a deliverable, so
+        # its failure says nothing about the CLI and must not repaint a green run
+        # red. The status is on the step output either way, for a caller that does
+        # want to act on it.
+        #
+        # An approved update is the opposite case. The caller set publish, supplied
+        # a token and asked for a pull request; not getting one is a failure of the
+        # thing they asked for, and swallowing it would leave an image pushed with
+        # nothing proposing it be deployed.
+        if [[ "${mode}" == "preview" ]]; then
+          echo "::warning::The GitOps preview did not complete (exit ${code}). The test result stands."
+          exit 0
+        fi
+        echo "::error::The GitOps update failed (exit ${code}); no pull request was opened."
+        exit "${code}"
 
     - name: Summarise
       if: always()
@@ -325,6 +538,10 @@ runs:
           echo
           echo "| Field | Value |"
           echo "|---|---|"
+          echo "| Called by | \`${{ steps.trace.outputs.invocation_repository || github.repository }}\` |"
+          echo "| Commit | \`${{ steps.trace.outputs.invocation_commit || github.sha }}\` |"
+          echo "| When | \`${{ steps.trace.outputs.invocation_date }} ${{ steps.trace.outputs.invocation_time }}\` |"
+          echo "| Call # | \`${{ steps.trace.outputs.invocation_sequence || '?' }}\` (this repo: \`${{ steps.trace.outputs.invocation_from_repo || '?' }}\`, all: \`${{ steps.trace.outputs.invocation_total || '?' }}\`) |"
           echo "| Result | \`${{ steps.bench.outputs.result || 'unknown' }}\` |"
           echo "| CLI | \`${{ inputs.opencenter_cli_repository }}@${{ inputs.opencenter_cli_ref }}\` |"
           echo "| Version | \`${{ steps.bench.outputs.cli_version || 'unknown' }}\` |"
@@ -333,10 +550,32 @@ runs:
           echo "| Environment | \`${{ inputs.environment_mode }} / ${{ inputs.provider }}\` |"
           echo "| Image | \`${{ steps.image.outputs.reference || 'not built' }}\` |"
           echo "| Published | \`${{ steps.image.outputs.pushed || 'false' }}\` |"
+          echo "| GitOps | \`${{ steps.gitops.outputs.gitops_status || 'did not run' }}\` |"
+          echo
+
+          # The pull request is the stage's whole deliverable, so it gets a line
+          # of its own rather than a cell — a URL in a table column is the thing
+          # people copy wrongly.
+          if [[ -n "${{ steps.gitops.outputs.pull_request_url }}" ]]; then
+            echo "**Pull request:** ${{ steps.gitops.outputs.pull_request_url }}"
+          elif [[ -n "${{ steps.gitops.outputs.update_branch }}" ]]; then
+            echo "Branch \`${{ steps.gitops.outputs.update_branch }}\` was pushed; no pull request was opened."
+          else
+            echo "No GitOps change was proposed."
+          fi
           echo
           echo "The Test Bench does not deploy. A pull request is the approval;"
           echo "Flux reconciles only after it is merged."
         } >> "$GITHUB_STEP_SUMMARY"
+
+    # Saved even when the run failed — a failed run is still a call, and the
+    # count would be wrong if only passing ones were kept.
+    - name: Save the invocation ledger
+      if: always()
+      uses: actions/cache/save@v4
+      with:
+        path: .opencenter-test-bench/artifacts/invocations.jsonl
+        key: opencli-bench-invocations-${{ github.repository }}-${{ github.run_id }}
 
     - name: Upload the evidence
       if: always()

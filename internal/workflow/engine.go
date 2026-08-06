@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/opencenter-cloud/opencli-testbench/internal/checks"
+	"github.com/opencenter-cloud/opencli-testbench/internal/gitopsupdate"
 	"github.com/opencenter-cloud/opencli-testbench/internal/preflight"
 	"github.com/opencenter-cloud/opencli-testbench/internal/redact"
 	"github.com/opencenter-cloud/opencli-testbench/internal/registry"
@@ -102,6 +103,16 @@ type Run struct {
 	Blocked int `json:"blocked"`
 	Skipped int `json:"skipped"`
 	NotRun  int `json:"not_run"`
+
+	// GitOps is the promotion stage's outcome, when it ran. Nil means the stage
+	// did not run at all — which the reports keep distinct from a stage that ran
+	// and proposed nothing, because those are different things to a reader.
+	//
+	// Not counted in Passed/Failed and deliberately outside OK(): a functional
+	// verdict about the CLI must never be moved by whether a delivery pull
+	// request opened. That is the rule the stage exists to protect, and the
+	// cheapest place to protect it is by not mixing the numbers.
+	GitOps *gitopsupdate.Result `json:"gitopsUpdate,omitempty"`
 }
 
 // OK reports whether every executed module passed and nothing was left
@@ -770,6 +781,40 @@ func (e *Engine) save() {
 
 // Redactor exposes the run's redactor so the report writer uses the same one.
 func (e *Engine) Redactor() *redact.Redactor { return e.redactor }
+
+// RecordGitOps attaches a promotion outcome to a run already saved on disk.
+//
+// The headless path needs this and save() cannot serve it: save() is a method
+// on the Engine over the Engine's own in-memory run, and `bench gitops` runs in
+// a process that shares neither. Without a writer the GitOps field is set by
+// nobody, so `bench gitops status` can only ever answer "nothing recorded" and
+// the evidence the action uploads never says a pull request was opened.
+//
+// Read-modify-write over the whole document rather than a patch: run.json is a
+// single file, the run that produced it exited long ago, and the promotion is
+// the only writer left, so there is nothing to race.
+//
+// Redacted on the way out like every other artefact. The result is already
+// credential-stripped by the package that built it, which makes this the second
+// guard rather than the only one — and the second guard is the one that still
+// holds when somebody adds a field to Result later.
+func RecordGitOps(path string, result *gitopsupdate.Result, redactor *redact.Redactor) error {
+	run, err := LoadRun(path)
+	if err != nil {
+		return err
+	}
+	run.GitOps = result
+
+	encoded, err := json.MarshalIndent(run, "", "  ")
+	if err != nil {
+		return err
+	}
+	text := string(encoded)
+	if redactor != nil {
+		text = redactor.String(text)
+	}
+	return os.WriteFile(path, []byte(text), 0o600)
+}
 
 // LoadRun reads a saved run.
 func LoadRun(path string) (*Run, error) {

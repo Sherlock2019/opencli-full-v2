@@ -1,12 +1,16 @@
 package workflow
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/opencenter-cloud/opencli-testbench/internal/checks"
+	"github.com/opencenter-cloud/opencli-testbench/internal/gitopsupdate"
+	"github.com/opencenter-cloud/opencli-testbench/internal/redact"
 	"github.com/opencenter-cloud/opencli-testbench/internal/spec"
 )
 
@@ -199,3 +203,86 @@ func TestPartialSkipIsAWarning(t *testing.T) {
 
 // The JUnit representation of an unrun module is asserted in the report
 // package, which owns the writer.
+
+// --- recording the promotion outcome -------------------------------------------
+
+// The headless promotion runs in its own process, so the only thing connecting
+// it to the run it promoted is this file. If it does not round-trip, `bench
+// gitops status` answers "nothing recorded" for a pull request that exists.
+func TestRecordGitOpsRoundTripsThroughRunJSON(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run.json")
+	if err := os.WriteFile(path, []byte(`{"id":"run-1","passed":3}`), 0o600); err != nil {
+		t.Fatalf("seeding run.json: %v", err)
+	}
+
+	result := &gitopsupdate.Result{
+		Status:      gitopsupdate.StatusPRCreated,
+		Mode:        gitopsupdate.ModeApproved,
+		Eligible:    true,
+		Changed:     true,
+		PullRequest: "https://github.com/owner/name/pull/7",
+		Message:     "pull request opened",
+	}
+	if err := RecordGitOps(path, result, nil); err != nil {
+		t.Fatalf("RecordGitOps: %v", err)
+	}
+
+	back, err := LoadRun(path)
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if back.GitOps == nil {
+		t.Fatal("the GitOps result was not recorded against the run")
+	}
+	if back.GitOps.PullRequest != result.PullRequest {
+		t.Errorf("pull request is %q, want %q", back.GitOps.PullRequest, result.PullRequest)
+	}
+	if back.GitOps.Status != gitopsupdate.StatusPRCreated {
+		t.Errorf("status is %q, want %q", back.GitOps.Status, gitopsupdate.StatusPRCreated)
+	}
+	// The rest of the run has to survive. A promotion that overwrites the result
+	// it was promoting would destroy the evidence it exists to publish.
+	if back.ID != "run-1" || back.Passed != 3 {
+		t.Errorf("recording the result damaged the run: id=%q passed=%d", back.ID, back.Passed)
+	}
+}
+
+// Nil means the stage did not run, and the reports keep that distinct from a
+// stage that ran and proposed nothing. An omitted key is what carries that.
+func TestARunWithNoPromotionOmitsTheField(t *testing.T) {
+	encoded, err := json.Marshal(&Run{ID: "run-2"})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if strings.Contains(string(encoded), "gitopsUpdate") {
+		t.Errorf("a run that never promoted still carries a gitopsUpdate key: %s", encoded)
+	}
+}
+
+// The token registered while cloning must not survive into the run on disk.
+func TestRecordGitOpsRedactsWhatItWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run.json")
+	if err := os.WriteFile(path, []byte(`{"id":"run-3"}`), 0o600); err != nil {
+		t.Fatalf("seeding run.json: %v", err)
+	}
+
+	secret := "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+	redactor := redact.New()
+	redactor.Add(secret)
+
+	err := RecordGitOps(path, &gitopsupdate.Result{
+		Status:  gitopsupdate.StatusFailed,
+		Message: "push rejected for " + secret,
+	}, redactor)
+	if err != nil {
+		t.Fatalf("RecordGitOps: %v", err)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if strings.Contains(string(raw), secret) {
+		t.Error("the recorded run contains the token verbatim")
+	}
+}

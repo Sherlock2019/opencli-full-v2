@@ -254,15 +254,28 @@ func (c *console) activateOpenCLI(extra []string) string {
 	if index := strings.IndexByte(version, '\n'); index >= 0 {
 		version = version[:index]
 	}
+	// What was actually asked for, so the header names the fork and the branch
+	// that were installed rather than the repository this bench defaults to.
 	repo, release := openCLIRepository, "latest"
+	branch := ""
 	for _, item := range extra {
 		key, value, ok := strings.Cut(item, "=")
 		if !ok {
 			continue
 		}
-		if key == "OPENCLI_VERSION" {
+		switch key {
+		case "OPENCLI_VERSION":
 			release = value
+		case "OPENCLI_BRANCH":
+			branch = value
+		case "OPENCLI_REPO":
+			if value != "" {
+				repo = value
+			}
 		}
+	}
+	if branch != "" {
+		release = branch
 	}
 	if installed, readErr := os.ReadFile(binary + ".release"); readErr == nil {
 		if exact := strings.TrimSpace(string(installed)); exact != "" {
