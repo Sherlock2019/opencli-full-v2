@@ -310,6 +310,19 @@ func diagnose(stdout, stderr string, exitCode int, timedOut bool) *Diagnosis {
 	}
 	combined := stdout + "\n" + stderr
 
+	// The bench's own commands answer for themselves.
+	//
+	// Everything below this point assumes the failure came from the openCenter
+	// CLI, and offers CLI advice: check the arguments, run cluster doctor, this
+	// exit code is undocumented. For `bench gitops` and `bench actions` all
+	// three are wrong — their exit codes ARE documented, and cluster doctor has
+	// nothing to say about a pull request that was refused. Worse, the message
+	// on screen has usually already said exactly what to do, and the panel
+	// underneath then contradicts it.
+	if bench := benchDiagnosis(combined, exitCode); bench != nil {
+		return bench
+	}
+
 	if timedOut {
 		return &Diagnosis{
 			Cause:      "The command did not return within the time allowed.",
@@ -449,6 +462,95 @@ func locate(output string) Location {
 		location.Step = match[1]
 	}
 	return location
+}
+
+// benchDiagnosis explains a failure from the bench's own subcommands.
+//
+// Recognised by the headline they print rather than by the command id, because
+// the same lines appear whether the step ran from the card, from a script or
+// from a terminal — and the headline is what a reader is looking at.
+//
+// Returns nil for anything else, so the CLI diagnosis below is untouched.
+func benchDiagnosis(combined string, exitCode int) *Diagnosis {
+	// The headlines the binary prints, plus the refusals the card prints before
+	// ever reaching it. A step that stops at its own approval check produces no
+	// headline at all, so matching only on those sent the commonest failure of
+	// the lot — "you did not tick the box" — back to the generic CLI advice.
+	markers := []string{
+		"ACTIONS SETUP —", "GITOPS UPDATE —", "PIPELINE TRIGGERED", "TRIGGER —",
+		"REFUSED —", "Not approved —",
+	}
+	found := false
+	for _, marker := range markers {
+		if strings.Contains(combined, marker) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil
+	}
+
+	// The documented table, shared by both subcommands. A reader who knows only
+	// the number still knows whether to fix a setting, tick a box, or page
+	// somebody about a credential.
+	meaning := map[int]struct{ cause, why, check string }{
+		2: {"The configuration is incomplete or malformed.",
+			"A repository, path or branch is missing or not in a form this accepts.",
+			"press Check settings — it prints what resolved, with no secret"},
+		3: {"The run may not be promoted.",
+			"The quality gate refused: something failed, was cancelled, or left resources behind.",
+			"open Results and fix what failed first"},
+		4: {"Refused: it was not approved, or a guard stopped it.",
+			"Both gates are required, and an existing customised workflow is never replaced silently.",
+			"tick the approval box, and set replace to yes only after reading the diff"},
+		5: {"Git could not do what was asked.",
+			"Usually the credential cannot write, or the branch is protected.",
+			"check the key or token has write access to that repository"},
+		6: {"The pull request could not be opened.",
+			"The branch was pushed; only the API call failed — often a token without pull-requests:write.",
+			"open the request by hand from the branch, or fix the token's permissions"},
+	}
+
+	// A refusal that never left the card says exactly what is missing, and the
+	// panel repeating a generic version of it underneath only adds doubt.
+	if strings.Contains(combined, "REFUSED —") || strings.Contains(combined, "Not approved —") {
+		return &Diagnosis{
+			Cause:      "Refused before anything ran: the approval box is not ticked.",
+			Category:   "test-bench",
+			Confidence: "certain",
+			Location:   locate(combined),
+			Possible: []Cause{{
+				Why:   "This step writes to somebody's repository, so it needs the box beside it ticked as well as the gate in the environment.",
+				Check: "set the approval beside this button to yes, then press it again",
+			}},
+		}
+	}
+
+	entry, known := meaning[exitCode]
+	if !known {
+		return &Diagnosis{
+			Cause:      "The bench step did not complete.",
+			Category:   "test-bench",
+			Confidence: "certain",
+			Location:   locate(combined),
+			Possible: []Cause{{
+				Why:   "The step list above says which phase stopped and why.",
+				Check: "read the FAILED line and the \"why not\" beneath it",
+			}},
+		}
+	}
+	return &Diagnosis{
+		Cause:      entry.cause,
+		Category:   "test-bench",
+		Confidence: "certain",
+		Location:   locate(combined),
+		Possible: []Cause{
+			{Why: entry.why, Check: entry.check},
+			{Why: "The step list above names the phase that stopped; everything after it is skipped, not failed.",
+				Check: "read the FAILED line"},
+		},
+	}
 }
 
 // genericCauses is the fallback when nothing specific matched. It is

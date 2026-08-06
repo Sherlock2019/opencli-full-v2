@@ -140,6 +140,16 @@ func Load(root string) []Stage {
 	for _, name := range []string{
 		"experimental-stages.yaml",
 		"github-actions-gitops.yaml",
+		// No promotion stage. Shipping a build to a delivery repository is not
+		// something this console asks about any more: it had nothing to do with
+		// the rest of the rail, and a stage nobody opens is a stage that gets
+		// answered wrongly the once somebody does.
+		//
+		// The engine behind it stays. internal/gitopsupdate is what the GitHub
+		// Actions setup clones, commits, pushes and opens pull requests with,
+		// and `bench gitops` is what action.yml calls when a CI run is allowed
+		// to promote. Removing the stage removes the console page, not the
+		// capability.
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, "config", name))
 		if err != nil {

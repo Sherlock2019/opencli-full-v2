@@ -161,7 +161,7 @@ stage:
 
         Neither alone is enough.
   commands:
-    # ------------------------------------------------------------------ 1 of 7
+    # ------------------------------------------------------------------ 1 of 4
     - id: gitops-generate-workflow
       task: github-actions-gitops
       short: 1 · Connect my repository
@@ -189,12 +189,15 @@ stage:
         - env: OPENCLI_ACTIONS_SSH_KEY
           label: SSH deploy key (recommended)
           kind: secret
+          placeholder: ~/.ssh/id_ed25519
           help: >-
-            A private deploy key with write access, for a repo entered as
-            git@github.com:owner/name.git. Usually the easier route: a key has
-            no scopes, so it can push a workflow file that a contents:write
-            token is refused for. It cannot open the pull request — nothing can,
-            over SSH — so you open that with one click.
+            LEAVE BLANK to use this machine's own SSH key — the one that already
+            authenticates you to GitHub. That is the usual answer. Otherwise a
+            path such as ~/.ssh/id_ed25519, or a pasted private key; both are
+            accepted. A key is the easier route because it has no scopes, so it
+            can push a workflow file that a contents:write token is refused for.
+            It cannot open the pull request — nothing can, over SSH — so you
+            open that with one click.
         - env: OPENCLI_ACTIONS_TOKEN
           label: GitHub token (alternative)
           kind: secret
@@ -230,7 +233,7 @@ stage:
         # until somebody compared them by hand.
         exec "${OPENCLI_BENCH_ROOT}/bin/bench" actions workflow
 
-    # ------------------------------------------------------------------ 2 of 7
+    # ------------------------------------------------------------------ 2 of 4
     #
     # The automation. Everything above only prints; this is the step that
     # reaches somebody else's repository, so it carries both gates and opens a
@@ -239,7 +242,6 @@ stage:
       task: github-actions-gitops
       short: 2 · Install it for me
       shell: true
-      mutating: true
       plain: >-
         Clone the repository above, add or update .github/workflows/test-bench.yml
         on a branch, and open a pull request. Only that one path may change. If
@@ -298,133 +300,10 @@ stage:
           exec "${OPENCLI_BENCH_ROOT}/bin/bench" actions preview
         fi
         exec "${OPENCLI_BENCH_ROOT}/bin/bench" actions install --approve
-
-    # ------------------------------------------------------------------ 4 of 7
-    - id: gitops-config
-      task: github-actions-gitops
-      short: 4 · Optional — promote passing runs to GitOps
-      shell: true
-      plain: >-
-        Only needed if you want a passing run to open a pull request against a
-        delivery repository. Skip this entirely and the bench still tests every
-        commit. Shows what resolved; prints no secret.
-      metaphor: Fill in the delivery address, if you are shipping anything.
-      inputs:
-        - env: OPENCLI_GIT_REPOSITORY
-          label: GitOps repository
-          placeholder: owner/name
-          help: >-
-            Where the pull request is opened. Leave blank and promotion is off.
-            owner/name, an https:// URL or an ssh remote all work.
-        - env: OPENCLI_GIT_MANIFEST_PATH
-          label: File to update
-          default: clusters/my-cluster/kustomization.yaml
-          help: >-
-            A kustomization.yaml with an images: block, or a Deployment. One
-            field, not two — the updater reads the file and works out which.
-        - env: OPENCLI_GIT_SSH_KEY
-          label: SSH deploy key
-          kind: secret
-          help: >-
-            Needed when the GitOps repository is an ssh remote
-            (git@github.com:owner/name.git) — ssh cannot authenticate with a
-            token, so without this the clone fails. Pushes the branch; opening
-            the pull request still needs the token beside it, because the API
-            has no ssh equivalent.
-        - env: OPENCLI_GIT_TOKEN
-          label: GitHub token
-          kind: secret
-          help: >-
-            contents:write and pull-requests:write on the GitOps repository.
-            Opens the pull request. Blank means preview only: everything runs,
-            nothing leaves the machine.
-      ready: |
-        exec "${OPENCLI_BENCH_ROOT}/bin/bench" gitops config
-
-    # ------------------------------------------------------------------ 5 of 7
-    - id: gitops-preview
-      task: github-actions-gitops
-      short: 5 · Optional — show the exact change
-      shell: true
-      plain: >-
-        Run the whole promotion locally and stop before the push: clone, branch,
-        rewrite the image tag, write the evidence, and check the diff touches
-        only approved paths and carries no credential. Prints all eleven steps
-        and the patch. Writes nothing remote.
-      metaphor: Draft the proposal and read the diff before signing it.
-      inputs:
-        # Declared so the values typed above reach this command: shell.go's
-        # inputEnv() allows a variable only for the command that declares it,
-        # and drops anything else in silence. The panel renders each field
-        # once, so declaring them here adds no second copy on the page.
-        - env: OPENCLI_GIT_REPOSITORY
-          label: GitOps repository
-        - env: OPENCLI_GIT_MANIFEST_PATH
-          label: File to update
-        - env: OPENCLI_GIT_SSH_KEY
-          label: GitOps SSH deploy key
-          kind: secret
-        - env: OPENCLI_GIT_TOKEN
-          label: GitOps token
-          kind: secret
-      ready: |
-        exec "${OPENCLI_BENCH_ROOT}/bin/bench" gitops preview
-
-    # ------------------------------------------------------------------ 6 of 7
-    - id: gitops-update
-      task: github-actions-gitops
-      short: 6 · Optional — open the GitOps pull request
-      shell: true
-      mutating: true
-      plain: >-
-        The only command here that reaches the network. Commits, pushes a branch
-        and opens a pull request. Needs both gates: OPENCLI_ALLOW_GITOPS_UPDATE=1
-        in the environment and the box below. One is intent, the other consent.
-        It never merges and never deploys.
-      metaphor: Send the proposal for review. Nobody has deployed anything yet.
-      inputs:
-        - env: OPENCLI_GITOPS_APPROVE
-          label: I approve pushing a branch and opening a pull request
-          kind: select
-          default: "no"
-          options: ["no", "yes"]
-        # Declared so the values typed above reach this command: shell.go's
-        # inputEnv() allows a variable only for the command that declares it,
-        # and drops anything else in silence. The panel renders each field
-        # once, so declaring them here adds no second copy on the page.
-        - env: OPENCLI_GIT_REPOSITORY
-          label: GitOps repository
-        - env: OPENCLI_GIT_MANIFEST_PATH
-          label: File to update
-        - env: OPENCLI_GIT_SSH_KEY
-          label: GitOps SSH deploy key
-          kind: secret
-        - env: OPENCLI_GIT_TOKEN
-          label: GitOps token
-          kind: secret
-      ready: |
-        set -eu
-        # Checked here so refusing costs no clone, and so the message names the
-        # half of the gate that is shut rather than leaving somebody to read
-        # eleven pending steps to find out.
-        if [ "${OPENCLI_GITOPS_APPROVE:-no}" != yes ]; then
-          echo "REFUSED — tick the approval box above."
-          echo
-          echo "Nothing was pushed. Step 5 shows the change instead."
-          exit 4
-        fi
-        exec "${OPENCLI_BENCH_ROOT}/bin/bench" gitops update --approve
-
-    # ------------------------------------------------------------------ 3 of 7
-    #
-    # Proving the pipeline actually runs. Installing puts the workflow in the
-    # repository; this makes it fire, against the current HEAD, and the results
-    # step below reads back what it found.
     - id: actions-trigger
       task: github-actions-gitops
       short: 3 · Run a GitHub Actions test
       shell: true
-      mutating: true
       plain: >-
         Push an empty commit to the repository above so GitHub runs the bench
         against it. Empty on purpose — nothing in the tree changes; it exists
@@ -432,8 +311,15 @@ stage:
         your default branch. Then press "Show run results".
       metaphor: Ring the bell and see whether anybody comes.
       inputs:
-        - env: OPENCLI_ACTIONS_APPROVE
-          label: I approve pushing a commit to that repository
+        # Its own approval, not the one install uses.
+        #
+        # They shared OPENCLI_ACTIONS_APPROVE, and the panel draws each field
+        # once — so the box on screen carried install's wording, "I approve
+        # opening a pull request". This button opens no pull request; it pushes
+        # an empty commit. Anybody answering that question honestly left it at
+        # no, and then found this step refused with no idea which box it meant.
+        - env: OPENCLI_ACTIONS_TRIGGER_APPROVE
+          label: I approve pushing an empty commit to that repository
           kind: select
           default: "no"
           options: ["no", "yes"]
@@ -449,8 +335,11 @@ stage:
         set -eu
         # The approval is read here as well as inside the binary, so refusing
         # costs no clone and the message names what is missing.
-        if [ "${OPENCLI_ACTIONS_APPROVE:-no}" != yes ]; then
-          echo "REFUSED — tick the approval box first."
+        if [ "${OPENCLI_ACTIONS_TRIGGER_APPROVE:-no}" != yes ]; then
+          echo "REFUSED — tick \"I approve pushing an empty commit\" beside this button."
+          echo
+          echo "That is a different box from the one install uses: this pushes a"
+          echo "commit, it does not open a pull request."
           echo
           echo "Nothing was pushed. A commit is a commit even when it is empty:"
           echo "it lands in somebody's history and starts a job on their runners."
@@ -458,14 +347,14 @@ stage:
         fi
         exec "${OPENCLI_BENCH_ROOT}/bin/bench" actions trigger --approve
 
-    # ------------------------------------------------------------------ 7 of 7
+    # ------------------------------------------------------------------ 4 of 4
     #
     # The answer to "did it work", read from GitHub rather than from this
     # machine. Everything else in the console reports a local run; this reports
     # the run CI did, against the commit that was actually pushed.
     - id: actions-results
       task: github-actions-gitops
-      short: 7 · Results — which command failed?
+      short: 4 · Results — which command failed?
       shell: true
       plain: >-
         List the recent GitHub Actions runs of the bench for the repository

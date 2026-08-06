@@ -609,6 +609,19 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .ga-on{color:#50D267;font-weight:650}
 .ga-off{color:#8b8b90}
 .ga-note{margin:8px 0 0;font-size:10.5px;line-height:1.5;color:var(--fg2)}
+/* "What is this for" — a block, not a footnote. Somebody who cannot answer it
+   should not be reading four credential fields to find out. */
+  border:1px solid rgba(255,203,48,.42);background:rgba(255,203,48,.05)}
+  font-size:11.5px;font-weight:800;letter-spacing:.05em}
+/* The two repositories, side by side, because the whole confusion is that they
+   are two and the page looked like one. */
+  gap:9px;margin:0 0 11px}
+.ga-two-c{padding:9px 11px;border-radius:4px;background:#0d0d10;
+  border:1px solid var(--line,#2a2a2e);display:flex;flex-direction:column;gap:4px}
+.ga-two-c b{font-size:11.5px;font-weight:750;color:#FFCB30}
+.ga-two-c span{font-size:11px;line-height:1.5;color:var(--fg2)}
+  border:1px solid var(--line,#2a2a2e);font-family:var(--mono);font-size:11px;
+  line-height:1.6;color:#9CDCFE;white-space:pre;overflow-x:auto}
 .ga-savestate{align-self:center;font-size:10.5px;color:var(--fg2)}
 /* The approval gate gets a box of its own — it is the one control on this
    page that authorises a write to somebody else's repository. */
@@ -617,12 +630,8 @@ td.rd.has-install{white-space:normal;overflow:visible}
   border:1px solid var(--line,#2a2a2e);font-size:11.5px;color:var(--fg,#d4d4d4)}
 .ga-approve input{margin:2px 0 0;flex:none}
 /* The eleven steps, read-only. Mirrors gitopsupdate.Steps. */
-.ga-steps{display:grid;gap:1px;background:var(--line,#2a2a2e);
   border:1px solid var(--line,#2a2a2e);border-radius:4px;overflow:hidden}
-.ga-step{display:grid;grid-template-columns:170px 1fr;gap:14px;
   padding:7px 11px;background:#0d0d10;font-size:11px;line-height:1.45}
-.ga-step b{font-weight:650;color:#9CDCFE;font-family:var(--mono);font-size:10.5px}
-.ga-step span{color:var(--fg2)}
 
 /* --- environment mode ---------------------------------------------------- */
 .envmode{margin:0 0 12px;padding:12px 14px;border-radius:6px;
@@ -1702,6 +1711,22 @@ function renderActionsPanel() {
   const state = (app.emulation || {}).state || {};
   const mode = state.mode || "emulated";
   const provider = (state.emulated ? state.provider : app.env) || "openstack";
+  // Delivery, if it is configured elsewhere. Reported rather than asked for:
+  // the promotion stage owns those settings, and this only says whether the
+  // workflow it writes will carry them.
+  const saved = (app.data || {}).saved || {};
+  const delivery = (saved.OPENCLI_GIT_REPOSITORY || "").trim();
+  if (delivery) {
+    // host, not panel. This function builds `host`; `panel` belongs to
+    // githubActionsPanel below and does not exist here — the wrong name threw a
+    // ReferenceError that killed the render immediately after the note above,
+    // so the section showed its header and then nothing at all.
+    host.append(el("p", "ga-note",
+      "Delivery is configured, so the generated workflow also carries it: a "
+      + "passing run may offer a deployment change against " + delivery + ". "
+      + "Those settings live in the Credentials panel above."));
+  }
+
   const carried = el("p", "ga-note");
   if (mode === "real") {
     carried.textContent =
@@ -1899,6 +1924,18 @@ function githubActionsPanel(commands, note) {
     // section of their own two screens down.
     addFields(panel, byId["actions-install"],
       ["OPENCLI_ACTIONS_APPROVE", "OPENCLI_ACTIONS_REPLACE"]);
+
+    // No delivery fields here either.
+    //
+    // They are written into the generated workflow, which is why they survived
+    // the first cut — but they are still a second repository's settings on a
+    // panel whose job is connecting the first. And they are not needed: the
+    // GitOps promotion stage already asks for them, saved settings reach these
+    // commands, so a repository configured there appears in the workflow this
+    // writes without being typed twice.
+    //
+    // Two fields asking the same question in two places is how they end up
+    // disagreeing.
     const bar = el("div", "pq-bar");
     const out = el("pre", "pq-out", "");
     const button = el("button", "pq-run go", "Generate workflow");
@@ -1961,10 +1998,11 @@ function githubActionsPanel(commands, note) {
     refresh();
     return span;
   };
+  // Only the two this panel spends. The GitOps credentials moved with the
+  // promotion stage; listing them here implied they were needed to wire up CI,
+  // and they never were.
   cred.append(credLine("SSH deploy key", fields["OPENCLI_ACTIONS_SSH_KEY"]));
   cred.append(credLine("GitHub token", fields["OPENCLI_ACTIONS_TOKEN"]));
-  cred.append(credLine("GitOps key", fields["OPENCLI_GIT_SSH_KEY"]));
-  cred.append(credLine("GitOps token", fields["OPENCLI_GIT_TOKEN"]));
   panel.append(cred);
   panel.append(el("p", "ga-note",
     "Either credential installs the workflow. A key pushes the branch and you "
@@ -1990,7 +2028,6 @@ function githubActionsPanel(commands, note) {
     event.preventDefault();
     const payload = {};
     for (const env of ["OPENCLI_ACTIONS_SSH_KEY", "OPENCLI_ACTIONS_TOKEN",
-                       "OPENCLI_GIT_SSH_KEY", "OPENCLI_GIT_TOKEN",
                        "OPENCLI_ACTIONS_REPOSITORY",
                        "OPENCLI_GIT_REPOSITORY", "OPENCLI_GIT_MANIFEST_PATH"]) {
       const control = fields[env];
@@ -2027,52 +2064,17 @@ function githubActionsPanel(commands, note) {
     + "writes them to config/credentials.local.yaml on this machine (mode 0600, "
     + "gitignored). A token or a private key does not belong in browser storage."));
 
-  // ---- optional promotion ---------------------------------------------------
-  const config = byId["gitops-config"];
-  const preview = byId["gitops-preview"];
-  const update = byId["gitops-update"];
-  if (config || preview || update) {
-    panel.append(el("div", "ga-sec", "Optional — promote a passing run"));
-    if (config) panel.append(el("p", "ga-why", config.plain || ""));
-    addFields(panel, config, [
-      "OPENCLI_GIT_REPOSITORY", "OPENCLI_GIT_MANIFEST_PATH",
-      "OPENCLI_GIT_SSH_KEY", "OPENCLI_GIT_TOKEN",
-    ]);
-
-    const out = el("pre", "pq-out", "");
-    const bar = el("div", "pq-bar");
-
-    // The two that touch nothing, then the one that does — left to right in
-    // increasing order of consequence.
-    for (const [command, label] of [
-      [config, "Check settings"], [preview, "Preview the change"],
-    ]) {
-      if (!command) continue;
-      const button = el("button", "pq-run", label);
-      button.addEventListener("click", runner(command, button, out));
-      bar.append(button);
-    }
-
-    let approve = null;
-    if (update) {
-      const box = el("label", "ga-approve");
-      approve = el("input", null);
-      approve.type = "checkbox";
-      const text = (update.inputs || []).find((i) => i.env === "OPENCLI_GITOPS_APPROVE");
-      box.append(approve);
-      box.append(document.createTextNode(
-        (text && text.label) || "I approve pushing a branch and opening a pull request"));
-      panel.append(box);
-
-      const button = el("button", "pq-run go", "Open pull request");
-      button.setAttribute("data-risk", "root");
-      button.addEventListener("click", runner(update, button, out,
-        () => ({ OPENCLI_GITOPS_APPROVE: approve.checked ? "yes" : "no" })));
-      bar.append(button);
-    }
-    panel.append(bar);
-    panel.append(out);
-  }
+  // Promotion is not here.
+  //
+  // Its three buttons ran `bench gitops` on this machine — nothing to do with
+  // GitHub Actions — and its two credentials never reached the generated
+  // workflow, which references ${{ secrets.GITOPS_TOKEN }} rather than carrying
+  // a value. So somebody wiring up CI was being asked for a delivery credential
+  // CI never uses. It lives in its own stage now, after results, where it can
+  // only run once something has passed. See config/gitops-promote.yaml.
+  //
+  // The repository and the file path stay on this panel, in the section above:
+  // those two ARE written into the workflow, so they are Actions configuration.
 
   // ---- results --------------------------------------------------------------
   //
@@ -2083,6 +2085,10 @@ function githubActionsPanel(commands, note) {
   if (results) {
     panel.append(el("div", "ga-sec", "Run it, and see what it found"));
     panel.append(el("p", "ga-why", results.plain || ""));
+    // The trigger's own approval, drawn beside the button it governs. It used
+    // install's box, two sections up, which asked about opening a pull request
+    // — a question this button never poses.
+    addFields(panel, byId["actions-trigger"], ["OPENCLI_ACTIONS_TRIGGER_APPROVE"]);
     // The approval box is rendered once, in the first section, and governs both
     // writes — installing and triggering are the same permission over the same
     // repository. A second checkbox saying the same thing is a second thing to
@@ -2124,32 +2130,12 @@ function githubActionsPanel(commands, note) {
       + "commit that was pushed. Needs the token above — read access is enough."));
   }
 
-  // ---- what promotion runs --------------------------------------------------
+  // The eleven promotion steps are not listed here.
   //
-  // Read-only. These are the ids in internal/gitopsupdate/result.go, in the
-  // order Steps declares them, so a row that never lights is traceable to a
-  // step that never ran rather than to a name that drifted.
-  panel.append(el("div", "ga-sec", "What “Open pull request” runs, in order"));
-  const steps = el("div", "ga-steps");
-  for (const [id, what] of [
-    ["preflight", "Confirm the run finished, the report exists, and a GitOps repository is configured."],
-    ["quality-gate", "Refuse a run that failed, was cancelled, or left resources behind."],
-    ["evidence", "Record what was tested: source commit, CLI version, environment, counts."],
-    ["checkout", "Clone the GitOps repository into a throwaway sandbox."],
-    ["branch", "Create a branch for this run. The base branch is never written to."],
-    ["manifest", "Rewrite the image tag with a YAML parser. A moving tag is refused."],
-    ["validate", "Only approved paths may change, and no credential may be included."],
-    ["commit", "Commit with the run id and the result counts in the message."],
-    ["push", "Push the branch. Needs both gates."],
-    ["pull-request", "Open the request. Never merged here."],
-    ["verify", "Ask the remote whether the branch and request really exist."],
-  ]) {
-    const row = el("div", "ga-step");
-    row.append(el("b", null, id));
-    row.append(el("span", null, what));
-    steps.append(row);
-  }
-  panel.append(steps);
+  // They describe `bench gitops update`, which is the promotion stage now.
+  // Duplicating them meant a hand-written copy of a list the code already
+  // owns — `gitops preview` prints the real one, from the steps it runs.
+
   return panel;
 }
 
