@@ -2,7 +2,7 @@
 #
 # Every job below is a thin wrapper around one command:
 #
-#   ./bin/opencenter-test-bench e2e run --profile … --execution-channel github-actions
+#   ./bin/opencenter-e2e e2e run --profile … --execution-channel github-actions
 #
 # The phases, assertions, evidence and cleanup live in that binary and nowhere
 # else. This file chooses *when* to run and *what* to keep — deliberately not
@@ -82,7 +82,7 @@ jobs:
 
       - name: Run the lifecycle
         run: |
-          ./bin/opencenter-test-bench e2e run \
+          ./bin/opencenter-e2e e2e run \
             --profile "${{ matrix.profile }}" \
             --execution-channel github-actions \
             --cli-repo "$GITHUB_WORKSPACE/.cli-source" \
@@ -134,7 +134,7 @@ jobs:
 
       - name: Run the lifecycle
         run: |
-          ./bin/opencenter-test-bench e2e run \
+          ./bin/opencenter-e2e e2e run \
             --profile kind \
             --execution-channel github-actions \
             --cli-repo "$GITHUB_WORKSPACE/.cli-source" \
@@ -146,7 +146,7 @@ jobs:
       - name: Clean up whatever is left
         if: always()
         run: |
-          ./bin/opencenter-test-bench e2e cleanup \
+          ./bin/opencenter-e2e e2e cleanup \
             --run-id "$(ls artifacts | tail -1)" \
             --report-dir artifacts || true
 
@@ -199,7 +199,7 @@ jobs:
           OPENCENTER_SSH_KEY: ${{ secrets.OPENCENTER_SSH_KEY }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          ./bin/opencenter-test-bench e2e run \
+          ./bin/opencenter-e2e e2e run \
             --profile "${{ inputs.profile }}" \
             --execution-channel github-actions \
             --cli-repo "$GITHUB_WORKSPACE/.cli-source" \
@@ -210,7 +210,7 @@ jobs:
       - name: Destroy whatever survived
         if: always()
         run: |
-          ./bin/opencenter-test-bench e2e cleanup \
+          ./bin/opencenter-e2e e2e cleanup \
             --run-id "$(ls artifacts | tail -1)" \
             --report-dir artifacts || true
 
