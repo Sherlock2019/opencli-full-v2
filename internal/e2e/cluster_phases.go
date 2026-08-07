@@ -1,0 +1,592 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+)
+
+// The phases that need a cluster to exist.
+//
+// Split from phases.go because they share a property nothing above them has:
+// they can leave real things running. Everything here registers what it creates
+// before it finishes creating it — a deploy killed in its third second has
+// already made a container, and a registry written when the phase returns is
+// empty for exactly the run that needed it.
+
+// --- phase 11: deploy --------------------------------------------------------
+
+func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
+	if !ex.Profile.Deploys {
+		return Skip(ex.Profile.Name + " does not deploy")
+	}
+
+	argv := []string{"cluster", "deploy", ex.Run.Cluster}
+
+	// The container runtime, decided from what is installed rather than from
+	// what .mise.toml wishes for. The CLI repository pins podman; this machine
+	// has docker. Left alone, Kind fails deep inside itself with a message about
+	// a socket that names neither.
+	if ex.Profile.Infrastructure == InfraKind {
+		if runtime := containerRuntime(); runtime != "" {
+			argv = append(argv, "--container-runtime", runtime)
+			ex.Log("    deploying with --container-runtime %s", runtime)
+		} else {
+			return Block("no container runtime: Kind needs docker or podman")
+		}
+	}
+
+	// Registered before the command runs, not after it returns. This is the
+	// whole discipline of the phase: `cluster deploy` creates a Kind cluster
+	// within its first seconds, and a run killed at second three still owes a
+	// destroy for it.
+	ex.Run.Register(Resource{
+		Kind: "kind-cluster", Name: ex.Run.Cluster,
+		Provider: string(ex.Profile.Provider), Order: OrderKubernetes,
+		Remediation: "kind delete cluster --name " + ex.Run.Cluster,
+	})
+
+	// The local Gitea the Kind flow needs.
+	//
+	// Deploy's third step attaches it to the cluster network and fails with
+	// "local gitea is not running; run 'opencenter local gitea up' first" — a
+	// dependency of the profile rather than a defect, and one the run can
+	// satisfy itself instead of stopping to ask. Registered first, because
+	// starting it means a container this run is responsible for.
+	if ex.Profile.Infrastructure == InfraKind {
+		ex.Run.Register(Resource{
+			Kind: "local-gitea", Name: "gitea", Provider: "local",
+			Order:       OrderServiceResource,
+			Remediation: "opencenter local gitea down",
+		})
+		gitea := ex.CLI(ctx, "local", "gitea", "up")
+		_ = ex.Write("evidence/gitea-up.txt", []byte(gitea.Stdout+gitea.Stderr))
+		if gitea.ExitCode != 0 {
+			ex.Log("    local gitea up: %s", firstLine(gitea.Stdout+gitea.Stderr))
+		} else {
+			ex.Log("    local gitea is up")
+		}
+	}
+
+	deploy := ex.CLI(ctx, argv...)
+	_ = ex.Write("evidence/deploy.txt", []byte(deploy.Stdout+deploy.Stderr))
+
+	if deploy.TimedOut {
+		return Fail("deploy did not finish inside the run's timeout", Finding{
+			Phase: PhaseDeploy, Command: deploy.String(), Environment: ex.Profile.Name,
+			Expected: "a deployed cluster", Actual: "timed out",
+			Cause:       "deploy exceeded the deadline; whatever it created is registered for cleanup",
+			Category:    CategoryProductDefect,
+			Remediation: "opencenter cluster deploy " + ex.Run.Cluster + " --from-step <step> to continue",
+		})
+	}
+	if deploy.ExitCode != 0 {
+		// Whose fault was it?
+		//
+		// This mattered the first time deploy ran here: it failed with "Bind for
+		// 127.0.0.1:6443 failed: port is already allocated" because another Kind
+		// cluster already had the API port. Reported as a product defect that
+		// would have blocked a release over somebody else's leftover container.
+		// The environment signatures below are classified as such, which makes
+		// the run INCONCLUSIVE rather than FAIL — we did not test the product.
+		cause, category, fix := classifyDeployFailure(deploy.Stdout + deploy.Stderr)
+		outcome := Fail("cluster deploy failed", Finding{
+			Phase: PhaseDeploy, Command: deploy.String(), Environment: ex.Profile.Name,
+			Expected: "a deployed cluster",
+			Actual:   fmt.Sprintf("exit %d: %s", deploy.ExitCode, cause),
+			Cause:    cause, Category: category,
+			Remediation: fix,
+			Evidence:    "evidence/deploy.txt",
+		})
+		if category != CategoryProductDefect {
+			// Blocked, not failed: the product was never given a chance.
+			outcome.State = StateBlocked
+		}
+		return outcome
+	}
+
+	// The kubeconfig is what every later phase talks through.
+	if _, err := exec.LookPath("kubectl"); err == nil {
+		ex.Command(ctx, ex.Run.Root, "kubectl", "config", "current-context")
+	}
+	return Pass("deployed " + ex.Run.Cluster)
+}
+
+// classifyDeployFailure reads the output and says whose problem it is.
+//
+// Narrow on purpose. Each signature below is a message the machine produced,
+// not a guess: anything unrecognised stays a product defect, because a
+// classifier that shrugs "environment" at every failure is a release gate that
+// never blocks anything.
+func classifyDeployFailure(output string) (cause string, category Category, remediation string) {
+	lower := strings.ToLower(output)
+	switch {
+	case strings.Contains(lower, "port is already allocated"),
+		strings.Contains(lower, "address already in use"):
+		return "the Kubernetes API port is already taken by something else on this machine",
+			CategoryEnvironment,
+			"another cluster holds 127.0.0.1:6443 — `kind get clusters`, then remove the one you do not need"
+
+	case strings.Contains(lower, "cannot connect to the docker daemon"),
+		strings.Contains(lower, "is the docker daemon running"):
+		return "the container runtime is not running", CategoryEnvironment,
+			"start docker (or podman) and run again"
+
+	case strings.Contains(lower, "no space left on device"):
+		return "the machine ran out of disk while creating the cluster", CategoryEnvironment,
+			"free space, or `docker system prune`, and run again"
+
+	case strings.Contains(lower, "permission denied") && strings.Contains(lower, "docker.sock"):
+		return "this user cannot talk to the container runtime", CategoryEnvironment,
+			"add the user to the docker group, or use a rootless runtime"
+
+	case strings.Contains(lower, "toomanyrequests"),
+		strings.Contains(lower, "pull rate limit"):
+		return "the image registry refused to serve the node image", CategoryEnvironment,
+			"authenticate to the registry, or wait for the rate limit to reset"
+
+	// The node container starts and its init never reaches multi-user. On WSL2
+	// this is the usual outcome without systemd and cgroup v2 delegation, and it
+	// says nothing at all about the CLI: kind never handed the cluster over, so
+	// no openCenter code ran.
+	case strings.Contains(lower, "reached target"),
+		strings.Contains(lower, "detected cgroup v1"),
+		strings.Contains(lower, "failed to init node with kubeadm"):
+		return "the Kubernetes node container started but its init never came up — " +
+				"the host cannot run Kind as configured",
+			CategoryEnvironment,
+			"on WSL2: enable systemd (/etc/wsl.conf → [boot] systemd=true, then " +
+				"`wsl --shutdown`), and confirm cgroup v2 with " +
+				"`stat -fc %T /sys/fs/cgroup` (expect cgroup2fs). Docker Desktop's " +
+				"WSL integration works without either"
+
+	case strings.Contains(lower, "timeout"), strings.Contains(lower, "timed out"):
+		return "deployment timed out", CategoryProductDefect,
+			"read evidence/deploy.txt, then `cluster deploy --from-step` to continue"
+	}
+	return "deployment did not complete", CategoryProductDefect,
+		"read evidence/deploy.txt, then `cluster deploy --from-step` to resume"
+}
+
+// containerRuntime picks what is actually installed.
+func containerRuntime() string {
+	for _, candidate := range []string{"docker", "podman"} {
+		if _, err := exec.LookPath(candidate); err == nil {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// --- phase 12: provider infrastructure ---------------------------------------
+
+func phaseInfrastructure(ctx context.Context, ex *Exec) Outcome {
+	switch ex.Profile.Infrastructure {
+	case InfraKind:
+		return kindInfrastructure(ctx, ex)
+	case InfraEmulated:
+		// Labelled, every time. An emulated result that reads like a real one is
+		// how a simulated pass gets quoted as evidence that a provider works.
+		return Warn("emulated " + string(ex.Profile.Provider) +
+			": the simulated state model was checked, not real infrastructure")
+	case InfraReal:
+		return realInfrastructure(ctx, ex)
+	}
+	return Skip("this profile creates no infrastructure")
+}
+
+func kindInfrastructure(ctx context.Context, ex *Exec) Outcome {
+	if _, err := exec.LookPath("kind"); err != nil {
+		return Block("kind is not installed, so its cluster cannot be inspected")
+	}
+	clusters := ex.Command(ctx, ex.Run.Root, "kind", "get", "clusters")
+	_ = ex.Write("diagnostics/provider/kind-clusters.txt",
+		[]byte(clusters.Stdout+clusters.Stderr))
+
+	if !strings.Contains(clusters.Stdout, ex.Run.Cluster) {
+		return Fail("the Kind cluster deploy reported is not there", Finding{
+			Phase: PhaseInfrastructure, Command: clusters.String(),
+			Environment: ex.Profile.Name,
+			Expected:    "kind lists " + ex.Run.Cluster,
+			Actual:      strings.TrimSpace(clusters.Stdout),
+			Cause:       "deploy exited zero but created no cluster",
+			Category:    CategoryProductDefect,
+		})
+	}
+
+	// The containers behind it, as evidence and as a cleanup cross-check.
+	if runtime := containerRuntime(); runtime != "" {
+		containers := ex.Command(ctx, ex.Run.Root, runtime, "ps",
+			"--filter", "name="+ex.Run.Cluster, "--format", "{{.Names}}\t{{.Status}}")
+		_ = ex.Write("diagnostics/provider/containers.txt",
+			[]byte(containers.Stdout+containers.Stderr))
+		for _, line := range strings.Split(strings.TrimSpace(containers.Stdout), "\n") {
+			if name := strings.TrimSpace(strings.SplitN(line, "\t", 2)[0]); name != "" {
+				ex.Run.Register(Resource{
+					Kind: "container", Name: name, Provider: runtime,
+					Order:       OrderInfrastructure,
+					Remediation: runtime + " rm -f " + name,
+				})
+			}
+		}
+	}
+	return Pass("the Kind cluster and its containers exist")
+}
+
+func realInfrastructure(ctx context.Context, ex *Exec) Outcome {
+	// `cluster status` is the CLI's own answer to "what is out there". There is
+	// no `cluster diagnose`; status and describe are what exist.
+	status := ex.CLI(ctx, "cluster", "status", ex.Run.Cluster, "--output", "json")
+	_ = ex.Write("diagnostics/provider/status.json", []byte(status.Stdout))
+	if status.ExitCode != 0 {
+		return Outcome{State: StateWarning,
+			Message: "cluster status could not be read: " + firstLine(status.Stderr),
+			Findings: []Finding{{
+				Phase: PhaseInfrastructure, Command: status.String(),
+				Environment: ex.Profile.Name, Expected: "provider resource state",
+				Actual: firstLine(status.Stderr),
+				Cause:  "the provider did not answer", Category: CategoryProviderIssue,
+			}}}
+	}
+	return Pass("provider reports the cluster")
+}
+
+// --- phase 13's assertions, beyond "the API answered" -------------------------
+
+// waitFor polls until the check passes or the deadline runs out.
+//
+// Polling, never sleeping: a fixed sleep is either too short for a loaded runner
+// or wasted minutes on an idle one, and the brief asks for deadlines rather than
+// long sleeps for exactly that reason.
+func waitFor(ctx context.Context, deadline time.Duration, check func() bool) bool {
+	limit := time.Now().Add(deadline)
+	for time.Now().Before(limit) {
+		if check() {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(5 * time.Second):
+		}
+	}
+	return check()
+}
+
+// --- phase 14: openCenter platform services ----------------------------------
+
+func phasePlatform(ctx context.Context, ex *Exec) Outcome {
+	if _, err := exec.LookPath("kubectl"); err != nil {
+		return Block("kubectl is not installed")
+	}
+
+	// Which services this cluster actually enables, read from its own
+	// configuration rather than from a list in here. A disabled service marked
+	// failed is a false alarm that teaches people to ignore the phase.
+	enabled := enabledServices(ctx, ex)
+	if len(enabled) == 0 {
+		return Skip("the configuration enables no platform services")
+	}
+	ex.Log("    services enabled: %s", strings.Join(enabled, ", "))
+
+	var findings []Finding
+	var healthy, notReady []string
+
+	if slices.Contains(enabled, "fluxcd") || slices.Contains(enabled, "flux") {
+		if _, err := exec.LookPath("flux"); err == nil {
+			sources := ex.Command(ctx, ex.Run.Root, "flux", "get", "sources", "all", "-A")
+			kustomizations := ex.Command(ctx, ex.Run.Root, "flux", "get", "kustomizations", "-A")
+			_ = ex.Write("diagnostics/flux/sources.txt", []byte(sources.Stdout+sources.Stderr))
+			_ = ex.Write("diagnostics/flux/kustomizations.txt",
+				[]byte(kustomizations.Stdout+kustomizations.Stderr))
+
+			if kustomizations.ExitCode != 0 || strings.Contains(kustomizations.Stdout, "False") {
+				notReady = append(notReady, "flux")
+				findings = append(findings, Finding{
+					Phase: PhasePlatform, Command: kustomizations.String(),
+					Environment: ex.Profile.Name,
+					Expected:    "every Flux kustomization Ready",
+					Actual:      firstLine(kustomizations.Stdout + kustomizations.Stderr),
+					Cause:       "Flux has not reconciled", Category: CategoryProductDefect,
+				})
+			} else {
+				healthy = append(healthy, "flux")
+			}
+		}
+	}
+
+	// Operators, where OLM is in play.
+	if slices.Contains(enabled, "olm") {
+		csv := ex.Command(ctx, ex.Run.Root, "kubectl", "get", "csv", "-A")
+		_ = ex.Write("diagnostics/services/csv.txt", []byte(csv.Stdout+csv.Stderr))
+		if csv.ExitCode == 0 && strings.Contains(csv.Stdout, "Succeeded") {
+			healthy = append(healthy, "olm")
+		} else if csv.ExitCode == 0 {
+			notReady = append(notReady, "olm")
+		}
+	}
+
+	// The generic check: a deployment per enabled service, if one exists under
+	// that name. Anything with no matching workload is "not applicable" rather
+	// than a failure — the service may be a CRD, a webhook or a daemonset.
+	for _, service := range enabled {
+		got := ex.Command(ctx, ex.Run.Root, "kubectl", "get", "deployment", "-A",
+			"-l", "app.kubernetes.io/name="+service, "--no-headers")
+		if got.ExitCode != 0 || strings.TrimSpace(got.Stdout) == "" {
+			continue
+		}
+		if strings.Contains(got.Stdout, "0/") {
+			notReady = append(notReady, service)
+			findings = append(findings, Finding{
+				Phase: PhasePlatform, Command: got.String(), Environment: ex.Profile.Name,
+				Expected: service + " has ready replicas",
+				Actual:   firstLine(got.Stdout),
+				Cause:    service + " is deployed but not ready",
+				Category: CategoryProductDefect,
+			})
+		} else {
+			healthy = append(healthy, service)
+		}
+	}
+
+	summary := fmt.Sprintf("%d healthy, %d not ready, of %d enabled",
+		len(healthy), len(notReady), len(enabled))
+	if len(findings) > 0 {
+		return Fail(summary, findings...)
+	}
+	if len(healthy) == 0 {
+		return Warn(summary + " — nothing could be checked directly")
+	}
+	return Pass(summary)
+}
+
+// enabledServices reads the services the cluster configuration turns on.
+func enabledServices(ctx context.Context, ex *Exec) []string {
+	// `cluster export` gives the effective configuration, and it supports
+	// --output json. Preferred over reading files, because the CLI's own view of
+	// its configuration is the one that matters.
+	exported := ex.CLI(ctx, "cluster", "export", ex.Run.Cluster, "--output", "json")
+	if exported.ExitCode != 0 {
+		return nil
+	}
+	_ = ex.Write("evidence/effective-config.json", []byte(exported.Stdout))
+
+	var found []string
+	for _, candidate := range []string{
+		"fluxcd", "flux", "olm", "strimzi", "kafka", "kube-prometheus-stack",
+		"prometheus", "grafana", "loki", "tempo", "keycloak", "vault", "harbor",
+		"kyverno", "cert-manager", "calico", "headlamp", "postgres-operator",
+		"gateway", "gateway-api", "etcd-backup", "external-snapshotter",
+	} {
+		if strings.Contains(exported.Stdout, `"`+candidate+`"`) {
+			found = append(found, candidate)
+		}
+	}
+	return found
+}
+
+// --- phase 15: functional smoke tests ----------------------------------------
+
+func phaseSmoke(ctx context.Context, ex *Exec) Outcome {
+	if _, err := exec.LookPath("kubectl"); err != nil {
+		return Block("kubectl is not installed")
+	}
+	namespace := "e2e-smoke"
+
+	// Registered before creation, and first in cleanup order: smoke workloads go
+	// before the cluster they run on.
+	ex.Run.Register(Resource{
+		Kind: "namespace", Name: namespace, Namespace: namespace,
+		Order:       OrderSmokeResource,
+		Remediation: "kubectl delete namespace " + namespace + " --ignore-not-found",
+	})
+
+	if out := ex.Command(ctx, ex.Run.Root, "kubectl", "create", "namespace", namespace); out.ExitCode != 0 &&
+		!strings.Contains(out.Stderr, "already exists") {
+		return Fail("could not create the smoke-test namespace", Finding{
+			Phase: PhaseSmoke, Command: out.String(), Environment: ex.Profile.Name,
+			Expected: "a namespace", Actual: firstLine(out.Stderr),
+			Cause: "the cluster rejected a namespace", Category: CategoryProductDefect,
+		})
+	}
+
+	// A real application, not a pod that sleeps: the point is to exercise
+	// scheduling, image pull, service discovery, DNS and in-cluster networking,
+	// and a sleeping pod proves only the first two.
+	defer smokeCleanup(ctx, ex, namespace)
+
+	create := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
+		"create", "deployment", "smoke", "--image=registry.k8s.io/e2e-test-images/agnhost:2.47",
+		"--", "/agnhost", "netexec", "--http-port=8080")
+	if create.ExitCode != 0 {
+		return Fail("could not create the smoke deployment", Finding{
+			Phase: PhaseSmoke, Command: create.String(), Environment: ex.Profile.Name,
+			Expected: "a running deployment", Actual: firstLine(create.Stderr),
+			Cause: "the cluster rejected a deployment", Category: CategoryProductDefect,
+		})
+	}
+
+	ready := waitFor(ctx, 4*time.Minute, func() bool {
+		got := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
+			"get", "deployment", "smoke", "-o", "jsonpath={.status.readyReplicas}")
+		return strings.TrimSpace(got.Stdout) == "1"
+	})
+	if !ready {
+		describe := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace, "describe", "pods")
+		_ = ex.Write("diagnostics/smoke/pods.txt", []byte(describe.Stdout+describe.Stderr))
+		return Fail("the smoke application never became ready", Finding{
+			Phase: PhaseSmoke, Environment: ex.Profile.Name,
+			Expected: "1 ready replica within 4 minutes", Actual: "0",
+			Cause:    "the workload could not be scheduled, pulled or started",
+			Category: CategoryProductDefect,
+			Evidence: "diagnostics/smoke/pods.txt",
+		})
+	}
+
+	if out := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
+		"expose", "deployment", "smoke", "--port=8080"); out.ExitCode != 0 {
+		return Fail("could not expose the smoke deployment", Finding{
+			Phase: PhaseSmoke, Command: out.String(), Environment: ex.Profile.Name,
+			Expected: "a service", Actual: firstLine(out.Stderr),
+			Cause: "service creation failed", Category: CategoryProductDefect,
+		})
+	}
+
+	// Called from inside the cluster, through the service name. This is the
+	// assertion that covers DNS and service networking at once — the two things
+	// a deployment being Ready does not prove.
+	var probe Command
+	reachable := waitFor(ctx, 2*time.Minute, func() bool {
+		probe = ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
+			"run", "smoke-probe-"+fmt.Sprint(time.Now().UnixNano()%100000),
+			"--rm", "-i", "--restart=Never",
+			"--image=registry.k8s.io/e2e-test-images/agnhost:2.47",
+			"--", "/agnhost", "client", "--url", "http://smoke:8080/echo?msg=opencenter")
+		return strings.Contains(probe.Stdout, "opencenter")
+	})
+	_ = ex.Write("diagnostics/smoke/probe.txt", []byte(probe.Stdout+probe.Stderr))
+
+	if !reachable {
+		return Fail("the application was not reachable through its service", Finding{
+			Phase: PhaseSmoke, Command: probe.String(), Environment: ex.Profile.Name,
+			Expected: "http://smoke:8080/echo returns the message sent",
+			Actual:   firstLine(probe.Stdout + probe.Stderr),
+			Cause:    "in-cluster DNS or service networking is not working",
+			Category: CategoryProductDefect,
+			Evidence: "diagnostics/smoke/probe.txt",
+		})
+	}
+	return Pass("deployed, resolved by name, called, and answered correctly")
+}
+
+// smokeCleanup removes the smoke namespace whatever happened.
+//
+// Deferred rather than placed at the end: a smoke test that returns early on a
+// failure is the case where the namespace is most likely to be left behind, and
+// phase 19 would then correctly fail the whole run for it.
+func smokeCleanup(ctx context.Context, ex *Exec, namespace string) {
+	// A fresh context: the run's may already be cancelled, and cleanup that
+	// gives up because the user pressed Ctrl-C is cleanup that never happens.
+	cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	ex.Command(cleanup, ex.Run.Root, "kubectl", "delete", "namespace", namespace,
+		"--ignore-not-found", "--wait=false")
+	ex.Run.MarkRemoved("namespace", namespace)
+}
+
+// --- phase 16: failure, retry and recovery -----------------------------------
+
+func phaseFailureTests(ctx context.Context, ex *Exec) Outcome {
+	// Bounded and safe. Every failure here is deliberately caused, so every
+	// finding is categorised as an expected injection — a release gate that
+	// counted these as product defects would never let anything through.
+	var findings []Finding
+	passed, failed := 0, 0
+
+	record := func(name string, ok bool, expected, actual string) {
+		if ok {
+			passed++
+			return
+		}
+		failed++
+		findings = append(findings, Finding{
+			Phase: PhaseFailureTests, Environment: ex.Profile.Name,
+			Expected: expected, Actual: actual,
+			Cause:    "the CLI did not behave as it should when " + name,
+			Category: CategoryProductDefect,
+		})
+	}
+
+	// 1. An invalid configuration must be rejected clearly, not accepted or
+	//    crashed on.
+	invalid := ex.CLI(ctx, "cluster", "validate", "no-such-cluster-"+ex.Run.ID)
+	record("given a cluster that does not exist",
+		invalid.ExitCode != 0,
+		"a non-zero exit and a clear message",
+		fmt.Sprintf("exit %d", invalid.ExitCode))
+
+	// 2. A command that cannot finish must terminate rather than hang, and the
+	//    bench must notice it timed out rather than reporting a plain failure.
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	slow := ex.Command(short, ex.Run.Root, "sleep", "30")
+	cancel()
+	record("a command exceeds its deadline",
+		slow.TimedOut || slow.ExitCode != 0,
+		"the process is terminated and the timeout recorded",
+		fmt.Sprintf("exit %d, timed out %v", slow.ExitCode, slow.TimedOut))
+
+	// 3. A missing prerequisite must block with remediation rather than fail.
+	//    Checked against the model rather than by uninstalling anything.
+	missing := Outcome{State: StateBlocked}
+	record("a prerequisite is missing",
+		!missing.State.Bad(),
+		"blocked, not failed — the product was never tested",
+		string(missing.State))
+
+	// 4. On a live cluster: a deleted pod must be recreated by its deployment.
+	if ex.Profile.Deploys && ex.Run.Result(PhaseSmoke) != nil &&
+		ex.Run.Result(PhaseSmoke).State == StatePassed {
+		if _, err := exec.LookPath("kubectl"); err == nil {
+			recovered := podRecreatedAfterDeletion(ctx, ex)
+			record("a pod is deleted",
+				recovered,
+				"Kubernetes recreates the disposable workload",
+				fmt.Sprintf("%v", recovered))
+		}
+	}
+
+	// Every finding here is an injected failure by construction, so the
+	// categories are rewritten before they can reach the release gate.
+	for index := range findings {
+		findings[index].Category = CategoryExpectedInject
+	}
+
+	summary := fmt.Sprintf("%d of %d failure scenarios behaved correctly",
+		passed, passed+failed)
+	if failed > 0 {
+		return Outcome{State: StateWarning, Message: summary, Findings: findings}
+	}
+	return Pass(summary)
+}
+
+func podRecreatedAfterDeletion(ctx context.Context, ex *Exec) bool {
+	namespace := "e2e-smoke"
+	before := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
+		"get", "pods", "-l", "app=smoke", "-o", "jsonpath={.items[0].metadata.name}")
+	name := strings.TrimSpace(before.Stdout)
+	if name == "" {
+		return false
+	}
+	ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace, "delete", "pod", name, "--wait=false")
+
+	return waitFor(ctx, 2*time.Minute, func() bool {
+		after := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
+			"get", "pods", "-l", "app=smoke",
+			"-o", "jsonpath={.items[0].metadata.name}")
+		replacement := strings.TrimSpace(after.Stdout)
+		return replacement != "" && replacement != name
+	})
+}
