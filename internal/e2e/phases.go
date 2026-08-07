@@ -379,11 +379,7 @@ func phaseConfigure(ctx context.Context, ex *Exec) Outcome {
 	// Generated, never hardcoded, and handed to the redactor the moment they
 	// exist so they cannot appear in a log, a report or an artifact. They are
 	// throwaway values for a throwaway cluster.
-	settings := [][2]string{
-		{"secrets.keycloak.admin_password", generatedSecret()},
-		{"opencenter.gitops.auth.token.token", generatedSecret()},
-		{"opencenter.gitops.repository.url", gitopsFixtureURL},
-	}
+	settings := configureSettingsFor(ex.Profile.Provider)
 	var applied []string
 	for _, setting := range settings {
 		if setting[0] != "opencenter.gitops.repository.url" {
@@ -821,13 +817,37 @@ func phaseDestroy(ctx context.Context, ex *Exec) Outcome {
 	destroy := ex.CLI(ctx, "cluster", "destroy", ex.Run.Cluster, "--force", "--remove-files")
 	_ = ex.Write("evidence/destroy.txt", []byte(destroy.Stdout+destroy.Stderr))
 	if destroy.ExitCode != 0 {
-		return Fail("cluster destroy failed", Finding{
+		// Whose fault, before deciding how loudly to say it.
+		//
+		// Destroying an OpenStack cluster runs OpenTofu, and the emulated
+		// profiles do not require it — their Tools are git, go and mise. So on a
+		// machine without terraform this failed with "executable file not found
+		// in $PATH" and was reported as a Cleanup defect, which is a FAIL and
+		// blocks a release. Nothing was leaked and nothing is broken: the tool
+		// that removes it was never installed.
+		//
+		// A missing prerequisite is its own category for exactly this reason.
+		cause, category := CategoryCleanupDefect, "destroy did not complete"
+		remediation := "opencenter cluster destroy " + ex.Run.Cluster +
+			" --force --remove-files"
+		if tool := missingToolIn(destroy.Stdout + destroy.Stderr); tool != "" {
+			cause, category = CategoryMissingPrereq,
+				"destroy needs "+tool+", which is not installed"
+			remediation = "install " + tool + ", then: " + remediation
+		}
+		outcome := Fail("cluster destroy failed", Finding{
 			Phase: PhaseDestroy, Command: destroy.String(), Environment: ex.Profile.Name,
 			Expected: "the cluster and its files removed",
 			Actual:   fmt.Sprintf("exit %d: %s", destroy.ExitCode, firstLine(destroy.Stderr)),
-			Cause:    "destroy did not complete", Category: CategoryCleanupDefect,
-			Remediation: "opencenter cluster destroy " + ex.Run.Cluster + " --force --remove-files",
+			Cause:    category, Category: cause,
+			Remediation: remediation,
 		})
+		if cause == CategoryMissingPrereq {
+			// Blocked rather than failed: the cleanup was never attempted, so
+			// this says nothing about whether cleanup works.
+			outcome.State = StateBlocked
+		}
+		return outcome
 	}
 	for _, resource := range sorted {
 		ex.Run.MarkRemoved(resource.Kind, resource.Name)
@@ -904,6 +924,83 @@ func phaseVerifyCleanup(ctx context.Context, ex *Exec) Outcome {
 		})
 	}
 	return Pass("nothing left behind")
+}
+
+// configureSettingsFor is what `cluster init` leaves empty, per provider.
+//
+// A freshly initialised configuration does not pass `cluster validate`: it
+// wants a Keycloak admin password, a GitOps repository URL and a token for it.
+// That is a finding about the CLI and phase 6 reports it — but a bench that
+// stops there can never reach deploy, so the values are filled in here the way
+// an engineer would.
+//
+// OpenStack wants four more, and only OpenStack: Loki and Tempo store to Swift
+// there and each needs an application credential id and secret. Without them
+// `cluster validate` rejected the configuration the bench had just generated,
+// and the bench reported that as a product defect and failed the run — while it
+// was the one that generated it incomplete. baremetal and vmware have no Swift,
+// so they validated cleanly and the gap stayed invisible until CI ran all four
+// profiles side by side.
+//
+// A function rather than a literal inside the phase, so the list can be
+// asserted without running a cluster.
+func configureSettingsFor(provider Provider) [][2]string {
+	settings := [][2]string{
+		{"secrets.keycloak.admin_password", generatedSecret()},
+		{"opencenter.gitops.auth.token.token", generatedSecret()},
+		{"opencenter.gitops.repository.url", gitopsFixtureURL},
+	}
+	switch provider {
+	case ProviderOpenStack:
+		settings = append(settings,
+			// Loki and Tempo store to Swift. Only the secret exists as a field —
+			// there is no matching *_id on LokiSecrets or TempoSecrets, and
+			// setting one fails with "field not found". Asked for and removed.
+			[2]string{"secrets.loki.swift_application_credential_secret", generatedSecret()},
+			[2]string{"secrets.tempo.swift_application_credential_secret", generatedSecret()},
+			// And readiness validation wants the cluster's own application
+			// credential, which lives under infrastructure rather than secrets.
+			[2]string{"opencenter.infrastructure.cloud.openstack.application_credential_id",
+				generatedSecret()},
+			[2]string{"opencenter.infrastructure.cloud.openstack.application_credential_secret",
+				generatedSecret()},
+		)
+	case ProviderVMware:
+		// vSphere CSI is enabled by default and wants a vCenter to talk to.
+		settings = append(settings,
+			// A host rather than a random string: this one is shaped like the
+			// thing it stands for, so a reader of the generated configuration
+			// can see it is a fixture and not a leaked address.
+			[2]string{"secrets.vsphere_csi.vcenter_host", "vcenter.emulated.invalid"},
+			[2]string{"secrets.vsphere_csi.username", "e2e-testbench"},
+			[2]string{"secrets.vsphere_csi.password", generatedSecret()},
+		)
+	}
+	return settings
+}
+
+// missingToolIn names the executable a command could not find, if that is why
+// it failed.
+//
+// Matched on Go's own exec error, which is what the CLI surfaces verbatim:
+//
+//	exec: "terraform": executable file not found in $PATH
+//
+// Narrow deliberately. Anything else stays whatever the caller decided, because
+// a classifier that reads "missing tool" into every failure is a release gate
+// that never blocks anything.
+func missingToolIn(output string) string {
+	const marker = `exec: "`
+	index := strings.Index(output, marker)
+	if index < 0 {
+		return ""
+	}
+	rest := output[index+len(marker):]
+	name, _, found := strings.Cut(rest, `"`)
+	if !found || !strings.Contains(rest, "executable file not found") {
+		return ""
+	}
+	return name
 }
 
 // unreadablePaths lists directories under root this process cannot enter.

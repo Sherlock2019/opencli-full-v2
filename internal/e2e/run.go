@@ -351,7 +351,21 @@ func (r *Run) Gate() (Verdict, string) {
 
 	// Anything left behind is a failure regardless of what the tests said: a
 	// green run that leaks a cluster has not passed.
+	//
+	// Unless cleanup never got to run. A destroy blocked for want of a tool —
+	// OpenTofu, on an emulated profile that does not require it — leaves the
+	// configuration on disk, and calling that a leak says this build fails to
+	// clean up after itself. It does not: the thing that removes it was never
+	// installed, so we did not find out either way. That is the difference
+	// between FAIL and INCONCLUSIVE, and it is the difference between blocking a
+	// release and asking somebody to install a package.
 	if remaining := r.Remaining(); len(remaining) > 0 {
+		if destroy := r.Result(PhaseDestroy); destroy != nil &&
+			destroy.State == StateBlocked {
+			return VerdictInconclusive, fmt.Sprintf(
+				"%d resource(s) remain because destroy could not run: %s",
+				len(remaining), destroy.Message)
+		}
 		return VerdictFail, fmt.Sprintf(
 			"%d resource(s) were created and not removed", len(remaining))
 	}
