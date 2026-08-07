@@ -140,12 +140,15 @@ func Load(root string) []Stage {
 	for _, name := range []string{
 		"experimental-stages.yaml",
 		"github-actions-gitops.yaml",
-		// The same card for the other workflow: that one wires a repository to
-		// the command bench, this one to the cluster lifecycle. A second file
-		// rather than a selector on the first, because they are two different
-		// things to install and a card that silently changed which file it was
-		// about would be read wrongly by whoever did not notice the dropdown.
-		"github-actions-e2e.yaml",
+		// There was a second card here for the lifecycle workflow, and it was
+		// removed. It declared the same environment variables as the one above —
+		// deliberately, so nothing had to be typed twice — and the panel renders
+		// each field once, so the second card drew an empty repository box, an
+		// empty credential line and a "nothing to save" button. A panel that
+		// shows blanks for values that are set reads as broken.
+		//
+		// The capability is not gone: `bench actions … --kind=opencenter-e2e`
+		// installs it, and e2eaction.sh is the four buttons as a script.
 		// No promotion stage. Shipping a build to a delivery repository is not
 		// something this console asks about any more: it had nothing to do with
 		// the rest of the rail, and a stage nobody opens is a stage that gets

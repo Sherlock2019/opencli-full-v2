@@ -661,7 +661,12 @@ func Install(ctx context.Context, request Request) *Result {
 	result.set(StepCommit, StepOK, gitopsupdate.ShortSHA(sha))
 
 	// ---- push ---------------------------------------------------------------
-	if err := repo.Push(ctx, branchName); err != nil {
+	// Updating, not refusing. The branch name is this package's own constant, in
+	// its own namespace, and its only content is the one file this package may
+	// write — so a second install is an update of a proposal, not a collision.
+	// Refusing meant every re-run ended in a dead end the operator had to clear
+	// by deleting a branch by hand.
+	if err := repo.PushUpdating(ctx, branchName); err != nil {
 		return result.fail(StepPush, explainPushFailure(err))
 	}
 	result.set(StepPush, StepOK, "pushed "+branchName)

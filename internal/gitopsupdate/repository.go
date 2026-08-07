@@ -346,7 +346,34 @@ func (r *Repo) Commit(ctx context.Context, message string) (string, error) {
 // id would collide, and the right answer to that is to fail and say so rather
 // than to overwrite whatever was there.
 func (r *Repo) Push(ctx context.Context, branch string) error {
-	out, err := r.Git(ctx, "push", "--set-upstream", "origin", branch)
+	return r.push(ctx, branch, false)
+}
+
+// PushUpdating replaces a branch this tool owns.
+//
+// Re-running an install is ordinary — the workflow changed, or the first
+// attempt stopped at the pull request for want of a token — and it failed every
+// time with "branch already exists", leaving the operator with a stale branch
+// they had to delete by hand before anything could proceed. That is not a
+// safety property, it is a dead end.
+//
+// Only ever a branch in this tool's own namespace, whose name it chose, whose
+// only content is the one file it may write. Somebody else's branch is still
+// refused, because the caller decides which of these to use and no caller
+// passes a name it did not generate.
+func (r *Repo) PushUpdating(ctx context.Context, branch string) error {
+	return r.push(ctx, branch, true)
+}
+
+func (r *Repo) push(ctx context.Context, branch string, update bool) error {
+	args := []string{"push", "--set-upstream", "origin", branch}
+	if update {
+		// --force-with-lease would need the remote's tip, which we do not have
+		// after a shallow clone of another branch. The lease this replaces is
+		// the namespace: nothing but this tool writes here.
+		args = []string{"push", "--force", "--set-upstream", "origin", branch}
+	}
+	out, err := r.Git(ctx, args...)
 	if err != nil {
 		if strings.Contains(out, "denied") || strings.Contains(out, "403") ||
 			strings.Contains(out, "read-only") {
