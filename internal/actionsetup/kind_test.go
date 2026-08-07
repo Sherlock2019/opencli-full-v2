@@ -1,6 +1,8 @@
 package actionsetup
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -100,8 +102,10 @@ func TestRealProviderJobsNeedAnEnvironment(t *testing.T) {
 	if strings.Contains(without, "real-provider:") {
 		t.Fatal("a real-provider job was written with no GitHub Environment behind it")
 	}
-	if strings.Contains(without, "--approve-live") {
-		t.Fatal("--approve-live appears in a workflow with no approval gate")
+	// The approval reaches the action as an input now rather than as a flag on a
+	// command line, but it must still be absent when there is no job to carry it.
+	if strings.Contains(without, "approve_live") {
+		t.Fatal("live approval appears in a workflow with no approval gate")
 	}
 
 	with := string(Workflow(Options{Kind: KindE2E,
@@ -109,8 +113,9 @@ func TestRealProviderJobsNeedAnEnvironment(t *testing.T) {
 	if !strings.Contains(with, "environment: e2e-real-provider") {
 		t.Fatal("the environment was not written into the real-provider job")
 	}
-	if !strings.Contains(with, "--approve-live") {
-		t.Fatal("the real-provider job does not pass --approve-live")
+	if !strings.Contains(with, `approve_live: "true"`) {
+		t.Fatal("the real-provider job does not approve live infrastructure, so it " +
+			"would be refused by the bench after a human had already approved it")
 	}
 	if !strings.Contains(with, "workflow_dispatch'") {
 		t.Fatal("the real-provider job is reachable other than by workflow_dispatch")
@@ -119,18 +124,41 @@ func TestRealProviderJobsNeedAnEnvironment(t *testing.T) {
 
 // A run that died mid-deploy is the one that left a cluster behind, so cleanup
 // and evidence must not be conditional on success.
-func TestCleanupAndEvidenceAlwaysRun(t *testing.T) {
-	rendered := string(Workflow(Options{Kind: KindE2E, E2E: E2EOptions{Nightly: "kind"}}))
-	cleanup := strings.Index(rendered, "Clean up whatever is left")
-	if cleanup < 0 {
-		t.Fatal("the nightly job has no cleanup step")
+// Cleanup moved into the action, so this asserts it there. The property is
+// unchanged and is the one that matters: a run that died mid-deploy is the one
+// that left a cluster behind, so cleaning up must not depend on success.
+func TestCleanupAlwaysRuns(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(rendered[cleanup:cleanup+200], "if: always()") {
+	raw, err := os.ReadFile(filepath.Join(root, "action.yml"))
+	if err != nil {
+		t.Skipf("no action.yml: %v", err)
+	}
+	action := string(raw)
+
+	cleanup := strings.Index(action, "Clean up whatever the lifecycle left")
+	if cleanup < 0 {
+		t.Fatal("the action never cleans up after a lifecycle run")
+	}
+	window := action[max(0, cleanup-200) : cleanup+200]
+	if !strings.Contains(window, "if: always()") {
 		t.Error("cleanup is conditional, so a failed run can leave a cluster running")
 	}
-	if strings.Count(rendered, "if: always()") < 3 {
-		t.Error("evidence upload is conditional somewhere; a failed run's evidence is " +
-			"the evidence that matters")
+}
+
+// And the evidence upload, which stayed in the workflow.
+func TestEvidenceAlwaysUploads(t *testing.T) {
+	rendered := string(Workflow(Options{Kind: KindE2E, E2E: E2EOptions{Nightly: "kind"}}))
+	uploads := strings.Count(rendered, "uses: actions/upload-artifact@v4")
+	always := strings.Count(rendered, "if: always()")
+	if uploads == 0 {
+		t.Fatal("nothing is uploaded, so a run leaves no evidence")
+	}
+	if always < uploads {
+		t.Errorf("%d upload(s) but only %d are unconditional; a failed run's "+
+			"evidence is the evidence that matters", uploads, always)
 	}
 }
 

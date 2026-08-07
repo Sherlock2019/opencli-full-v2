@@ -101,7 +101,11 @@ func TestThePinnedRefIsUsed(t *testing.T) {
 }
 
 // The action itself is what runs the binary, so the name check moves there.
-func TestTheActionRunsABinaryThatIsBuilt(t *testing.T) {
+//
+// Only the bench's own binaries. action.yml also runs ./bin/opencenter, which
+// is the CLI it just built in a different tree — checking that against the
+// bench's .mise.toml would be comparing two unrelated builds.
+func TestTheActionRunsABenchBinaryThatIsBuilt(t *testing.T) {
 	root := repoRoot(t)
 	built := buildsIn(t, root)
 
@@ -109,18 +113,22 @@ func TestTheActionRunsABinaryThatIsBuilt(t *testing.T) {
 	if err != nil {
 		t.Skipf("no action.yml: %v", err)
 	}
-	seen := map[string]bool{}
-	for _, match := range binaryCall.FindAllStringSubmatch(string(raw), -1) {
-		seen[match[1]] = true
+
+	// The lifecycle binary is the one this package's workflow depends on, so it
+	// is the one that must exist. Named explicitly rather than swept up by a
+	// regex, because the sweep is what produced a false failure on the CLI's.
+	if !strings.Contains(string(raw), "bin/opencenter-e2e") {
+		t.Fatal("action.yml never runs the lifecycle binary, so mode: lifecycle " +
+			"does nothing")
 	}
-	if len(seen) == 0 {
-		t.Fatal("action.yml runs no binary at all")
+	if !built["opencenter-e2e"] {
+		t.Errorf("action.yml runs bin/opencenter-e2e, which the build does not "+
+			"produce (it builds: %s)", names(built))
 	}
-	for name := range seen {
-		if !built[name] {
-			t.Errorf("action.yml runs ./bin/%s, which the build does not produce "+
-				"(it builds: %s)", name, names(built))
-		}
+	// And it has to build it, or it runs a path that is not there — which is
+	// exactly the failure this file was written for.
+	if !strings.Contains(string(raw), "go build -o bin/opencenter-e2e") {
+		t.Error("action.yml runs the lifecycle binary without building it")
 	}
 }
 
