@@ -20,7 +20,7 @@ import (
 //
 // Nothing caught it because nothing compared the two. This does.
 
-var binaryCall = regexp.MustCompile(`\./bin/([a-z0-9-]+)`)
+var binaryCall = regexp.MustCompile(`\./(?:\.bench/)?bin/([a-z0-9-]+)`)
 
 // buildsIn reads the binary names `mise run build` produces.
 func buildsIn(t *testing.T, root string) map[string]bool {
