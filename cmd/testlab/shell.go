@@ -147,17 +147,14 @@ func (c *console) streamShell(
 ) {
 	c.mu.Lock()
 	if c.running {
+		busy := c.busy()
 		c.mu.Unlock()
-		http.Error(w, "a command is already running", http.StatusConflict)
+		http.Error(w, busy, http.StatusConflict)
 		return
 	}
-	c.running = true
+	release := c.hold(id)
 	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		c.running = false
-		c.mu.Unlock()
-	}()
+	defer release()
 
 	flusher, _ := w.(http.Flusher)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

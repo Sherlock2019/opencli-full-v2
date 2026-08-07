@@ -156,6 +156,46 @@ type console struct {
 	boxes    map[string]*sandbox.Sandbox // one sandbox per environment
 	outcomes map[string]Outcome          // env + command -> latest
 	running  bool
+	// What is running, and since when.
+	//
+	// Held so the refusal can name it. "a command is already running" is true
+	// and useless: the operator pressed a button, nothing happened, and the page
+	// gave them no way to find out which of a dozen buttons was the one still
+	// going — or how long it had been. Several of these clone a repository over
+	// the network and take seconds, so the collision is ordinary rather than
+	// exceptional, and it looked like the button was broken.
+	runningID    string
+	runningSince time.Time
+}
+
+// busy reports what is running, for a refusal that names it.
+func (c *console) busy() string {
+	id, since := c.runningID, c.runningSince
+	if id == "" {
+		id = "a command"
+	}
+	if since.IsZero() {
+		return id + " is already running"
+	}
+	return fmt.Sprintf("%s is already running (%s so far). Wait for it, or "+
+		"reload the page once it finishes.", id, time.Since(since).Round(time.Second))
+}
+
+// hold marks a command running and returns the release.
+//
+// One helper rather than the same six lines in three places, so a later handler
+// cannot take the flag and forget to name what it took it for.
+func (c *console) hold(id string) func() {
+	c.running = true
+	c.runningID = id
+	c.runningSince = time.Now()
+	return func() {
+		c.mu.Lock()
+		c.running = false
+		c.runningID = ""
+		c.runningSince = time.Time{}
+		c.mu.Unlock()
+	}
 }
 
 func main() {
@@ -644,17 +684,14 @@ func (c *console) streamContinuation(w http.ResponseWriter, r *http.Request, env
 func (c *console) streamResponse(w http.ResponseWriter, r *http.Request, writeHeader bool, env, id, args string, extra ...string) {
 	c.mu.Lock()
 	if c.running {
+		busy := c.busy()
 		c.mu.Unlock()
-		http.Error(w, "a command is already running", http.StatusConflict)
+		http.Error(w, busy, http.StatusConflict)
 		return
 	}
-	c.running = true
+	release := c.hold(id)
 	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		c.running = false
-		c.mu.Unlock()
-	}()
+	defer release()
 
 	box, err := c.sandboxFor(env)
 	if err != nil {
