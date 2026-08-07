@@ -15,6 +15,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -394,11 +395,26 @@ func environmentMap() map[string]string {
 	return out
 }
 
-// findMise locates mise, which is installed on this machine but not on PATH.
+// findMise locates mise.
+//
+// PATH first, and that is the fix rather than a tidy-up. This used to check
+// three hardcoded paths only — the comment even said "installed on this machine
+// but not on PATH" — which is true of this laptop and false of a GitHub runner,
+// where jdx/mise-action installs it somewhere else entirely and puts it on PATH.
+// So every CI run found no mise, blocked at the build phase, came out
+// INCONCLUSIVE and exited 3. Four profiles, every commit, all failing on a
+// lookup that never asked the obvious question.
+//
+// The hardcoded candidates stay behind it, because they are what makes this
+// work in a shell that has not sourced a profile.
 func findMise() string {
+	if path, err := exec.LookPath("mise"); err == nil {
+		return path
+	}
 	home, _ := os.UserHomeDir()
 	for _, candidate := range []string{
 		filepath.Join(home, ".local", "bin", "mise"),
+		filepath.Join(home, ".local", "share", "mise", "bin", "mise"),
 		"/usr/local/bin/mise", "/usr/bin/mise",
 	} {
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
