@@ -122,23 +122,20 @@ func (k Kind) Valid() bool {
 // because every one of them would be meaningless on the command bench's
 // workflow and a reader should not have to work out which half applies.
 type E2EOptions struct {
-	// BenchRepo is where the lifecycle binary comes from, as owner/name.
+	// BenchRepo is the published action to call, owner/repo[@ref].
 	//
-	// It has to be checked out, because the workflow is installed into somebody
-	// else's repository and the bench is not in it. The first version of this
-	// ran `mise run build` and then `./bin/opencenter-e2e` in the target repo —
-	// which is correct in the bench's own repository and impossible anywhere
-	// else, since there is no bench there to build. Installed into the CLI
-	// repository it could never have worked.
+	// Empty takes DefaultE2EAction. A ref can be pinned — `@v1` rather than
+	// `@main` — so a change in the bench cannot move a verdict in somebody
+	// else's repository without a commit of theirs.
+	//
+	// This used to be a repository to check out and build, which was wrong for
+	// the same three reasons the command bench's action documents: the caller's
+	// token is not scoped to it, a checkout of @main ignores whatever the caller
+	// pinned, and it is a network round trip for files GitHub has already put on
+	// the runner.
 	BenchRepo string
 
-	// InPlace says the workflow is being installed into the bench's own
-	// repository, where the checkout already is the bench and a second copy of
-	// it would be pointless.
-	InPlace bool
-
-	// CLIRepo is the openCenter CLI source to check out and build, as
-	// owner/name.
+	// CLIRepo is the openCenter CLI source, as owner/name.
 	//
 	// Empty means "the repository this workflow is committed to", which is the
 	// case that matters: installed into the CLI repository, the run must build
@@ -166,31 +163,24 @@ type E2EOptions struct {
 	RealEnvironment string
 }
 
-// DefaultBenchRepo is where the lifecycle binary is built from when the
-// workflow is installed somewhere else.
-const DefaultBenchRepo = "Sherlock2019/fullopenclitestbench"
+// DefaultE2EAction is the published action a generated lifecycle workflow
+// calls, owner/repo@ref.
+//
+// The same shape as DefaultAction, which the command bench has used all along.
+// A ref rather than a bare repository, so a caller can pin: `@v1` tests the
+// bench version it asked for, where `@main` lets a change here move a verdict
+// in somebody else's repository with no commit of theirs.
+const DefaultE2EAction = "Sherlock2019/fullopenclitestbench@main"
 
-func (e E2EOptions) benchRepo() string {
+// action is the published action to call.
+func (e E2EOptions) action() string {
 	if value := strings.TrimSpace(e.BenchRepo); value != "" {
+		if !strings.Contains(value, "@") {
+			value += "@main"
+		}
 		return value
 	}
-	return DefaultBenchRepo
-}
-
-// benchDir is where the bench is checked out, and therefore where its binary
-// is. In its own repository the checkout already is the bench.
-func (e E2EOptions) benchDir() string {
-	if e.InPlace {
-		return "."
-	}
-	return ".bench"
-}
-
-func (e E2EOptions) binary() string {
-	if e.InPlace {
-		return "./bin/opencenter-e2e"
-	}
-	return "./.bench/bin/opencenter-e2e"
+	return DefaultE2EAction
 }
 
 // cliRepo is the CLI source, or empty for "the repository this is committed to".
@@ -364,14 +354,7 @@ func e2eWorkflow(o Options) []byte {
 		b.WriteString("          - " + name + "\n")
 	}
 	b.WriteString("    steps:\n")
-	e2eCheckout(&b, e)
-	b.WriteString("      - name: Run the lifecycle\n")
-	b.WriteString("        run: |\n")
-	b.WriteString("          " + e.binary() + " e2e run \\\n")
-	b.WriteString("            --profile \"${{ matrix.profile }}\" \\\n")
-	b.WriteString("            --execution-channel github-actions \\\n")
-	b.WriteString("            --cli-repo \"" + e2eCLIRepoArg(e) + "\" \\\n")
-	b.WriteString("            --report-dir artifacts\n")
+	e2eSteps(&b, e, "${{ matrix.profile }}")
 	e2eEvidence(&b, "e2e-${{ matrix.profile }}")
 	b.WriteString("\n")
 
@@ -385,16 +368,8 @@ func e2eWorkflow(o Options) []byte {
 		b.WriteString("    runs-on: ubuntu-latest\n")
 		b.WriteString(fmt.Sprintf("    timeout-minutes: %d\n", e.timeout()))
 		b.WriteString("    steps:\n")
-		e2eCheckout(&b, e)
-		b.WriteString("      - name: Run the lifecycle\n")
-		b.WriteString("        run: |\n")
-		b.WriteString("          " + e.binary() + " e2e run \\\n")
-		b.WriteString("            --profile " + nightly + " \\\n")
-		b.WriteString("            --execution-channel github-actions \\\n")
-		b.WriteString("            --cli-repo \"" + e2eCLIRepoArg(e) + "\" \\\n")
-		b.WriteString("            --destroy-after-test=\"${{ inputs.destroy_after_test || true }}\" \\\n")
-		b.WriteString("            --report-dir artifacts\n")
-		e2eCleanup(&b, e)
+		e2eSteps(&b, e, nightly)
+		b.WriteString("          destroy_after_test: \"${{ inputs.destroy_after_test || true }}\"\n")
 		e2eEvidence(&b, "e2e-"+nightly)
 		b.WriteString("\n")
 	}
@@ -412,27 +387,26 @@ func e2eWorkflow(o Options) []byte {
 		b.WriteString(fmt.Sprintf("    timeout-minutes: %d\n", e.timeout()*2))
 		b.WriteString("    environment: " + environment + "\n")
 		b.WriteString("    steps:\n")
-		e2eCheckout(&b, e)
+		b.WriteString("      - uses: actions/checkout@v4\n\n")
 		b.WriteString("      # Secrets reach the process through the environment and never\n")
 		b.WriteString("      # through a command line: an argument is visible in the process\n")
 		b.WriteString("      # table and in the step's own echoed command, and the bench\n")
 		b.WriteString("      # redacts every value it was given before writing any of it down.\n")
-		b.WriteString("      - name: Run the lifecycle\n")
+		b.WriteString("      - uses: " + e.action() + "\n")
 		b.WriteString("        env:\n")
 		for _, name := range realSecretNames() {
 			b.WriteString("          " + name + ": ${{ secrets." + name + " }}\n")
 		}
 		b.WriteString("          OPENCENTER_SSH_KEY: ${{ secrets.OPENCENTER_SSH_KEY }}\n")
 		b.WriteString("          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}\n")
-		b.WriteString("        run: |\n")
-		b.WriteString("          " + e.binary() + " e2e run \\\n")
-		b.WriteString("            --profile \"${{ inputs.profile }}\" \\\n")
-		b.WriteString("            --execution-channel github-actions \\\n")
-		b.WriteString("            --cli-repo \"" + e2eCLIRepoArg(e) + "\" \\\n")
-		b.WriteString("            --approve-live \\\n")
-		b.WriteString("            --destroy-after-test \\\n")
-		b.WriteString("            --report-dir artifacts\n")
-		e2eCleanup(&b, e)
+		b.WriteString("        with:\n")
+		b.WriteString("          mode: lifecycle\n")
+		b.WriteString("          profile: \"${{ inputs.profile }}\"\n")
+		b.WriteString("          approve_live: \"true\"\n")
+		b.WriteString("          destroy_after_test: \"true\"\n")
+		if repo := e.cliRepo(); repo != "" {
+			b.WriteString("          opencenter_cli_repository: " + repo + "\n")
+		}
 		e2eEvidence(&b, "e2e-${{ inputs.profile }}")
 	}
 
@@ -453,57 +427,36 @@ func e2eWorkflow(o Options) []byte {
 // happens to work; installed into the CLI repository it cannot — there is no
 // bench there to build — and it would have tested a pinned commit rather than
 // the one under review.
-func e2eCheckout(b *strings.Builder, e E2EOptions) {
+// e2eSteps is the whole job body: check out, then call the published action.
+//
+// This used to check out the bench repository and run `mise run build` in it.
+// The action does all of that already and does it better, which the command
+// bench has been doing since before this existed:
+//
+//   - it stages the bench from github.action_path, so GitHub has already put
+//     the files on the runner and there is no clone, no credential and no
+//     network round trip;
+//   - it stages the ref the caller pinned, so `uses: …@v1` tests that version
+//     rather than whatever main happens to be. A checkout of @main meant a
+//     change in the bench could move a CLI verdict with no commit in the CLI;
+//   - it checks out and builds the CLI with the CLI's own toolchain, which is
+//     a different Go version from the bench's and has to be.
+//
+// So the generated file is three lines instead of a dozen, and copying an
+// existing pattern rather than inventing a second one.
+func e2eSteps(b *strings.Builder, e E2EOptions, profile string) {
+	b.WriteString("      # The repository under test, at the commit that triggered this run.\n")
 	b.WriteString("      - uses: actions/checkout@v4\n\n")
-
-	if !e.InPlace {
-		b.WriteString("      # The lifecycle lives in the test bench, which is not in this\n")
-		b.WriteString("      # repository, so it is fetched and built here.\n")
-		b.WriteString("      - name: Check out the test bench\n")
-		b.WriteString("        uses: actions/checkout@v4\n")
-		b.WriteString("        with:\n")
-		b.WriteString("          repository: " + e.benchRepo() + "\n")
-		b.WriteString("          path: .bench\n\n")
-	}
-
-	// A named CLI repository is the exception. Left empty — the default — the
-	// run builds the checkout above, which is the commit that triggered it.
+	b.WriteString("      - uses: " + e.action() + "\n")
+	b.WriteString("        with:\n")
+	b.WriteString("          mode: lifecycle\n")
+	b.WriteString("          profile: " + profile + "\n")
+	// Blank means "whoever called me" — the zero-configuration case, and the
+	// one that makes this usable from any repository. Naming a repository pins
+	// CI to a fixed ref, so every run would test the same old commit.
 	if repo := e.cliRepo(); repo != "" {
-		b.WriteString("      # A named CLI source rather than this repository. Every run will\n")
-		b.WriteString("      # test this ref, not the commit that triggered it.\n")
-		b.WriteString("      - name: Check out the openCenter CLI\n")
-		b.WriteString("        uses: actions/checkout@v4\n")
-		b.WriteString("        with:\n")
-		b.WriteString("          repository: " + repo + "\n")
-		b.WriteString("          path: .cli-source\n\n")
+		b.WriteString("          opencenter_cli_repository: " + repo + "\n")
 	}
-
-	b.WriteString("      - uses: jdx/mise-action@v2\n\n")
-	b.WriteString("      - name: Build the bench\n")
-	b.WriteString("        run: mise run build\n")
-	b.WriteString("        working-directory: " + e.benchDir() + "\n\n")
-}
-
-// e2eCLIRepoArg is what --cli-repo points at.
-func e2eCLIRepoArg(e E2EOptions) string {
-	if e.cliRepo() != "" {
-		return "$GITHUB_WORKSPACE/.cli-source"
-	}
-	// The repository this workflow was committed to, at the commit that
-	// triggered the run.
-	return "$GITHUB_WORKSPACE"
-}
-
-// e2eCleanup runs whatever is left, always.
-func e2eCleanup(b *strings.Builder, e E2EOptions) {
-	b.WriteString("\n      # Runs even when the lifecycle failed, and especially then: a run\n")
-	b.WriteString("      # that died mid-deploy is the one that leaves a cluster behind.\n")
-	b.WriteString("      - name: Clean up whatever is left\n")
-	b.WriteString("        if: always()\n")
-	b.WriteString("        run: |\n")
-	b.WriteString("          " + e.binary() + " e2e cleanup \\\n")
-	b.WriteString("            --run-id \"$(ls artifacts | tail -1)\" \\\n")
-	b.WriteString("            --report-dir artifacts || true\n")
 }
 
 // secretPaths are the parts of a run's workspace that must never be uploaded.

@@ -54,27 +54,72 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-// The workflow this package renders, which is what Install commits into
-// somebody else's repository.
-func TestTheRenderedWorkflowCallsABinaryThatIsBuilt(t *testing.T) {
-	root := repoRoot(t)
-	built := buildsIn(t, root)
-
+// The rendered workflow calls the published action, and nothing else.
+//
+// It used to check out the bench and run a binary out of it, which is where the
+// name drift this file exists for came from. The action does that now — staged
+// from github.action_path at the ref the caller pinned — so the generated file
+// should name no binary at all, and naming one would mean the checkout-and-
+// build shape had crept back.
+func TestTheRenderedWorkflowCallsTheAction(t *testing.T) {
 	rendered := string(Workflow(Options{Kind: KindE2E, E2E: E2EOptions{
 		Nightly: "kind", RealEnvironment: "e2e-real-provider",
 	}}))
 
+	if !strings.Contains(rendered, "uses: "+DefaultE2EAction) {
+		t.Errorf("the workflow does not call %s", DefaultE2EAction)
+	}
+	if !strings.Contains(rendered, "mode: lifecycle") {
+		t.Error("the workflow does not ask the action for the lifecycle")
+	}
+	if found := binaryCall.FindAllStringSubmatch(rendered, -1); len(found) > 0 {
+		t.Errorf("the workflow runs %s directly; the action builds and runs it, "+
+			"and a path here is the drift that broke every run once already",
+			found[0][0])
+	}
+	if strings.Contains(rendered, "mise run build") {
+		t.Error("the workflow builds the bench itself; the action does that")
+	}
+}
+
+// A pinned ref reaches the file, so a caller can stop a bench change moving
+// their verdicts.
+func TestThePinnedRefIsUsed(t *testing.T) {
+	rendered := string(Workflow(Options{Kind: KindE2E,
+		E2E: E2EOptions{BenchRepo: "Sherlock2019/fullopenclitestbench@v1"}}))
+	if !strings.Contains(rendered, "uses: Sherlock2019/fullopenclitestbench@v1") {
+		t.Error("the pinned ref did not reach the generated workflow")
+	}
+
+	// And a repository with no ref still gets one, because `uses:` without a ref
+	// is not valid.
+	rendered = string(Workflow(Options{Kind: KindE2E,
+		E2E: E2EOptions{BenchRepo: "someone/their-fork"}}))
+	if !strings.Contains(rendered, "uses: someone/their-fork@main") {
+		t.Error("a bench repository with no ref did not get a default one")
+	}
+}
+
+// The action itself is what runs the binary, so the name check moves there.
+func TestTheActionRunsABinaryThatIsBuilt(t *testing.T) {
+	root := repoRoot(t)
+	built := buildsIn(t, root)
+
+	raw, err := os.ReadFile(filepath.Join(root, "action.yml"))
+	if err != nil {
+		t.Skipf("no action.yml: %v", err)
+	}
 	seen := map[string]bool{}
-	for _, match := range binaryCall.FindAllStringSubmatch(rendered, -1) {
+	for _, match := range binaryCall.FindAllStringSubmatch(string(raw), -1) {
 		seen[match[1]] = true
 	}
 	if len(seen) == 0 {
-		t.Fatal("the rendered workflow calls no binary at all")
+		t.Fatal("action.yml runs no binary at all")
 	}
 	for name := range seen {
 		if !built[name] {
-			t.Errorf("the rendered workflow calls ./bin/%s, which `mise run build` "+
-				"does not produce (it builds: %s)", name, names(built))
+			t.Errorf("action.yml runs ./bin/%s, which the build does not produce "+
+				"(it builds: %s)", name, names(built))
 		}
 	}
 }

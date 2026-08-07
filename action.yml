@@ -28,6 +28,44 @@ branding:
   color: blue
 
 inputs:
+  # Which of the two benches to run.
+  #
+  #   commands   every CLI command, on every environment, judged   (the default)
+  #   lifecycle  the twenty-one-phase cluster lifecycle: build with mise, stand
+  #              a cluster up, prove it healthy, take it down, prove nothing is
+  #              left behind
+  #
+  # One action rather than two, because everything before the run is identical:
+  # stage the bench from the action's own directory, build it, resolve and check
+  # out the CLI, build that. Only the last step differs, and a second action
+  # would have been a second copy of all of it.
+  mode:
+    description: commands (default) or lifecycle
+    required: false
+    default: commands
+  # Which combination the lifecycle runs. Ignored in commands mode.
+  profile:
+    description: >-
+      Lifecycle profile: configuration-only, openstack-emulated,
+      vmware-emulated, baremetal-emulated, kind, or a *-real profile. The real
+      ones additionally require approve_live.
+    required: false
+    default: configuration-only
+  approve_live:
+    description: >-
+      Required by the real-provider profiles, which create infrastructure that
+      costs money. Anything but "true" leaves them refused.
+    required: false
+    default: "false"
+  destroy_after_test:
+    description: Destroy the environment when the lifecycle finishes
+    required: false
+    default: "true"
+  timeout:
+    description: Whole-run deadline for the lifecycle, e.g. 60m
+    required: false
+    default: 60m
+
   # ---- what to test -------------------------------------------------------
   opencenter_cli_repository:
     description: >-
@@ -242,6 +280,12 @@ runs:
         mkdir -p bin
         go build -o bin/testlab ./cmd/testlab
         if [[ -d cmd/bench ]]; then go build -o bin/bench ./cmd/bench; fi
+        # The lifecycle binary, built alongside rather than in a mode branch:
+        # it costs a second and it means `mode` chooses which to run, not which
+        # to have.
+        if [[ -d cmd/opencenter-e2e ]]; then
+          go build -o bin/opencenter-e2e ./cmd/opencenter-e2e
+        fi
 
     # actions/checkout takes owner/name and nothing else — an https:// URL or an
     # ssh remote fails there with "repository not found", which reads like a typo
@@ -376,8 +420,53 @@ runs:
         test -x bin/opencenter
         ./bin/opencenter version || true
 
+    # The cluster lifecycle, when that is what was asked for.
+    #
+    # Everything above is shared with the command bench — the same staged bench,
+    # the same resolved CLI, built with its own toolchain. Only the invocation
+    # differs, which is the whole reason this is one action rather than two.
+    #
+    # --cli-repo points at the checkout above, so the commit that triggered the
+    # run is the commit under test. That is the entire point: naming a fixed
+    # repository here would pin CI to some other commit and report green on it.
+    - name: Run the cluster lifecycle
+      id: lifecycle
+      if: inputs.mode == 'lifecycle'
+      shell: bash
+      working-directory: .opencenter-test-bench
+      env:
+        OPENCENTER_CLI: ${{ github.workspace }}/.opencenter-cli
+      run: |
+        set -o pipefail
+        approve=""
+        if [[ "${{ inputs.approve_live }}" == "true" ]]; then
+          approve="--approve-live"
+        fi
+        ./bin/opencenter-e2e e2e run \
+          --profile "${{ inputs.profile }}" \
+          --execution-channel github-actions \
+          --cli-repo "${OPENCENTER_CLI}" \
+          --destroy-after-test="${{ inputs.destroy_after_test }}" \
+          --timeout "${{ inputs.timeout }}" \
+          --report-dir artifacts ${approve}
+        echo "exit=$?" >> "$GITHUB_OUTPUT"
+
+    # Runs after a lifecycle however it ended, and especially when it failed: a
+    # run that died mid-deploy is the one that left a cluster behind.
+    - name: Clean up whatever the lifecycle left
+      if: always() && inputs.mode == 'lifecycle'
+      shell: bash
+      working-directory: .opencenter-test-bench
+      run: |
+        latest="$(ls artifacts 2>/dev/null | tail -1)"
+        if [[ -n "${latest}" ]]; then
+          ./bin/opencenter-e2e e2e cleanup \
+            --run-id "${latest}" --report-dir artifacts || true
+        fi
+
     - name: Run the Test Bench
       id: bench
+      if: inputs.mode != 'lifecycle'
       shell: bash
       working-directory: .opencenter-test-bench
       env:
