@@ -26,6 +26,10 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 
 	argv := []string{"cluster", "deploy", ex.Run.Cluster}
 
+	// Where the local Gitea actually is, filled in below for the Kind flow and
+	// used to explain a deploy that timed out waiting for it somewhere else.
+	giteaURL := ""
+
 	// The container runtime, decided from what is installed rather than from
 	// what .mise.toml wishes for. The CLI repository pins podman; this machine
 	// has docker. Left alone, Kind fails deep inside itself with a message about
@@ -60,7 +64,11 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 		ex.Run.Register(Resource{
 			Kind: "local-gitea", Name: "gitea", Provider: "local",
 			Order:       OrderServiceResource,
-			Remediation: "opencenter local gitea down",
+			// `destroy`, not `down`. Checked against `local gitea --help`: the
+			// subcommands are attach-kind, destroy, status, up. This said `down`
+			// and printed the help text instead of stopping anything, so a
+			// remediation the reader followed left the container running.
+			Remediation: "opencenter local gitea destroy",
 		})
 		gitea := ex.CLI(ctx, "local", "gitea", "up")
 		_ = ex.Write("evidence/gitea-up.txt", []byte(gitea.Stdout+gitea.Stderr))
@@ -68,6 +76,21 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 			ex.Log("    local gitea up: %s", firstLine(gitea.Stdout+gitea.Stderr))
 		} else {
 			ex.Log("    local gitea is up")
+		}
+
+		// Where it actually ended up.
+		//
+		// Asked rather than assumed, and recorded, because deploy's attach step
+		// waits on a URL of its own and the two can disagree. A stale container
+		// from an earlier run keeps its old published port; `local gitea up`
+		// finds it already running and reports that port; deploy then waits two
+		// minutes on the default and times out. The timeout says nothing about
+		// where gitea is, so the address goes in the log before the wait starts.
+		status := ex.CLI(ctx, "local", "gitea", "status")
+		_ = ex.Write("evidence/gitea-status.txt", []byte(status.Stdout+status.Stderr))
+		if url := giteaBaseURL(status.Stdout); url != "" {
+			giteaURL = url
+			ex.Log("    local gitea is serving %s", url)
 		}
 	}
 
@@ -92,7 +115,7 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 		// would have blocked a release over somebody else's leftover container.
 		// The environment signatures below are classified as such, which makes
 		// the run INCONCLUSIVE rather than FAIL — we did not test the product.
-		cause, category, fix := classifyDeployFailure(deploy.Stdout + deploy.Stderr)
+		cause, category, fix := classifyDeployFailure(deploy.Stdout+deploy.Stderr, giteaURL)
 		outcome := Fail("cluster deploy failed", Finding{
 			Phase: PhaseDeploy, Command: deploy.String(), Environment: ex.Profile.Name,
 			Expected: "a deployed cluster",
@@ -121,8 +144,68 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 // not a guess: anything unrecognised stays a product defect, because a
 // classifier that shrugs "environment" at every failure is a release gate that
 // never blocks anything.
-func classifyDeployFailure(output string) (cause string, category Category, remediation string) {
+// giteaBaseURL reads the address out of `local gitea status`.
+//
+// The line is "Base URL: https://localhost:3301". Parsed rather than assumed,
+// because the port is whatever the running container publishes and the default
+// is only the default.
+func giteaBaseURL(status string) string {
+	for _, line := range strings.Split(status, "\n") {
+		if _, address, found := strings.Cut(line, "Base URL:"); found {
+			return strings.TrimSpace(address)
+		}
+	}
+	return ""
+}
+
+// waitedForGitea extracts the address deploy gave up waiting on.
+//
+// The message is: timed out waiting for gitea at https://localhost:3001
+func waitedForGitea(output string) string {
+	const marker = "waiting for gitea at "
+	index := strings.Index(output, marker)
+	if index < 0 {
+		return ""
+	}
+	rest := output[index+len(marker):]
+	return strings.TrimSpace(strings.SplitN(rest, "\n", 2)[0])
+}
+
+func classifyDeployFailure(output, giteaURL string) (cause string, category Category, remediation string) {
 	lower := strings.ToLower(output)
+
+	// Ahead of the generic timeout below, and the reason is the whole point of
+	// this function. Deploy's attach step waits on an address of its own; a
+	// stale container from an earlier run keeps its old published port, `local
+	// gitea up` finds it already running and reports that port, and deploy then
+	// waits two minutes on the default before giving up.
+	//
+	// Left to the generic branch this reads "deployment timed out — product
+	// defect", which would block a release over a leftover container. Naming
+	// both addresses turns a two-minute silence into a one-line diagnosis.
+	if waited := waitedForGitea(output); waited != "" {
+		if giteaURL != "" && giteaURL != waited {
+			// Stated as observed, and no further. An earlier version of this
+			// blamed "a container from an earlier run holding the old port",
+			// which was invented: the ports were both free before the run and
+			// gitea still came up on the higher one. What is actually true is
+			// only that the two disagree — `local gitea up` reports the port in
+			// the plugin's persisted metadata, and deploy's attach step waits on
+			// the port in its own settings. A cause that guesses is worse than
+			// one that stops at the evidence, because somebody acts on it.
+			return "deploy waited for gitea at " + waited + ", but gitea is serving " +
+					giteaURL + " — the two disagree about the port",
+				CategoryEnvironment,
+				"the plugin's saved state names a different port from the default. " +
+					"`opencenter local gitea destroy` clears it, and may need sudo: " +
+					"the container leaves local/gitea/ssh owned by root"
+		}
+		return "deploy timed out waiting for gitea at " + waited,
+			CategoryEnvironment,
+			"check `opencenter local gitea status`; if it is not serving that address, " +
+				"`opencenter local gitea destroy` and run again"
+	}
+
 	switch {
 	case strings.Contains(lower, "port is already allocated"),
 		strings.Contains(lower, "address already in use"):

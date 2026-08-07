@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -858,9 +859,40 @@ func phaseVerifyCleanup(ctx context.Context, ex *Exec) Outcome {
 		orphans = append(orphans, resource.Kind+" "+resource.Name)
 	}
 
+	// Directories this run made and cannot remove.
+	//
+	// Found by this bench, about this bench. A Kind run leaves
+	// config/local/gitea/ssh owned by root and mode 0700, because the container
+	// created it — and the registry knew nothing about it, so cleanup reported
+	// "nothing left behind" while the engineer was left with a directory they
+	// cannot delete without sudo, inside their own checkout, which then breaks
+	// `go build ./...` for every later command in that tree.
+	//
+	// A resource is anything the run brought into existence that outlives it.
+	// A file nobody can remove qualifies.
+	unremovable := unreadablePaths(ex.Run.Root)
+	for _, path := range unremovable {
+		orphans = append(orphans, "unremovable path "+path)
+	}
+
 	_ = ex.Write("cleanup/verification.json", mustJSON(map[string]any{
 		"orphans": orphans, "resources": ex.Run.Resources,
+		"unremovable": unremovable,
 	}))
+	if len(unremovable) > 0 {
+		return Fail(fmt.Sprintf("%d path(s) this run cannot remove", len(unremovable)),
+			Finding{
+				Phase: PhaseVerifyCleanup, Environment: ex.Profile.Name,
+				Expected: "a run directory the operator owns",
+				Actual:   strings.Join(unremovable, "; "),
+				Cause: "a container created these as root, so the run cannot delete " +
+					"them and neither can the engineer without sudo",
+				Category: CategoryCleanupDefect,
+				Remediation: "sudo rm -rf " + strings.Join(unremovable, " ") +
+					"  — and note that until they are gone, `go build ./...` in this " +
+					"checkout fails on them",
+			})
+	}
 	if len(orphans) > 0 {
 		return Fail(fmt.Sprintf("%d resource(s) survived cleanup", len(orphans)), Finding{
 			Phase: PhaseVerifyCleanup, Environment: ex.Profile.Name,
@@ -872,6 +904,34 @@ func phaseVerifyCleanup(ctx context.Context, ex *Exec) Outcome {
 		})
 	}
 	return Pass("nothing left behind")
+}
+
+// unreadablePaths lists directories under root this process cannot enter.
+//
+// Cannot enter, rather than "owned by somebody else": the question is whether
+// the operator can clear their own workspace, and the answer is an attempted
+// read rather than a guess from the mode bits. Deliberately shallow in what it
+// reports — the top of each unreadable subtree, not every file under it, which
+// it could not enumerate anyway.
+func unreadablePaths(root string) []string {
+	if root == "" {
+		return nil
+	}
+	var found []string
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			// The walk failed to descend. That is the condition being looked for,
+			// so it is recorded rather than propagated — returning err here would
+			// abandon the walk at the first one and miss the rest.
+			if path != root {
+				found = append(found, path)
+			}
+			return fs.SkipDir
+		}
+		return nil
+	})
+	sort.Strings(found)
+	return found
 }
 
 // --- phase 20: the report ----------------------------------------------------
