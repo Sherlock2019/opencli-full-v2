@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"os/exec"
 
@@ -210,11 +211,28 @@ func classifyGiteaFailure(output string) (cause string, category Category, remed
 		if port != "" {
 			where = "port " + port
 		}
+		remediation := "find the holder — `ss -ltnp | grep " + port + "` or " +
+			"`docker ps` — and stop it, or free the port and run again"
+
+		// On WSL that advice is wrong, and wrong in a way that costs hours.
+		//
+		// A Windows process can hold a port that Linux tooling cannot see: ss
+		// prints nothing, lsof prints nothing, and bind() still fails. This one
+		// was a stale `netsh portproxy` rule forwarding 0.0.0.0:3000, serviced
+		// by the IP Helper service — invisible from inside WSL, and three
+		// separate investigations went looking for a Linux holder that was never
+		// there.
+		//
+		// So the remediation says where to look when the obvious place is empty.
+		if onWSL() {
+			remediation += ". This is WSL, so an empty `ss` does not mean the port " +
+				"is free — a Windows process may hold it. From PowerShell: " +
+				"`Get-NetTCPConnection -LocalPort " + port + " -State Listen` and " +
+				"`netsh interface portproxy show v4tov4`"
+		}
 		return "the local Gitea could not bind " + where + " — something else on this " +
 				"machine holds it",
-			CategoryEnvironment,
-			"find the holder — `ss -ltnp | grep " + port + "` or `docker ps` — and stop " +
-				"it, or free the port and run again"
+			CategoryEnvironment, remediation
 
 	case strings.Contains(lower, "cannot connect to the docker daemon"),
 		strings.Contains(lower, "is the docker daemon running"):
@@ -230,6 +248,21 @@ func classifyGiteaFailure(output string) (cause string, category Category, remed
 	}
 	return "the local Gitea did not start", CategoryEnvironment,
 		"read evidence/gitea-up.txt — the cause is usually in the last line, not the first"
+}
+
+// onWSL reports whether this is a WSL kernel.
+//
+// Matters for one thing only, and it is not cosmetic: on WSL the Linux socket
+// tables do not show ports held by Windows processes, so "ss shows nothing"
+// does not mean "the port is free" — and advice that says to check ss sends the
+// reader to an empty table and a wrong conclusion.
+func onWSL() bool {
+	raw, err := os.ReadFile("/proc/version")
+	if err != nil {
+		return false
+	}
+	lower := strings.ToLower(string(raw))
+	return strings.Contains(lower, "microsoft") || strings.Contains(lower, "wsl")
 }
 
 // boundPortIn pulls the port out of a bind failure.
