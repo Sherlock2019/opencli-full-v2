@@ -29,6 +29,20 @@ import (
 // their history carries forever for a question answered in two minutes.
 const TriggerBranch = "automation/test-bench-trigger"
 
+// TriggerBranchFor is the branch for one kind.
+//
+// The kind was honoured for the workflow path and the install branch and not
+// here, so pressing "run" with --kind=opencenter-e2e pushed onto the command
+// bench's trigger branch. Two buttons writing to one branch means the second
+// press moves the first one's commit, and a reader looking at that branch
+// cannot tell which button made it.
+func TriggerBranchFor(kind Kind) string {
+	if kind.resolved() == KindE2E {
+		return "automation/opencenter-e2e-trigger"
+	}
+	return TriggerBranch
+}
+
 // PreviousTrigger is what was already on the branch when this button was
 // pressed — the commit a previous press left there.
 type PreviousTrigger struct {
@@ -123,7 +137,10 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 		request.Redactor = noRedactor{}
 	}
 	result.Repository = gitopsupdate.StripCredentials(config.Repository)
-	result.Branch = TriggerBranch
+	// The kind's branch, not the constant. Resolved once here so no later
+	// step can use the other button's.
+	branch := TriggerBranchFor(request.Options.Kind)
+	result.Branch = branch
 
 	// ---- preflight ----------------------------------------------------------
 	if !config.Configured() {
@@ -142,7 +159,7 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 		return result
 	}
 	result.set(StepPreflight, StepOK,
-		fmt.Sprintf("%s → %s", result.Repository, TriggerBranch))
+		fmt.Sprintf("%s → %s", result.Repository, branch))
 
 	// ---- checkout -----------------------------------------------------------
 	checkout := filepath.Join(request.SandboxRoot, "trigger")
@@ -161,16 +178,16 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	// this button used to fail here: the branch was rebuilt from the base branch
 	// every time, so its commit was not a descendant of the one pushed last
 	// time, and git rejected the push as the non-fast-forward it was.
-	if err := repo.CreateBranch(ctx, TriggerBranch); err != nil {
+	if err := repo.CreateBranch(ctx, branch); err != nil {
 		return result.fail(StepBranch, err.Error())
 	}
-	parent, reused := remoteTip(ctx, repo, TriggerBranch)
+	parent, reused := remoteTip(ctx, repo, branch)
 	if reused {
 		result.Previous = describeTip(ctx, repo, parent)
 		result.Warning = triggerWarning(result.Previous)
-		result.set(StepBranch, StepOK, TriggerBranch+" — already on the remote, committing onto it")
+		result.set(StepBranch, StepOK, branch+" — already on the remote, committing onto it")
 	} else {
-		result.set(StepBranch, StepOK, TriggerBranch+" — new")
+		result.set(StepBranch, StepOK, branch+" — new")
 	}
 
 	// ---- commit -------------------------------------------------------------
@@ -182,7 +199,7 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	var sha string
 	var commitErr error
 	if reused {
-		sha, commitErr = commitOnto(ctx, repo, TriggerBranch, parent, message)
+		sha, commitErr = commitOnto(ctx, repo, branch, parent, message)
 	} else {
 		sha, commitErr = commitEmpty(ctx, repo, message)
 	}
@@ -193,13 +210,13 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	result.set(StepCommit, StepOK, result.Commit)
 
 	// ---- push ---------------------------------------------------------------
-	if err := repo.Push(ctx, TriggerBranch); err != nil {
+	if err := repo.Push(ctx, branch); err != nil {
 		return result.fail(StepPush, explainTriggerPushFailure(err))
 	}
-	result.set(StepPush, StepOK, "pushed "+TriggerBranch)
+	result.set(StepPush, StepOK, "pushed "+branch)
 
 	// ---- verify -------------------------------------------------------------
-	if !repo.RemoteHasBranch(ctx, TriggerBranch) {
+	if !repo.RemoteHasBranch(ctx, branch) {
 		return result.fail(StepVerify, "the branch is not on the remote after a successful push")
 	}
 	result.set(StepVerify, StepOK, "branch is on the remote")
@@ -211,7 +228,7 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	result.Message = fmt.Sprintf(
 		"Pushed %s to %s on %s. GitHub should start the pipeline within a few "+
 			"seconds — press \"Show run results\" to see what it found.",
-		result.Commit, result.Repository, TriggerBranch)
+		result.Commit, result.Repository, branch)
 	return result
 }
 

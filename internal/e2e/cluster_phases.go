@@ -75,10 +75,39 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 		gitea := ex.CLI(ctx, "local", "gitea", "up")
 		_ = ex.Write("evidence/gitea-up.txt", []byte(gitea.Stdout+gitea.Stderr))
 		if gitea.ExitCode != 0 {
-			ex.Log("    local gitea up: %s", firstLine(gitea.Stdout+gitea.Stderr))
-		} else {
-			ex.Log("    local gitea is up")
+			// Stop here, and say why.
+			//
+			// This used to log firstLine() and carry on. The first line of a
+			// failed `local gitea up` is "Warning: plugin local is unverified",
+			// which is harmless — so every run log read as though gitea had
+			// started, deploy then failed two steps later with "local gitea is
+			// not running", and the actual cause was three lines further down in
+			// output nobody printed:
+			//
+			//   failed to bind host port 0.0.0.0:3000/tcp: address already in use
+			//
+			// A first line is not an error message. It is whatever the program
+			// happened to say first, and taking it for the cause cost hours of
+			// looking in the wrong place entirely.
+			detail := lastMeaningfulLine(gitea.Stdout + gitea.Stderr)
+			ex.Log("    local gitea up FAILED: %s", detail)
+
+			cause, category, fix := classifyGiteaFailure(gitea.Stdout + gitea.Stderr)
+			return Outcome{
+				State:   StateBlocked,
+				Message: "the local Gitea this profile needs did not start",
+				Findings: []Finding{{
+					Phase: PhaseDeploy, Command: gitea.String(),
+					Environment: ex.Profile.Name,
+					Expected:    "a running local Gitea for the Kind flow",
+					Actual:      fmt.Sprintf("exit %d: %s", gitea.ExitCode, detail),
+					Cause:       cause, Category: category,
+					Remediation: fix,
+					Evidence:    "evidence/gitea-up.txt",
+				}},
+			}
 		}
+		ex.Log("    local gitea is up")
 
 		// Where it actually ended up.
 		//
@@ -138,6 +167,85 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 		ex.Command(ctx, ex.Run.Root, "kubectl", "config", "current-context")
 	}
 	return Pass("deployed " + ex.Run.Cluster)
+}
+
+// lastMeaningfulLine is the cause, which is rarely the first line.
+//
+// A failed `local gitea up` begins with "Warning: plugin local is unverified"
+// and ends with the reason. Reading the first line and reporting it as the
+// error is what made a port collision look like a plugin-checksum notice for
+// hours.
+func lastMeaningfulLine(output string) string {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		switch {
+		case line == "",
+			strings.HasPrefix(line, "Warning:"),
+			strings.HasPrefix(line, "Run '"),
+			// The plugin's own wrapper, which restates the exit code and says
+			// nothing about why.
+			strings.HasPrefix(line, "Error: plugin exited with code"),
+			// A container id on its own line.
+			len(line) == 64 && !strings.Contains(line, " "):
+			continue
+		}
+		return line
+	}
+	return strings.TrimSpace(output)
+}
+
+// classifyGiteaFailure says whose problem a failed `local gitea up` is.
+//
+// A port collision is the machine's, not the product's, and it must not fail a
+// release: the CLI is correct to want 3000, and something else on this machine
+// got there first.
+func classifyGiteaFailure(output string) (cause string, category Category, remediation string) {
+	lower := strings.ToLower(output)
+	switch {
+	case strings.Contains(lower, "address already in use"),
+		strings.Contains(lower, "port is already allocated"):
+		port := boundPortIn(output)
+		where := "a port it needs"
+		if port != "" {
+			where = "port " + port
+		}
+		return "the local Gitea could not bind " + where + " — something else on this " +
+				"machine holds it",
+			CategoryEnvironment,
+			"find the holder — `ss -ltnp | grep " + port + "` or `docker ps` — and stop " +
+				"it, or free the port and run again"
+
+	case strings.Contains(lower, "cannot connect to the docker daemon"),
+		strings.Contains(lower, "is the docker daemon running"):
+		return "the container runtime is not running", CategoryEnvironment,
+			"start docker (or podman) and run again"
+
+	case strings.Contains(lower, "no such file or directory"),
+		strings.Contains(lower, "executable file not found"):
+		return "the local plugin or its runtime is not installed",
+			CategoryMissingPrereq,
+			"mise run build in the CLI repository installs the plugin; the bench does " +
+				"this itself at the build phase"
+	}
+	return "the local Gitea did not start", CategoryEnvironment,
+		"read evidence/gitea-up.txt — the cause is usually in the last line, not the first"
+}
+
+// boundPortIn pulls the port out of a bind failure.
+//
+//	failed to bind host port 0.0.0.0:3000/tcp: address already in use
+func boundPortIn(output string) string {
+	const marker = "bind host port "
+	index := strings.Index(output, marker)
+	if index < 0 {
+		return ""
+	}
+	rest := output[index+len(marker):]
+	if colon := strings.LastIndex(strings.SplitN(rest, "/", 2)[0], ":"); colon >= 0 {
+		return strings.SplitN(rest, "/", 2)[0][colon+1:]
+	}
+	return ""
 }
 
 // A note on the local Gitea, for whoever picks this up.
