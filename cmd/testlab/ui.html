@@ -1096,6 +1096,117 @@ tr.colhead th.h-city{color:var(--c)}
   font-weight:700;margin:0 0 6px}
 
 .tsum-wait{font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:3px;background:rgba(145,143,148,.22);color:var(--fg2)}
+
+/* --- the cluster lifecycle ------------------------------------------------
+   A second rail and a second section, reusing every token above. Nothing here
+   introduces a colour or a surface of its own: the lifecycle is a different
+   kind of work, not a different product, and a panel with its own palette
+   would say the opposite. */
+
+/* The rule between the two rails. Separated by a line rather than by gap
+   alone, so the second rail reads as another list and not as more bands of
+   the first — which is exactly the confusion the split exists to prevent. */
+/* The legend under the one rail. Says what the colour means, in the colour it
+   means it in. */
+.rail-legend{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.rail-orange{display:block;margin-top:5px;color:#FF922B;font-weight:650}
+/* What the lifecycle contributes to a band that already exists. Set apart from
+   the command count beside it, because they count different things and a
+   reader deciding where to click needs to know which. */
+.step .cnt.e2e-cnt{margin-right:4px;
+  background:color-mix(in srgb,var(--on-fill) 34%,transparent)}
+/* The NEW badge, on a step and on a stage band. Punched out of the fill's own
+   ink rather than given a colour of its own — a second colour on a coloured
+   field is two colours competing. */
+.step .exp,.stage>summary .exp{font-size:8px;font-weight:800;letter-spacing:.09em;
+  margin-left:6px;padding:0 5px;border-radius:2px;
+  background:color-mix(in srgb,var(--on-fill) 26%,transparent);color:var(--on-fill)}
+
+.e2e-block{padding:0 14px 14px;border:1px solid var(--line);border-radius:7px;
+  background:var(--panel);overflow:hidden}
+.e2e-block>.block-head{margin:0 -14px 14px;padding:14px 17px;
+  background:linear-gradient(90deg,#0A84FF,#1B7CFA);color:#fff;
+  box-shadow:0 3px 12px rgba(10,132,255,.22);
+  display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.e2e-block>.block-head>.block-title{margin:0;color:#fff;font-size:16px;line-height:1.2;
+  font-weight:850;letter-spacing:.09em}
+/* On a blue fill the muted grey of the ordinary badge disappears. */
+.e2e-block>.block-head>.exp{font-size:8.5px;font-weight:800;letter-spacing:.08em;
+  padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.26);color:#fff}
+.e2e-block>.block-head>.pill{background:rgba(0,0,0,.26);color:#fff;border-color:transparent}
+.e2e-lead{margin:0 0 12px;font-size:12px;line-height:1.55;color:var(--fg2);max-width:96ch}
+.e2e-lead code{color:var(--vs-lightblue)}
+.e2e-note{margin:8px 0 0;font-size:11px;line-height:1.5;color:var(--fg2);max-width:92ch}
+.e2e-note code{color:var(--vs-lightblue)}
+
+.e2e-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.e2e-field{display:block;min-width:0}
+.e2e-l{display:block;font-size:9.5px;font-weight:700;letter-spacing:.07em;
+  text-transform:uppercase;color:var(--fg2);margin-bottom:4px}
+.e2e-field select{width:100%;padding:5px 8px;border-radius:3px;background:var(--input-bg);
+  color:var(--fg);border:1px solid var(--input-line);font-size:11.5px}
+.e2e-field .mono{font-family:var(--mono);font-size:11.5px;color:var(--fg)}
+.e2e-actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.e2e-check{display:inline-flex;gap:6px;align-items:center;font-size:11.5px;
+  color:var(--fg2);cursor:pointer}
+.e2e-check input{accent-color:var(--accent)}
+.e2e-scroll{overflow-x:auto;max-width:100%}
+.e2e-links{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.e2e-links a{font-size:11.5px;padding:5px 11px;border:1px solid var(--line);border-radius:3px;
+  text-decoration:none;background:var(--ctl);color:var(--fg)}
+.e2e-links a:hover{background:var(--ctl-hover)}
+
+/* One phase. The dot carries the state, so a run that passed reads as a green
+   column without anything being read. */
+.e2e-phase{border-top:1px solid var(--line2)}
+.e2e-phase:first-child{border-top:none}
+.e2e-phase>summary{cursor:pointer;display:flex;gap:10px;align-items:center;
+  padding:6px 12px;list-style:none;font-size:12px}
+.e2e-phase>summary::-webkit-details-marker{display:none}
+.e2e-phase>summary:hover{background:var(--hover-row)}
+.e2e-dot{display:inline-block;width:8px;height:8px;border-radius:50%;
+  background:var(--line);flex:none}
+.e2e-dot.passed{background:#50D267;box-shadow:0 0 0 3px rgba(80,210,103,.22)}
+.e2e-dot.failed{background:#FA3C32;box-shadow:0 0 0 3px rgba(250,60,50,.22)}
+.e2e-dot.warning{background:#FFCB30;box-shadow:0 0 0 3px rgba(255,203,48,.22)}
+.e2e-dot.blocked{background:#C586C0}
+.e2e-dot.running{background:var(--accent);animation:e2epulse 1.1s ease-in-out infinite}
+@keyframes e2epulse{50%{opacity:.4}}
+.e2e-num{font-family:var(--mono);font-size:10.5px;color:var(--fg3);min-width:18px}
+.e2e-pid{font-family:var(--mono);font-size:11.5px;color:var(--fg);min-width:150px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.e2e-ptitle{color:var(--fg2);font-size:11.5px;flex:1 1 180px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.e2e-ms{font-family:var(--mono);font-size:10.5px;color:var(--fg3);min-width:52px;
+  text-align:right}
+.e2e-pbody{padding:2px 12px 12px 40px;background:var(--bg)}
+.e2e-purpose{font-size:11.5px;color:var(--fg2);margin:4px 0 8px;line-height:1.5;max-width:92ch}
+.e2e-msg{font-size:11.5px;color:var(--fg);margin:0 0 8px}
+.e2e-cmd{margin-top:8px;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.e2e-cmd-h{display:flex;gap:9px;align-items:center;padding:5px 10px;background:var(--panel2);
+  font-family:var(--mono);font-size:11px}
+.e2e-cmd-h .argv{flex:1 1 auto;color:var(--vs-lightblue);overflow-wrap:anywhere}
+.e2e-cmd-h .code{font-weight:750;color:#50D267}
+.e2e-cmd-h .code.bad{color:#FA3C32}
+
+/* The verdict. SIMULATED is as loud as FAIL, deliberately: a footnote is what
+   a dashboard truncates, a script ignores and a screenshot crops out, and a
+   simulated run that reads as a pass is the failure this bench exists to
+   prevent. */
+.e2e-verdict{display:inline-block;padding:4px 12px;border-radius:3px;color:#fff;
+  font-weight:800;letter-spacing:.06em;font-size:12px}
+.e2e-verdict.PASS{background:#1a7f37} .e2e-verdict.WARNING{background:#9a6700}
+.e2e-verdict.FAIL{background:#cf222e} .e2e-verdict.INCONCLUSIVE{background:#57606a}
+.e2e-verdict.SIMULATED{background:#8250df} .e2e-verdict.running{background:var(--accent)}
+.e2e-verdict.incomplete{background:#57606a}
+
+.e2e-badbox{border:1px solid rgba(250,60,50,.5);background:rgba(250,60,50,.08);
+  color:var(--fg);border-radius:4px;padding:9px 12px;font-size:12px;margin:9px 0;
+  line-height:1.5}
+.e2e-warnbox{border:1px solid rgba(255,203,48,.5);background:rgba(255,203,48,.07);
+  color:var(--fg);border-radius:4px;padding:9px 12px;font-size:12px;margin:9px 0;
+  line-height:1.5}
+.e2e-warnbox b,.e2e-badbox b{color:var(--fg)}
 </style>
 </head>
 <body>
@@ -1202,6 +1313,19 @@ tr.colhead th.h-city{color:var(--c)}
       <span class="rail-ci">A GitHub Actions run executes this same rail,
         top to bottom, on GitHub's machines.</span></p>
     <div class="flow" id="flow"></div>
+
+    <!-- One rail, not two.
+
+         There were two for a while and it was wrong: seven names appeared in
+         both — prerequisites, configure, generate, deploy, operate, teardown,
+         results — so the sidebar showed each of them twice and a reader had to
+         work out which they were looking at before they could read either.
+
+         The lifecycle now joins this rail. Its phases attach to the bands that
+         already exist, and the two stages the command table has no answer for
+         are spliced in, in orange. Orange therefore means one thing on this
+         page: the cluster lifecycle added it. -->
+    <p class="rail-lead rail-legend" id="rail-legend"></p>
   </aside>
 
   <main class="main">
@@ -1293,6 +1417,117 @@ tr.colhead th.h-city{color:var(--c)}
           <span id="export-summary"></span>
         </div>
         <button class="primary big" id="export-all">⤓  Export all test results (CSV)</button>
+      </div>
+    </section>
+
+    <!-- The cluster lifecycle.
+
+         A peer of the command table, not a stage inside it. Everything above
+         asks "does this command work"; this asks "can this build stand a
+         cluster up, prove it healthy, and take it down again without leaving
+         anything behind" — a sequence where each step depends on the last and
+         where stopping halfway leaves real infrastructure running. -->
+    <section class="block e2e-block" id="e2e">
+      <div class="block-head">
+        <h2 class="block-title">Cluster Lifecycle E2E</h2>
+        <span class="exp">EXPERIMENTAL</span>
+        <span class="spacer"></span>
+        <span class="pill" id="e2e-verdict-pill">not run</span>
+      </div>
+
+      <div class="e2e-body">
+        <p class="e2e-lead">Twenty-one phases, in order, each knowing what it depends on
+          and what it owes. Build openCenter-cli with mise, generate and validate a cluster
+          configuration, deploy a Kubernetes cluster, prove Kubernetes and the platform
+          services healthy, run smoke tests, break things on purpose, tear it all down —
+          and prove nothing was left behind. Every button here shells into
+          <code>./bin/opencenter-e2e</code>, which is the same binary the GitHub Actions
+          workflow calls.</p>
+
+        <div id="e2e-missing"></div>
+
+        <div class="ga-sec">Environment</div>
+        <div class="e2e-grid">
+          <label class="e2e-field">
+            <span class="e2e-l">Profile</span>
+            <select id="e2e-profile"></select>
+          </label>
+          <div class="e2e-field">
+            <span class="e2e-l">Infrastructure</span>
+            <div class="mono" id="e2e-infra">—</div>
+          </div>
+          <div class="e2e-field">
+            <span class="e2e-l">Provider</span>
+            <div class="mono" id="e2e-provider">—</div>
+          </div>
+          <div class="e2e-field">
+            <span class="e2e-l">Needs on this machine</span>
+            <div id="e2e-tools"></div>
+          </div>
+        </div>
+        <p class="e2e-note" id="e2e-notes"></p>
+        <div id="e2e-warn"></div>
+
+        <div class="ga-sec">Run</div>
+        <div class="e2e-actions">
+          <button class="primary" id="e2e-run">Run the full lifecycle</button>
+          <button id="e2e-plan">Plan</button>
+          <button id="e2e-resume">Resume</button>
+          <button id="e2e-onlyphase">Run selected phases</button>
+          <button id="e2e-diagnose">Diagnose</button>
+          <button id="e2e-cleanup">Clean up a failed run</button>
+          <button id="e2e-stop" disabled>Stop</button>
+          <label class="e2e-check"><input type="checkbox" id="e2e-simulate"> simulate</label>
+          <span class="muted" id="e2e-running"></span>
+        </div>
+        <p class="e2e-note">Simulate produces deploy, infrastructure, Kubernetes, platform,
+          smoke and failure-tests from a built-in fake, so every feature can be exercised
+          before a cluster exists. Such a run can never reach PASS. Stop interrupts rather
+          than kills, so destroy, diagnostics and the report still happen — a bench that
+          leaks a cluster when interrupted is worse than one that takes another minute.</p>
+
+        <div class="ga-sec">Phase window — for troubleshooting one part</div>
+        <p class="e2e-note">Rerun a single phase against a run that already exists, or stop
+          before the part you are not interested in. Diagnostics, destroy, verify-cleanup
+          and report run anyway, and the seven required phases cannot be skipped:
+          <code>--skip-phase destroy</code> is exactly the flag somebody reaches for when a
+          run is slow, and it is the one that leaves a cluster running.</p>
+        <div class="e2e-grid">
+          <label class="e2e-field"><span class="e2e-l">From phase</span>
+            <select id="e2e-from"></select></label>
+          <label class="e2e-field"><span class="e2e-l">To phase</span>
+            <select id="e2e-to"></select></label>
+          <label class="e2e-field"><span class="e2e-l">Only these phases</span>
+            <select id="e2e-only" multiple size="6"></select></label>
+          <label class="e2e-field"><span class="e2e-l">Run to act on</span>
+            <select id="e2e-runid"></select></label>
+        </div>
+        <div id="e2e-note"></div>
+
+        <div id="e2e-board"></div>
+
+        <div class="ga-sec">Lifecycle
+          <span class="muted" id="e2e-counts" style="text-transform:none;letter-spacing:0"></span>
+        </div>
+        <div id="e2e-stages"></div>
+
+        <div class="ga-sec">Output</div>
+        <pre class="term" id="e2e-out">Nothing has run yet. Pick a profile and press "Run the full lifecycle".
+
+The safe default, configuration-only, generates and validates a cluster
+configuration and creates nothing at all.</pre>
+
+        <div class="hidden" id="e2e-triage-block">
+          <div class="ga-sec">Failure triage</div>
+          <p class="e2e-note">Whose fault each failure is, kept apart on purpose. A release
+            gate that cannot tell a provider outage from a product defect will either block
+            good builds or ship broken ones.</p>
+          <div class="e2e-scroll"><table class="tri-tbl" id="e2e-triage"></table></div>
+        </div>
+
+        <div class="ga-sec">Runs and evidence</div>
+        <div class="e2e-scroll"><table class="tri-tbl" id="e2e-runs"></table></div>
+        <div class="e2e-links" id="e2e-links"></div>
       </div>
     </section>
   </main>
@@ -3646,11 +3881,25 @@ function renderFlow() {
     top.append(actionsRailStep());
   }
 
+  // The lifecycle's two new stages, spliced into this rail rather than drawn
+  // beside it. Everything the lifecycle shares a name with attaches to the band
+  // that is already there; only these two need a place made for them.
+  const order = [];
   for (const stage of app.data.catalogue.stage_order) {
+    order.push(stage);
+    for (const added of labNewStages()) {
+      if (added.after === stage) order.push(added.id);
+    }
+  }
+
+  for (const stage of order) {
     const count = env.commands.filter((c) => c.stage === stage).length;
+    const added = labStageById(stage);
     // Results is an output stage, not a command stage, so zero commands is
-    // expected. It must still be visible before the first run.
-    if (!count && stage !== "results") continue;
+    // expected. A lifecycle stage has phases rather than commands, so zero is
+    // expected there too — hiding it would drop Build and Health out of a rail
+    // that is supposed to show the whole job.
+    if (!count && stage !== "results" && !added) continue;
     // Skipped before the counter moves, so the numbering belongs entirely to
     // the work: incrementing here and continuing later would leave a gap where
     // this used to sit.
@@ -3659,11 +3908,35 @@ function renderFlow() {
 
     const step = el("button", "step");
     step.setAttribute("data-stage", stage);
+    // A new stage carries its colour inline, because there is no CSS rule for a
+    // stage the command tree never produced.
+    if (added && added.fill) {
+      step.style.setProperty("--fill", added.fill);
+      step.style.setProperty("--on-fill", added.on_fill);
+    }
 
     const count_ = el("span", "cnt", String(count));
     step.append(count_);
     step.append(el("span", "no", String(number)));
-    step.append(el("span", "nm", stage));
+    step.append(el("span", "nm", added ? added.name : stage));
+
+    // What the lifecycle contributes to this band. Shown beside the command
+    // count rather than replacing it: a band can hold both, and a reader
+    // deciding where to click needs to know which kind of work is there.
+    const lifecycle = labLifecycleStage(stage);
+    if (lifecycle && lifecycle.phases && lifecycle.phases.length) {
+      const chip = el("span", "cnt e2e-cnt",
+        lifecycle.phases.length + (added ? "" : " ph"));
+      chip.title = lifecycle.phases.length + " cluster lifecycle phase(s): " +
+        lifecycle.phases.map((phase) => phase.id).join(", ");
+      step.append(chip);
+    }
+    if (added) {
+      const badge = el("span", "exp", "NEW");
+      badge.title = "Added by the cluster lifecycle. The command table has no " +
+        "answer for this at all.";
+      step.append(badge);
+    }
 
     const help = STAGE_HELP[stage];
     // The rail row for an added stage carries the same mark as its band.
@@ -3678,6 +3951,10 @@ function renderFlow() {
       known.append(el("b", null, "done when: "));
       known.append(document.createTextNode(help.known));
       step.append(known);
+    } else if (added) {
+      // A new stage has no STAGE_HELP entry, because that file describes the
+      // command tree. Its purpose comes from internal/e2e instead.
+      step.append(el("span", "do", added.purpose));
     }
 
     // The same stage as a stage of building a city, from
@@ -3698,6 +3975,15 @@ function renderFlow() {
     if (stage === "results") {
       resultsRailRow(step, count_);
       step.addEventListener("click", goToResults);
+      flow.append(step);
+      continue;
+    }
+
+    // A stage the command tree never produced has no band in the table below.
+    // Its work is in the lifecycle section, so that is where clicking goes —
+    // rather than filtering the table to nothing and looking broken.
+    if (added) {
+      step.addEventListener("click", () => labGoToStage(stage));
       flow.append(step);
       continue;
     }
@@ -4430,7 +4716,651 @@ function wire() {
   });
 }
 
+/* ==========================================================================
+   The cluster lifecycle.
+
+   Booted separately from the command bench above, and wrapped in its own
+   try/catch. If the lifecycle binary is missing or its endpoints fail, the
+   command table must still work — one half of the console breaking is not a
+   reason for the other half to show a blank page.
+
+   Nothing here holds a copy of the catalogue. Stages, phases, profiles and
+   their colours all arrive from /api/e2e/catalogue, which reads them from
+   internal/e2e — the same package the CLI and the report read. A hardcoded
+   list here is a list that goes stale the first time somebody adds a phase.
+   ========================================================================== */
+
+const lab = { data: null, state: null, detail: null, runId: null, poll: null };
+
+const labEl = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const labClear = (node) => {
+  while (node && node.firstChild) node.removeChild(node.firstChild);
+  return node;
+};
+
+async function labApi(path, body) {
+  const options = body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+  const response = await fetch(path, options);
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    // A handler that panicked answers with HTML, and "Unexpected token <" in
+    // the browser console is the least useful place for that to surface.
+    throw new Error(path + " did not answer with JSON: " + text.slice(0, 160));
+  }
+}
+
+const LAB_STATE = {
+  passed: "passed", warning: "warning", failed: "failed", blocked: "blocked",
+  running: "running", cleaning: "running", cancelled: "failed",
+};
+
+function labMillis(millis) {
+  if (!millis) return "";
+  if (millis < 1000) return millis + "ms";
+  if (millis < 60000) return (millis / 1000).toFixed(1) + "s";
+  return Math.floor(millis / 60000) + "m " + Math.round((millis % 60000) / 1000) + "s";
+}
+
+function labStates() {
+  const out = {};
+  for (const phase of (lab.state && lab.state.phases) || []) out[phase.id] = phase;
+  return out;
+}
+
+function labStageCounts(stage, states) {
+  let done = 0, bad = 0, running = false;
+  for (const phase of stage.phases) {
+    const state = (states[phase.id] || {}).state;
+    if (state === "passed" || state === "warning" || state === "skipped") done++;
+    if (state === "failed" || state === "cancelled") bad++;
+    if (state === "running" || state === "cleaning") running = true;
+  }
+  return { done, bad, running, total: stage.phases.length };
+}
+
+// --- the one rail ---------------------------------------------------------
+//
+// There is no second rail. These are the two things renderFlow needs from the
+// lifecycle: which stages it adds, and what it contributes to a stage that
+// already exists.
+
+function labStageById(id) {
+  for (const stage of ((lab.data && lab.data.stages) || [])) {
+    if (stage.id === id) return stage.new ? stage : null;
+  }
+  return null;
+}
+
+// labLifecycleStage returns any lifecycle stage, new or shared, so a band that
+// already exists can show what the lifecycle put in it.
+function labLifecycleStage(id) {
+  for (const stage of ((lab.data && lab.data.stages) || [])) {
+    if (stage.id === id) return stage;
+  }
+  return null;
+}
+
+function labNewStages() {
+  return ((lab.data && lab.data.stages) || []).filter((stage) => stage.new);
+}
+
+function labGoToStage(id) {
+  const target = $("e2e-stage-" + id) || $("e2e");
+  if (!target) return;
+  target.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (target.tagName === "DETAILS") target.open = true;
+}
+
+// The legend under the rail. One sentence, because orange now means exactly
+// one thing on this page and the reader should be told what.
+function labLegend() {
+  const box = $("rail-legend");
+  if (!box || !lab.data) return;
+  labClear(box);
+  const added = labNewStages().map((stage) => stage.name).join(" and ");
+  box.append(document.createTextNode(
+    "The cluster lifecycle runs on this same rail: " +
+    lab.data.counts.phases + " phases across " + lab.data.counts.stages +
+    " of the stages above. "));
+  const orange = labEl("span", "rail-orange",
+    added + " are orange — the two the command table has no answer for.");
+  box.append(orange);
+}
+
+// --- the stage sections ---------------------------------------------------
+
+function labStages() {
+  const box = labClear($("e2e-stages"));
+  if (!box) return;
+  const states = labStates();
+  const results = {};
+  for (const phase of (lab.detail && lab.detail.run && lab.detail.run.phases) || []) {
+    results[phase.id] = phase;
+  }
+
+  const counted = { passed: 0, failed: 0, warning: 0, blocked: 0, skipped: 0 };
+  for (const stage of lab.data.stages) {
+    const section = labEl("details", "stage");
+    section.id = "e2e-stage-" + stage.id;
+    section.style.setProperty("--fill", stage.fill);
+    section.style.setProperty("--on-fill", stage.on_fill);
+
+    const counts = labStageCounts(stage, states);
+    if (counts.bad || counts.running) section.open = true;
+
+    const summary = labEl("summary");
+    summary.append(document.createTextNode(stage.number + "  " + stage.name));
+    if (stage.new) summary.append(labEl("span", "exp", "NEW"));
+    summary.append(labEl("span", "n", counts.done + "/" + counts.total));
+    section.append(summary);
+
+    for (const declared of stage.phases) {
+      const live = states[declared.id] || { state: "not_started", message: "" };
+      if (counted[live.state] !== undefined) counted[live.state]++;
+      section.append(labPhase(declared, live, results[declared.id]));
+    }
+    box.append(section);
+  }
+
+  $("e2e-counts").textContent = "  " +
+    counted.passed + " passed · " + counted.failed + " failed · " +
+    counted.warning + " warned · " + counted.blocked + " blocked · " +
+    counted.skipped + " skipped";
+}
+
+function labPhase(declared, live, result) {
+  const row = labEl("details", "e2e-phase");
+
+  const summary = labEl("summary");
+  summary.append(labEl("span", "e2e-dot " + (LAB_STATE[live.state] || "")));
+  summary.append(labEl("span", "e2e-num", String(declared.number)));
+  summary.append(labEl("span", "e2e-pid", declared.id));
+  summary.append(labEl("span", "e2e-ptitle", declared.title));
+
+  if (declared.creates) {
+    const pill = labEl("span", "pill bad", "creates");
+    pill.title = "This phase can bring real resources into existence. Once it has " +
+      "started the run owes a destroy — even if it failed, even if it was cancelled.";
+    summary.append(pill);
+  }
+  if (declared.required) {
+    const pill = labEl("span", "pill", "required");
+    pill.title = "Cannot be skipped from the command line.";
+    summary.append(pill);
+  }
+  if (live.state && live.state !== "not_started") {
+    const tone = live.state === "passed" ? "ok"
+      : (live.state === "failed" || live.state === "cancelled") ? "bad"
+      : live.state === "warning" ? "warn" : "";
+    summary.append(labEl("span", "pill " + tone, live.state.replace("_", " ")));
+  }
+  summary.append(labEl("span", "e2e-ms", labMillis(live.millis)));
+  row.append(summary);
+
+  const body = labEl("div", "e2e-pbody");
+  body.append(labEl("p", "e2e-purpose", declared.purpose));
+  if (live.message) body.append(labEl("p", "e2e-msg", live.message));
+  if (declared.needs && declared.needs.length) {
+    body.append(labEl("p", "muted", "needs: " + declared.needs.join(", ")));
+  }
+  if (result && result.detail) {
+    const pre = labEl("pre", "term");
+    pre.textContent = result.detail;
+    body.append(pre);
+  }
+  for (const command of (result && result.commands) || []) {
+    const box = labEl("div", "e2e-cmd");
+    const head = labEl("div", "e2e-cmd-h");
+    head.append(labEl("span", "argv", (command.argv || []).join(" ")));
+    if (command.timed_out) head.append(labEl("span", "pill warn", "timed out"));
+    head.append(labEl("span", "code" + (command.exit_code ? " bad" : ""),
+      "exit " + (command.exit_code || 0)));
+    head.append(labEl("span", "e2e-ms", labMillis(command.millis || 0)));
+    box.append(head);
+    const text = [command.stdout, command.stderr].filter(Boolean).join("\n");
+    if (text) {
+      const pre = labEl("pre", "term");
+      pre.style.cssText = "border:none;border-radius:0;max-height:18rem";
+      pre.textContent = text;
+      box.append(pre);
+    }
+    body.append(box);
+  }
+  row.append(body);
+  return row;
+}
+
+// --- the verdict ----------------------------------------------------------
+
+function labBoard() {
+  const box = labClear($("e2e-board"));
+  const pill = $("e2e-verdict-pill");
+  const state = lab.state;
+  if (!box || !state) return;
+
+  const running = !!state.running;
+  const verdict = running ? "running" : (state.verdict || "");
+  if (!verdict) {
+    pill.textContent = "not run";
+    pill.className = "pill";
+    return;
+  }
+
+  pill.textContent = running ? "running" : verdict;
+  pill.className = "pill";
+
+  const line = labEl("div");
+  line.style.cssText = "margin-top:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap";
+  line.append(labEl("span", "e2e-verdict " + verdict, running ? "RUNNING" : verdict));
+  line.append(labEl("span", "muted", running ? "a run is in flight" : (state.why || "")));
+  box.append(line);
+
+  const counts = { passed: 0, failed: 0, warning: 0, blocked: 0, skipped: 0 };
+  for (const phase of state.phases || []) {
+    if (counts[phase.state] !== undefined) counts[phase.state]++;
+  }
+  const resources = state.resources || { created: 0, removed: 0, remaining: 0 };
+
+  const chips = labEl("div");
+  chips.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-top:9px";
+  const chip = (label, value, cls) => {
+    const node = labEl("span", "pill" + (cls ? " " + cls : ""), value + " " + label);
+    chips.append(node);
+  };
+  chip("passed", counts.passed, "ok");
+  chip("failed", counts.failed, counts.failed ? "bad" : "");
+  chip("warned", counts.warning, counts.warning ? "warn" : "");
+  chip("blocked", counts.blocked, "");
+  chip("skipped", counts.skipped, "");
+  chip("resources created", resources.created, "");
+  chip("removed", resources.removed, "");
+  chip("left behind", resources.remaining, resources.remaining ? "bad" : "ok");
+  box.append(chips);
+
+  // A simulated run is never a footnote. It is as loud as a failure, because a
+  // footnote is what gets truncated, ignored and cropped out.
+  if (state.simulated) {
+    const warn = labEl("div", "e2e-warnbox");
+    warn.append(labEl("b", null, "SIMULATED. "));
+    warn.append(document.createTextNode(
+      "Deploy, infrastructure, Kubernetes, platform, smoke and failure-tests came from " +
+      "a built-in fake. This run cannot reach PASS and must never be read as one."));
+    box.append(warn);
+  }
+  if (resources.remaining > 0) {
+    const bad = labEl("div", "e2e-badbox");
+    bad.textContent = resources.remaining + " resource(s) were created and not removed. " +
+      "That is a FAIL regardless of what the tests said: a green run that leaks a " +
+      "cluster has not passed.";
+    box.append(bad);
+  }
+}
+
+// --- triage ---------------------------------------------------------------
+
+// Which categories are the product's fault. The rest belong to the environment,
+// and a gate that conflates them either blocks good builds or ships broken ones.
+const LAB_OURS = {
+  "Product defect": 1, "Regression": 1, "Invalid configuration": 1,
+  "Cleanup defect": 1, "Test Bench defect": 1,
+};
+
+function labTriage() {
+  const findings = (lab.detail && lab.detail.findings) || [];
+  const block = $("e2e-triage-block");
+  if (!block) return;
+  if (!findings.length) {
+    block.classList.add("hidden");
+    return;
+  }
+  block.classList.remove("hidden");
+
+  const table = labClear($("e2e-triage"));
+  const head = labEl("tr");
+  for (const title of ["Phase", "Command", "Expected", "Actual", "Cause", "Category",
+                       "What to do"]) {
+    head.append(labEl("th", null, title));
+  }
+  table.append(head);
+
+  for (const finding of findings) {
+    const row = labEl("tr");
+    row.append(labEl("td", null, finding.phase || ""));
+    const command = labEl("td");
+    if (finding.command) command.append(labEl("code", null, finding.command));
+    row.append(command);
+    row.append(labEl("td", null, finding.expected || ""));
+    row.append(labEl("td", null, finding.actual || ""));
+    row.append(labEl("td", null, finding.cause || ""));
+
+    const category = labEl("td");
+    const tag = labEl("span", "tri-cat", finding.category || "Unknown");
+    tag.dataset.act = LAB_OURS[finding.category] ? "1" : "0";
+    category.append(tag);
+    if (finding.regression) category.append(labEl("span", "tri-flag", "regression"));
+    row.append(category);
+    row.append(labEl("td", null, finding.remediation || ""));
+    table.append(row);
+  }
+}
+
+// --- runs and evidence ----------------------------------------------------
+
+async function labRuns() {
+  const data = await labApi("/api/e2e/runs");
+  const runs = data.runs || [];
+
+  const table = labClear($("e2e-runs"));
+  const head = labEl("tr");
+  for (const title of ["Run", "Profile", "Verdict", "Why", "Left behind", "Report"]) {
+    head.append(labEl("th", null, title));
+  }
+  table.append(head);
+
+  for (const run of runs) {
+    const row = labEl("tr");
+    const id = labEl("td");
+    const link = labEl("a", null, run.id);
+    link.href = "#";
+    link.addEventListener("click", async (event) => {
+      event.preventDefault();
+      lab.runId = run.id;
+      await labDetail();
+      labStages();
+      labTriage();
+      labLinks();
+    });
+    id.append(link);
+    row.append(id);
+    row.append(labEl("td", null, run.profile || ""));
+
+    const verdict = labEl("td");
+    const chip = labEl("span", "e2e-verdict " + (run.verdict || "incomplete"), run.verdict);
+    chip.style.cssText = "font-size:10px;padding:2px 8px";
+    verdict.append(chip);
+    row.append(verdict);
+
+    row.append(labEl("td", null, run.why || ""));
+
+    const left = labEl("td");
+    if (run.remaining > 0) left.append(labEl("span", "pill bad", String(run.remaining)));
+    else left.append(labEl("span", "muted", "—"));
+    row.append(left);
+
+    const report = labEl("td");
+    if (run.has_report) {
+      const open = labEl("a", null, "open");
+      open.href = "/api/e2e/evidence/" + encodeURIComponent(run.id) + "/reports/report.html";
+      open.target = "_blank";
+      report.append(open);
+    }
+    row.append(report);
+    table.append(row);
+  }
+
+  const select = $("e2e-runid");
+  const chosen = select.value;
+  labClear(select);
+  const latest = labEl("option", null, "latest");
+  latest.value = "";
+  select.append(latest);
+  for (const run of runs) {
+    const option = labEl("option", null, run.id + "  (" + (run.profile || "?") + ")");
+    option.value = run.id;
+    select.append(option);
+  }
+  if (chosen) select.value = chosen;
+}
+
+function labLinks() {
+  const box = labClear($("e2e-links"));
+  const artifacts = (lab.detail && lab.detail.artifacts) || [];
+  const id = (lab.detail && lab.detail.run && lab.detail.run.id) || "";
+  if (!artifacts.length) {
+    box.append(labEl("span", "muted",
+      "Every run writes HTML, Markdown, JSON, CSV and JUnit. Nothing yet."));
+    return;
+  }
+  box.append(labEl("span", "muted", "Run " + id + ":  "));
+  for (const artifact of artifacts) {
+    const link = labEl("a", null, artifact.label);
+    link.href = "/api/e2e/evidence/" + encodeURIComponent(id) + "/" + artifact.path;
+    link.target = "_blank";
+    box.append(link);
+  }
+}
+
+async function labDetail() {
+  const id = lab.runId || (lab.state && lab.state.run);
+  if (!id) { lab.detail = null; return; }
+  try {
+    lab.detail = await labApi("/api/e2e/run/" + encodeURIComponent(id));
+  } catch (error) {
+    lab.detail = null;
+  }
+}
+
+// --- environment ----------------------------------------------------------
+
+function labProfile() {
+  const name = $("e2e-profile").value;
+  return lab.data.profiles.find((profile) => profile.name === name) || null;
+}
+
+function labEnvironment() {
+  const profile = labProfile();
+  if (!profile) return;
+
+  $("e2e-infra").textContent = profile.infrastructure;
+  $("e2e-provider").textContent = profile.provider + "  (cluster type: " +
+    profile.cluster_type + ")";
+
+  const tools = labClear($("e2e-tools"));
+  for (const tool of profile.tools || []) {
+    tools.append(labEl("span", "pill", tool));
+    tools.append(document.createTextNode(" "));
+  }
+  $("e2e-notes").textContent = profile.notes || "";
+
+  const warn = labClear($("e2e-warn"));
+  if (profile.live) {
+    const box = labEl("div", "e2e-badbox");
+    box.append(labEl("b", null, "This profile creates real infrastructure. "));
+    box.append(document.createTextNode(
+      "It cannot be started from this page, and that is deliberate: a button press is " +
+      "not an approval. Run it where somebody has to type the flag:"));
+    const pre = labEl("pre", "term");
+    pre.style.marginTop = "8px";
+    pre.textContent = "./bin/opencenter-e2e e2e run \\\n" +
+      "    --profile " + profile.name + " \\\n" +
+      "    --approve-live";
+    box.append(pre);
+    warn.append(box);
+  } else if (!profile.deploys && profile.skips && profile.skips.length) {
+    const box = labEl("div", "e2e-warnbox");
+    box.textContent = "This profile stops before anything is created, so " +
+      profile.skips.length + " phases are skipped rather than left to fail: " +
+      profile.skips.join(", ") + ". A configuration-only run reporting “Kubernetes " +
+      "unreachable” has not found a defect — it has found that nobody deployed " +
+      "anything, which was the plan.";
+    warn.append(box);
+  }
+
+  const running = !!(lab.state && lab.state.running);
+  $("e2e-run").disabled = profile.live || running;
+  $("e2e-run").title = profile.live
+    ? "This profile creates real infrastructure and must be started from a command line."
+    : "";
+}
+
+// --- running --------------------------------------------------------------
+
+function labSelectedOnly() {
+  return Array.from($("e2e-only").selectedOptions).map((option) => option.value);
+}
+
+async function labStart(action) {
+  const profile = labProfile();
+  if (!profile) return;
+
+  const note = labClear($("e2e-note"));
+  if (action === "phase" && !labSelectedOnly().length) {
+    const box = labEl("div", "e2e-warnbox");
+    box.textContent = "Pick at least one phase in “Only these phases” first.";
+    note.append(box);
+    return;
+  }
+
+  const answer = await labApi("/api/e2e/start", {
+    action,
+    profile: profile.name,
+    simulate: $("e2e-simulate").checked,
+    from: $("e2e-from").value,
+    to: $("e2e-to").value,
+    only: action === "phase" ? labSelectedOnly() : [],
+    run_id: $("e2e-runid").value,
+  });
+  if (answer.error) {
+    const box = labEl("div", "e2e-badbox");
+    box.textContent = answer.error;
+    note.append(box);
+    return;
+  }
+  lab.runId = null;
+  await labRefresh();
+}
+
+async function labRefresh() {
+  lab.state = await labApi("/api/e2e/state");
+  const running = !!lab.state.running;
+
+  // The rail belongs to the command bench and now carries both kinds of work,
+  // so it is redrawn through renderFlow rather than by a second renderer. Only
+  // when the catalogue is up: a lifecycle poll must not blank the rail if the
+  // page above is still starting.
+  if (app.data && app.data.catalogue) renderFlow();
+  labBoard();
+  labEnvironment();
+
+  const out = $("e2e-out");
+  if (lab.state.output) {
+    // Only follow the tail if the reader was already at it. Yanking the view
+    // down while somebody reads an earlier line makes a live log unusable.
+    const stuck = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
+    out.textContent = lab.state.output;
+    if (stuck) out.scrollTop = out.scrollHeight;
+  }
+
+  $("e2e-running").textContent = running ? "running…" : "";
+  for (const id of ["e2e-run", "e2e-plan", "e2e-resume", "e2e-onlyphase",
+                    "e2e-diagnose", "e2e-cleanup"]) {
+    $(id).disabled = running;
+  }
+  $("e2e-stop").disabled = !running;
+  if (!running) labEnvironment();
+
+  if (running && !lab.poll) lab.poll = setInterval(labRefresh, 1000);
+  if (!running && lab.poll) {
+    clearInterval(lab.poll);
+    lab.poll = null;
+    await labDetail();
+    labTriage();
+    labLinks();
+    await labRuns();
+  }
+  labStages();
+}
+
+// --- boot -----------------------------------------------------------------
+
+function labFillSelects() {
+  const phases = [];
+  for (const stage of lab.data.stages) for (const phase of stage.phases) phases.push(phase);
+  phases.sort((a, b) => a.number - b.number);
+
+  for (const [id, none] of [["e2e-from", "the beginning"], ["e2e-to", "the end"]]) {
+    const select = labClear($(id));
+    const blank = labEl("option", null, none);
+    blank.value = "";
+    select.append(blank);
+    for (const phase of phases) {
+      const option = labEl("option", null, phase.number + "  " + phase.id);
+      option.value = phase.id;
+      select.append(option);
+    }
+  }
+  const only = labClear($("e2e-only"));
+  for (const phase of phases) {
+    const option = labEl("option", null, phase.number + "  " + phase.id);
+    option.value = phase.id;
+    only.append(option);
+  }
+
+  const profiles = labClear($("e2e-profile"));
+  for (const profile of lab.data.profiles) {
+    const label = profile.name +
+      (profile.live ? "   (real infrastructure — command line only)"
+        : profile.deploys ? "   (creates a cluster)" : "");
+    const option = labEl("option", null, label);
+    option.value = profile.name;
+    profiles.append(option);
+  }
+}
+
+async function labBoot() {
+  lab.data = await labApi("/api/e2e/catalogue");
+
+  labFillSelects();
+
+  // Said out loud rather than left as a button that does nothing.
+  if (!lab.data.binary_ok) {
+    const box = labClear($("e2e-missing"));
+    const warn = labEl("div", "e2e-warnbox");
+    warn.append(labEl("b", null, "The lifecycle binary is not built yet. "));
+    warn.append(document.createTextNode(
+      "Everything below will refuse until it is. Run:  " + lab.data.build_hint));
+    box.append(warn);
+  }
+
+  $("e2e-profile").addEventListener("change", labEnvironment);
+  $("e2e-run").addEventListener("click", () => labStart("run"));
+  $("e2e-plan").addEventListener("click", () => labStart("plan"));
+  $("e2e-resume").addEventListener("click", () => labStart("resume"));
+  $("e2e-onlyphase").addEventListener("click", () => labStart("phase"));
+  $("e2e-diagnose").addEventListener("click", () => labStart("diagnose"));
+  $("e2e-cleanup").addEventListener("click", () => labStart("cleanup"));
+  $("e2e-stop").addEventListener("click", () => labApi("/api/e2e/stop", {}));
+
+  labLegend();
+  await labRefresh();
+  await labDetail();
+  labStages();
+  labTriage();
+  labLinks();
+  await labRuns();
+}
+
 boot();
+
+// Separately, and never allowed to take the page down with it.
+labBoot().catch((error) => {
+  const box = $("e2e-missing");
+  if (!box) return;
+  const warn = labEl("div", "e2e-badbox");
+  warn.textContent = "The cluster lifecycle panel could not start: " + error.message;
+  labClear(box).append(warn);
+});
 </script>
 </body>
 </html>

@@ -274,6 +274,10 @@ func main() {
 	mux.HandleFunc("/api/baseline", c.handleBaseline)
 	mux.HandleFunc("/api/emulation", c.handleEmulation)
 	mux.HandleFunc("/api/kind", c.handleKind)
+	// The cluster lifecycle: its own rail, its own state, its own binary. See
+	// e2elifecycle.go for why it is beside the command table rather than folded
+	// into it.
+	newLifecycle(root).register(mux)
 
 	listener, err := net.Listen("tcp", *address)
 	if err != nil {
@@ -349,15 +353,23 @@ func loadCatalogue(path string) (*Catalogue, error) {
 // They are added rather than generated, so they carry Experimental and the
 // page can say which parts came from the binary and which came from us.
 
-// insertResultsStage puts a "results" band before teardown.
+// insertResultsStage puts a "results" band after teardown.
 //
 // It has no commands, which is the point: everything above it is work, and
 // this is where the reader stops and looks at what the work produced. The
 // rail shows it and clicking it goes to the triage panel; the command table
 // skips it, because a band with nothing in it would be a heading over a gap.
 //
-// Before teardown rather than after, because teardown removes the evidence.
-// Reading the results after destroying what produced them is the wrong order.
+// After teardown, and it used to be before. The old reason was that teardown
+// removes the evidence, so reading the results afterwards was the wrong order.
+// That stopped being true when the cluster lifecycle joined this rail: its
+// report phase is the last of the twenty-one, and it cannot run any earlier,
+// because the verdict depends on whether verify-cleanup found anything left
+// behind. A rail that showed results above teardown would state an order of
+// work that the lifecycle cannot perform.
+//
+// The evidence is not lost either way. Every run writes its report to disk
+// before anything is destroyed, and the report is what the band opens.
 func insertResultsStage(catalogue *Catalogue) {
 	for _, stage := range catalogue.StageOrder {
 		if stage == "results" {
@@ -367,11 +379,11 @@ func insertResultsStage(catalogue *Catalogue) {
 	out := make([]string, 0, len(catalogue.StageOrder)+1)
 	placed := false
 	for _, stage := range catalogue.StageOrder {
+		out = append(out, stage)
 		if stage == "teardown" && !placed {
 			out = append(out, "results")
 			placed = true
 		}
-		out = append(out, stage)
 	}
 	if !placed {
 		out = append(out, "results")
