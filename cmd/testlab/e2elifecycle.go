@@ -78,6 +78,10 @@ func (l *lifecycle) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/e2e/start", l.handleStart)
 	mux.HandleFunc("/api/e2e/stop", l.handleStop)
 	mux.HandleFunc("/api/e2e/evidence/", l.handleEvidence)
+	// The provider matrix and the coverage it implies. Read across runs rather
+	// than out of one, because "is this broken everywhere or only on VMware" is
+	// a question no single run can answer.
+	mux.HandleFunc("/api/e2e/coverage", l.handleCoverage)
 }
 
 // --- the catalogue ---------------------------------------------------------
@@ -530,6 +534,52 @@ func (l *lifecycle) handleEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", kind)
 	http.ServeFile(w, r, filepath.Join(l.reportRoot(), id, filepath.FromSlash(relative)))
+}
+
+// handleCoverage is the provider matrix: the same phase across every provider
+// that has run, plus how much of the lifecycle each one actually exercised.
+//
+// It also says which phases are red on some providers and green on others,
+// because that is the difference between "the product is broken" and "this
+// provider is", and it is the first thing anybody wants to know from a matrix.
+func (l *lifecycle) handleCoverage(w http.ResponseWriter, r *http.Request) {
+	matrix := e2e.BuildMatrix(l.reportRoot())
+
+	providerOnly := []string{}
+	for _, row := range matrix.Rows {
+		if matrix.ProviderOnly(row.Phase) {
+			providerOnly = append(providerOnly, string(row.Phase))
+		}
+	}
+
+	// Untested areas, which is what a coverage dashboard is for. A profile
+	// nobody has run is not on the matrix at all, and saying so is more useful
+	// than an empty column.
+	var never []string
+	for _, profile := range e2e.Profiles {
+		found := false
+		for _, name := range matrix.Profiles {
+			if name == profile.Name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			never = append(never, profile.Name)
+		}
+	}
+
+	percent := map[string]int{}
+	for name, coverage := range matrix.Coverage {
+		percent[name] = coverage.Percent()
+	}
+
+	writeE2EJSON(w, map[string]any{
+		"matrix": matrix, "percent": percent,
+		"provider_only": providerOnly,
+		"never_run":     never,
+		"phases":        len(e2e.Order),
+	})
 }
 
 // --- plumbing --------------------------------------------------------------

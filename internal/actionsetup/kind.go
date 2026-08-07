@@ -161,6 +161,20 @@ type E2EOptions struct {
 	// environment behind it is an unreviewed path to somebody's OpenStack
 	// project, and leaving it out is safer than writing it and hoping.
 	RealEnvironment string
+
+	// RunsOn is the runner label for the jobs that reach infrastructure.
+	//
+	// A GitHub-hosted runner cannot see a private OpenStack, a vCenter or a
+	// bare-metal BMC — they are on somebody's private network by definition. So
+	// the profiles that touch real infrastructure have to be able to run
+	// somewhere that can, and that is a self-hosted runner. Hardcoding
+	// ubuntu-latest made the real-provider job unusable for exactly the three
+	// providers it exists for.
+	//
+	// The safe jobs stay on ubuntu-latest regardless: they create nothing, need
+	// no network, and running them on a private runner would put fork pull
+	// requests on somebody's infrastructure.
+	RunsOn string
 }
 
 // DefaultE2EAction is the published action a generated lifecycle workflow
@@ -190,6 +204,18 @@ func (e E2EOptions) action() string {
 // repository pins CI to a fixed ref, so every run would test the same old
 // commit and report green while the change under review went untested.
 func (e E2EOptions) cliRepo() string { return strings.TrimSpace(e.CLIRepo) }
+
+// runsOn is the runner for the jobs that reach infrastructure.
+//
+// Rendered as a workflow_dispatch input with a default rather than baked in, so
+// an operator can send one run to a private runner without editing the file —
+// and so the default stays visible in the file rather than hidden in this code.
+func (e E2EOptions) runsOn() string {
+	if value := strings.TrimSpace(e.RunsOn); value != "" {
+		return value
+	}
+	return "ubuntu-latest"
+}
 
 func (e E2EOptions) timeout() int {
 	if e.TimeoutMinutes > 0 {
@@ -305,6 +331,13 @@ func e2eWorkflow(o Options) []byte {
 	for _, name := range allProfiles() {
 		b.WriteString("          - " + name + "\n")
 	}
+	b.WriteString("      runs_on:\n")
+	b.WriteString("        description: >-\n")
+	b.WriteString("          Runner for the jobs that reach infrastructure. A GitHub-hosted\n")
+	b.WriteString("          runner cannot see a private OpenStack, a vCenter or a BMC, so\n")
+	b.WriteString("          those need a self-hosted label here.\n")
+	b.WriteString("        type: string\n")
+	b.WriteString("        default: " + e.runsOn() + "\n")
 	b.WriteString("      destroy_after_test:\n")
 	b.WriteString("        description: Destroy the environment when finished\n")
 	b.WriteString("        type: boolean\n")
@@ -364,7 +397,7 @@ func e2eWorkflow(o Options) []byte {
 		b.WriteString("  " + e2eJobName(nightly) + ":\n")
 		b.WriteString("    if: github.event_name == 'schedule' || (github.event_name == " +
 			"'workflow_dispatch' && inputs.profile == '" + nightly + "')\n")
-		b.WriteString("    runs-on: ubuntu-latest\n")
+		b.WriteString("    runs-on: ${{ inputs.runs_on || '" + e.runsOn() + "' }}\n")
 		b.WriteString(fmt.Sprintf("    timeout-minutes: %d\n", e.timeout()))
 		b.WriteString("    steps:\n")
 		e2eSteps(&b, e, nightly)
@@ -382,7 +415,7 @@ func e2eWorkflow(o Options) []byte {
 		b.WriteString("  real-provider:\n")
 		b.WriteString("    if: github.event_name == 'workflow_dispatch' && " +
 			"endsWith(inputs.profile, '-real')\n")
-		b.WriteString("    runs-on: ubuntu-latest\n")
+		b.WriteString("    runs-on: ${{ inputs.runs_on || '" + e.runsOn() + "' }}\n")
 		b.WriteString(fmt.Sprintf("    timeout-minutes: %d\n", e.timeout()*2))
 		b.WriteString("    environment: " + environment + "\n")
 		b.WriteString("    steps:\n")

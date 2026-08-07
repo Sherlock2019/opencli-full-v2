@@ -336,6 +336,20 @@ func (g *Engine) Execute(ctx context.Context, selected []ID) error {
 		result.State = outcome.State
 		result.Message = outcome.Message
 		result.Detail = outcome.Detail
+		// Every finding learns how to reproduce itself, here rather than in each
+		// phase body. Twenty-one phases each remembering to fill this in is
+		// twenty-one chances to forget, and the one that forgets is the one
+		// somebody needed.
+		for index := range outcome.Findings {
+			if outcome.Findings[index].Reproduce == "" {
+				id := outcome.Findings[index].Phase
+				if id == "" {
+					id = phase.ID
+				}
+				outcome.Findings[index].Reproduce =
+					ReproduceCommand(g.Run.ID, g.Run.Profile, id)
+			}
+		}
 		result.Findings = append(result.Findings, outcome.Findings...)
 		_ = g.Run.Save()
 

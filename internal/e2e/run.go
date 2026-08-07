@@ -80,6 +80,26 @@ type Finding struct {
 	Regression  bool     `json:"regression"`
 	Remediation string   `json:"remediation,omitempty"`
 	Evidence    string   `json:"evidence,omitempty"`
+
+	// Reproduce is the exact bench invocation that runs this failure again.
+	//
+	// Not the same thing as Command, which is what the CLI was asked to do.
+	// After a run, the question is "how do I see this again", and the answer is
+	// rarely the raw CLI call: it needs the run's workspace, its configuration
+	// and its resource registry. This is the one-liner that gives all three, and
+	// it is filled in by the engine rather than by each phase so no phase can
+	// forget it.
+	Reproduce string `json:"reproduce,omitempty"`
+}
+
+// ReproduceCommand is how to run one phase of one run again.
+//
+// `e2e phase` rather than `e2e run`: it resumes into the existing workspace, so
+// the failure is reproduced against the state that produced it instead of
+// against a fresh one that may not fail at all.
+func ReproduceCommand(runID, profile string, phase ID) string {
+	return "./bin/opencenter-e2e e2e phase --run-id " + runID +
+		" --profile " + profile + " --only-phase " + string(phase)
 }
 
 // Resource is one thing the run brought into existence.
