@@ -117,6 +117,14 @@ const DefaultManifestPath = "clusters/my-cluster/kustomization.yaml"
 
 // Options describe the workflow to render.
 type Options struct {
+	// Kind selects which of the two workflows this is. Empty means the command
+	// bench, which is what every caller written before there were two meant.
+	Kind Kind
+
+	// E2E carries the choices only the lifecycle workflow has. Ignored for the
+	// command bench.
+	E2E E2EOptions
+
 	// Action is owner/repo@ref of the published Test Bench action.
 	Action string
 	// TargetRepository is the repository being wired up, as owner/name. Empty
@@ -192,6 +200,13 @@ func (o Options) sshRemote() bool {
 // prints this and Install commits this; when they were two copies — one shell,
 // one Go — the only question was which would drift first.
 func Workflow(o Options) []byte {
+	// Two workflows, one entry point. The card prints whichever this returns and
+	// Install commits whichever this returns, so they cannot diverge — which is
+	// the same reason there was one renderer when there was one workflow.
+	if o.Kind.resolved() == KindE2E {
+		return e2eWorkflow(o)
+	}
+
 	var b strings.Builder
 
 	b.WriteString("# .github/workflows/test-bench.yml\n")
@@ -501,10 +516,18 @@ func Install(ctx context.Context, request Request) *Result {
 	result.set(StepPreflight, StepOK,
 		fmt.Sprintf("%s → %s", result.Repository, config.BaseBranch))
 
+	// Which of the two workflows this install is for. Read once, here, so no
+	// later step can use one kind's path with another kind's content — the
+	// failure that would put the lifecycle workflow at the command bench's path
+	// and leave a repository running neither.
+	kind := request.Options.Kind.resolved()
+	workflowPath := kind.Path()
+	branchName := kind.Branch()
+
 	// ---- render -------------------------------------------------------------
 	rendered := Workflow(request.Options)
 	result.set(StepRender, StepOK,
-		fmt.Sprintf("%s, %d bytes", WorkflowPath, len(rendered)))
+		fmt.Sprintf("%s, %d bytes", workflowPath, len(rendered)))
 
 	// ---- checkout -----------------------------------------------------------
 	checkout := filepath.Join(request.SandboxRoot, "target")
@@ -521,7 +544,7 @@ func Install(ctx context.Context, request Request) *Result {
 	// and blindly creating would either fail or discard whatever else it wired
 	// up. Identical content is a success with nothing to do, not a no-op to be
 	// silently skipped past.
-	existing, readErr := os.ReadFile(filepath.Join(checkout, WorkflowPath))
+	existing, readErr := os.ReadFile(filepath.Join(checkout, workflowPath))
 	result.Existing = readErr == nil
 	if readErr == nil && string(existing) == string(rendered) {
 		result.set(StepCompare, StepOK, "already identical")
@@ -529,8 +552,8 @@ func Install(ctx context.Context, request Request) *Result {
 		result.Status = StatusUnchanged
 		result.Changed = false
 		result.Message = fmt.Sprintf(
-			"%s already runs this bench — %s is identical, nothing to do.",
-			result.Repository, WorkflowPath)
+			"%s already runs the %s — %s is identical, nothing to do.",
+			result.Repository, kind.Label(), workflowPath)
 		return result
 	}
 	switch {
@@ -569,22 +592,22 @@ func Install(ctx context.Context, request Request) *Result {
 	}
 
 	// ---- branch -------------------------------------------------------------
-	if err := repo.CreateBranch(ctx, BranchName); err != nil {
+	if err := repo.CreateBranch(ctx, branchName); err != nil {
 		return result.fail(StepBranch, err.Error())
 	}
-	result.Branch = BranchName
-	result.set(StepBranch, StepOK, BranchName)
+	result.Branch = branchName
+	result.set(StepBranch, StepOK, branchName)
 
 	// ---- write --------------------------------------------------------------
 	//
 	// Through WriteInto, which refuses a path that leaves the checkout. The
 	// path is a constant here so that cannot happen, but the guard costs
 	// nothing and survives somebody making it configurable later.
-	if err := gitopsupdate.WriteInto(checkout, WorkflowPath, rendered); err != nil {
+	if err := gitopsupdate.WriteInto(checkout, workflowPath, rendered); err != nil {
 		return result.fail(StepWrite, err.Error())
 	}
 	result.Changed = true
-	result.set(StepWrite, StepOK, WorkflowPath)
+	result.set(StepWrite, StepOK, workflowPath)
 
 	// ---- validate -----------------------------------------------------------
 	//
@@ -596,21 +619,21 @@ func Install(ctx context.Context, request Request) *Result {
 		return result.fail(StepValidate, err.Error())
 	}
 	for _, path := range changed {
-		if path != WorkflowPath {
+		if path != workflowPath {
 			return result.fail(StepValidate, fmt.Sprintf(
-				"%s would also change; this may only ever write %s", path, WorkflowPath))
+				"%s would also change; this may only ever write %s", path, workflowPath))
 		}
 	}
 	if len(changed) == 0 {
 		return result.fail(StepValidate, "nothing changed, which should not happen after a write")
 	}
-	result.set(StepValidate, StepOK, "only "+WorkflowPath+" changed")
+	result.set(StepValidate, StepOK, "only "+workflowPath+" changed")
 
 	// --cached, because changedPaths staged everything a moment ago to ask what
 	// would be committed. A plain `git diff` compares the working tree against
 	// the index and is therefore empty here — which looked like "no change" and
 	// would have shipped a preview that showed the operator nothing.
-	if diff, diffErr := repo.Git(ctx, "diff", "--cached", "--", WorkflowPath); diffErr == nil {
+	if diff, diffErr := repo.Git(ctx, "diff", "--cached", "--", workflowPath); diffErr == nil {
 		result.Diff = diff
 	}
 
@@ -624,7 +647,7 @@ func Install(ctx context.Context, request Request) *Result {
 		}
 		result.Message = fmt.Sprintf(
 			"PREVIEW — nothing was sent. Would %s %s in %s on branch %s.",
-			verb, WorkflowPath, result.Repository, BranchName)
+			verb, workflowPath, result.Repository, branchName)
 		return result
 	}
 
@@ -638,10 +661,10 @@ func Install(ctx context.Context, request Request) *Result {
 	result.set(StepCommit, StepOK, gitopsupdate.ShortSHA(sha))
 
 	// ---- push ---------------------------------------------------------------
-	if err := repo.Push(ctx, BranchName); err != nil {
+	if err := repo.Push(ctx, branchName); err != nil {
 		return result.fail(StepPush, explainPushFailure(err))
 	}
-	result.set(StepPush, StepOK, "pushed "+BranchName)
+	result.set(StepPush, StepOK, "pushed "+branchName)
 
 	// ---- pull request -------------------------------------------------------
 	// An empty slug is not an error. Slug() returns "" for anything that is not
@@ -658,8 +681,9 @@ func Install(ctx context.Context, request Request) *Result {
 			"the remote is not a GitHub owner/name, so there is no API to open one")
 	default:
 		client := gitopsupdate.NewClient(config, request.Redactor)
-		pr, prErr := client.Create(ctx, slug, BranchName, config.BaseBranch,
-			pullRequestTitle(result.Existing), pullRequestBody(request.Options, result.Existing))
+		pr, prErr := client.Create(ctx, slug, branchName, config.BaseBranch,
+			pullRequestTitleFor(kind, result.Existing),
+			pullRequestBody(request.Options, result.Existing))
 		if prErr != nil {
 			return result.fail(StepPullRequest, explainPushFailure(prErr))
 		}
@@ -675,10 +699,10 @@ func Install(ctx context.Context, request Request) *Result {
 	//
 	// Asked of the remote, not of the local clone. A step that claims to have
 	// pushed should be able to prove it from the other end.
-	if !repo.RemoteHasBranch(ctx, BranchName) {
+	if !repo.RemoteHasBranch(ctx, branchName) {
 		return result.fail(StepVerify, "the branch is not on the remote after a successful push")
 	}
-	result.set(StepVerify, StepOK, "branch "+BranchName+" is on the remote")
+	result.set(StepVerify, StepOK, "branch "+branchName+" is on the remote")
 
 	verb := "updated"
 	if !result.Existing {
@@ -692,14 +716,14 @@ func Install(ctx context.Context, request Request) *Result {
 		result.Message = fmt.Sprintf(
 			"%s %s in %s on branch %s. No pull request was opened — "+
 				"open one from that branch, or merge it, and every commit is tested.",
-			verb, WorkflowPath, result.Repository, BranchName)
+			verb, workflowPath, result.Repository, branchName)
 		return result
 	}
 	result.Status = StatusPRCreated
 	result.Message = fmt.Sprintf(
 		"%s %s in %s. Review and merge the pull request and every commit is tested. "+
 			"Nothing was merged and nothing was deployed.",
-		verb, WorkflowPath, result.Repository)
+		verb, workflowPath, result.Repository)
 	return result
 }
 
@@ -801,6 +825,22 @@ func commitMessage(o Options, existing bool) string {
 	if existing {
 		verb = "Update"
 	}
+	kind := o.Kind.resolved()
+	if kind == KindE2E {
+		return fmt.Sprintf(""+
+			"ci: %s the openCenter cluster lifecycle E2E workflow\n"+
+			"\n"+
+			"Runs %s on every commit: build the CLI with mise, generate and\n"+
+			"validate a cluster configuration, deploy, prove Kubernetes and the\n"+
+			"platform services healthy, smoke test, destroy, and prove nothing\n"+
+			"was left behind.\n"+
+			"\n"+
+			"Nothing is deployed to any environment by this workflow.\n"+
+			"\n"+
+			"Installed at %s.\n",
+			strings.ToLower(verb), kind.Path(),
+			time.Now().UTC().Format(time.RFC3339))
+	}
 	return fmt.Sprintf(""+
 		"ci: %s the openCenter CLI Test Bench workflow\n"+
 		"\n"+
@@ -808,7 +848,7 @@ func commitMessage(o Options, existing bool) string {
 		"The bench tests and reports; it does not deploy.\n"+
 		"\n"+
 		"Installed at %s.\n",
-		strings.ToLower(verb), WorkflowPath, o.action(),
+		strings.ToLower(verb), kind.Path(), o.action(),
 		time.Now().UTC().Format(time.RFC3339))
 }
 
@@ -819,14 +859,29 @@ func pullRequestTitle(existing bool) string {
 	return "ci: test every commit with the openCenter CLI Test Bench"
 }
 
+// pullRequestTitleFor names the workflow, so two installs into one repository
+// do not open two pull requests with the same title.
+func pullRequestTitleFor(kind Kind, existing bool) string {
+	if kind.resolved() != KindE2E {
+		return pullRequestTitle(existing)
+	}
+	if existing {
+		return "ci: update the openCenter cluster lifecycle E2E workflow"
+	}
+	return "ci: run the openCenter cluster lifecycle E2E on every commit"
+}
+
 func pullRequestBody(o Options, existing bool) string {
 	var b strings.Builder
 	verb := "adds"
 	if existing {
 		verb = "updates"
 	}
+	if o.Kind.resolved() == KindE2E {
+		return e2ePullRequestBody(o, verb)
+	}
 	b.WriteString("## openCenter CLI Test Bench\n\n")
-	b.WriteString("This pull request " + verb + " `" + WorkflowPath + "`.\n\n")
+	b.WriteString("This pull request " + verb + " `" + KindTestBench.Path() + "`.\n\n")
 	b.WriteString("| Field | Value |\n|---|---|\n")
 	b.WriteString("| Action | `" + o.action() + "` |\n")
 	if strings.TrimSpace(o.TargetRepository) != "" {
@@ -852,6 +907,61 @@ func pullRequestBody(o Options, existing bool) string {
 		b.WriteString(" as repository secrets.\n")
 	}
 	b.WriteString("\nThe Test Bench never merges and never deploys.\n")
+	return b.String()
+}
+
+// e2ePullRequestBody describes the lifecycle workflow to whoever has to approve
+// it.
+//
+// The reviewer is being asked to let a stranger's tool run twenty-one phases in
+// their repository, so the body says what those phases are, which of them can
+// create anything, and — the question they will actually have — what a pull
+// request from a fork is allowed to do.
+func e2ePullRequestBody(o Options, verb string) string {
+	var b strings.Builder
+	e := o.E2E
+
+	b.WriteString("## openCenter cluster lifecycle E2E\n\n")
+	b.WriteString("This pull request " + verb + " `" + KindE2E.Path() + "`. One file.\n\n")
+	b.WriteString("It runs the full lifecycle on every commit: build openCenter-cli with " +
+		"mise, generate and validate a cluster configuration, deploy a Kubernetes " +
+		"cluster, prove Kubernetes and the platform services healthy, run smoke tests, " +
+		"exercise failure and retry, destroy everything, and prove nothing was left " +
+		"behind.\n\n")
+
+	b.WriteString("| Field | Value |\n|---|---|\n")
+	b.WriteString("| CLI under test | `" + e.cliRepo() + "` |\n")
+	if nightly := strings.TrimSpace(e.Nightly); nightly != "" {
+		b.WriteString("| Nightly profile | `" + nightly + "` |\n")
+	} else {
+		b.WriteString("| Nightly | not scheduled |\n")
+	}
+	if environment := strings.TrimSpace(e.RealEnvironment); environment != "" {
+		b.WriteString("| Real providers | behind the `" + environment + "` environment |\n")
+	} else {
+		b.WriteString("| Real providers | no job — real infrastructure is not reachable |\n")
+	}
+	b.WriteString(fmt.Sprintf("| Timeout | %d minutes |\n", e.timeout()))
+
+	b.WriteString("\n### What a pull request is allowed to do\n\n")
+	b.WriteString("Only the profiles that create nothing:\n\n")
+	for _, name := range safeProfiles() {
+		b.WriteString("- `" + name + "`\n")
+	}
+	b.WriteString("\nNo credentials, nothing to spend, safe from a fork. The profiles " +
+		"that build real infrastructure are `workflow_dispatch` only")
+	if strings.TrimSpace(e.RealEnvironment) != "" {
+		b.WriteString(" and sit behind a GitHub Environment, so a human approves before " +
+			"anything is created")
+	}
+	b.WriteString(".\n")
+
+	b.WriteString("\n### What it does not do\n\n")
+	b.WriteString("- It never merges anything.\n")
+	b.WriteString("- It never deploys to any environment of yours.\n")
+	b.WriteString("- Cleanup and evidence upload run with `if: always()`, so a run that " +
+		"dies mid-deploy still destroys what it made and still tells you what happened.\n")
+	b.WriteString("- Secrets reach the process through `env:`, never a command line.\n")
 	return b.String()
 }
 

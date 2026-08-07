@@ -1,0 +1,228 @@
+# openCenter cluster lifecycle, end to end.
+#
+# Every job below is a thin wrapper around one command:
+#
+#   ./bin/opencenter-test-bench e2e run --profile … --execution-channel github-actions
+#
+# The phases, assertions, evidence and cleanup live in that binary and nowhere
+# else. This file chooses *when* to run and *what* to keep — deliberately not
+# *how* to test, because a second implementation in YAML is one that drifts from
+# the local one and then disagrees with it at the worst moment.
+
+name: openCenter E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Which lifecycle to run
+        type: choice
+        default: configuration-only
+        options:
+          - configuration-only
+          - openstack-emulated
+          - vmware-emulated
+          - baremetal-emulated
+          - kind
+          - openstack-real
+          - vmware-real
+          - baremetal-real
+      destroy_after_test:
+        description: Destroy the environment when finished
+        type: boolean
+        default: true
+  pull_request:
+  schedule:
+    # Nightly, on the full local-Kubernetes lifecycle rather than the cheap
+    # subset a pull request gets.
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Pull requests get the profiles that create nothing: fast, credential-free,
+  # and safe on a fork. The expensive and privileged ones are deliberately not
+  # here — a pull request must never be able to spend money or reach real
+  # infrastructure.
+  safe:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - configuration-only
+          - openstack-emulated
+          - vmware-emulated
+          - baremetal-emulated
+    steps:
+      - uses: actions/checkout@v4
+
+      # The bench imports the console's packages through a relative replace, so
+      # both trees have to be present.
+      - name: Check out the openCenter CLI test bench
+        uses: actions/checkout@v4
+        with:
+          repository: Sherlock2019/openCenter-cli-testDzoan
+          path: .cli-source
+
+      - uses: jdx/mise-action@v2
+
+      - name: Build the bench
+        run: mise run build
+
+      - name: Run the lifecycle
+        run: |
+          ./bin/opencenter-test-bench e2e run \
+            --profile "${{ matrix.profile }}" \
+            --execution-channel github-actions \
+            --cli-repo "$GITHUB_WORKSPACE/.cli-source" \
+            --report-dir artifacts
+
+      # if: always() — the evidence from a failed run is the evidence that
+      # matters, and a conditional upload keeps only the runs nobody needs.
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.profile }}-${{ github.run_id }}
+          # The exclusions are not tidiness. `cluster init` generates a real SSH
+          # private key and a real age private key into the cluster's secrets
+          # tree, and that tree is inside the run directory — so uploading it
+          # whole would publish both as a downloadable artifact, on every commit,
+          # to anybody who can read this repository.
+          path: |
+            artifacts/
+            !artifacts/*/config/clusters/secrets/**
+            !artifacts/**/*.key
+            !artifacts/**/id_*
+          if-no-files-found: error
+
+      - name: Upload JUnit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-junit-${{ matrix.profile }}-${{ github.run_id }}
+          path: artifacts/*/junit/
+
+  # The full local-Kubernetes lifecycle: nightly and on demand, not per pull
+  # request. It builds and destroys a real cluster and takes minutes, not
+  # seconds.
+  kind:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'kind')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Sherlock2019/openCenter-cli-testDzoan
+          path: .cli-source
+      - uses: jdx/mise-action@v2
+
+      - name: Build the bench
+        run: mise run build
+
+      - name: Run the lifecycle
+        run: |
+          ./bin/opencenter-test-bench e2e run \
+            --profile kind \
+            --execution-channel github-actions \
+            --cli-repo "$GITHUB_WORKSPACE/.cli-source" \
+            --destroy-after-test="${{ inputs.destroy_after_test || true }}" \
+            --report-dir artifacts
+
+      # Runs even when the lifecycle failed, and especially then: a run that
+      # died mid-deploy is the one that leaves a cluster behind.
+      - name: Clean up whatever is left
+        if: always()
+        run: |
+          ./bin/opencenter-test-bench e2e cleanup \
+            --run-id "$(ls artifacts | tail -1)" \
+            --report-dir artifacts || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-kind-${{ github.run_id }}
+          # The exclusions are not tidiness. `cluster init` generates a real SSH
+          # private key and a real age private key into the cluster's secrets
+          # tree, and that tree is inside the run directory — so uploading it
+          # whole would publish both as a downloadable artifact, on every commit,
+          # to anybody who can read this repository.
+          path: |
+            artifacts/
+            !artifacts/*/config/clusters/secrets/**
+            !artifacts/**/*.key
+            !artifacts/**/id_*
+          if-no-files-found: error
+
+  # Real infrastructure. Manual only, and behind a GitHub Environment so a human
+  # approves before anything is created. Never reachable from a pull request,
+  # which is what keeps fork credentials impossible rather than merely unlikely.
+  real-provider:
+    if: github.event_name == 'workflow_dispatch' && endsWith(inputs.profile, '-real')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: e2e-real-provider
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Sherlock2019/openCenter-cli-testDzoan
+          path: .cli-source
+      - uses: jdx/mise-action@v2
+
+      - name: Build the bench
+        run: mise run build
+
+      # Secrets reach the process through the environment and never through a
+      # command line: an argument is visible in the process table and in the
+      # step's own echoed command, and the bench redacts every value it was
+      # given before writing any of it down.
+      - name: Run the lifecycle
+        env:
+          OS_APPLICATION_CREDENTIAL_ID: ${{ secrets.OS_APPLICATION_CREDENTIAL_ID }}
+          OS_APPLICATION_CREDENTIAL_SECRET: ${{ secrets.OS_APPLICATION_CREDENTIAL_SECRET }}
+          VSPHERE_USER: ${{ secrets.VSPHERE_USER }}
+          VSPHERE_PASSWORD: ${{ secrets.VSPHERE_PASSWORD }}
+          OPENCENTER_SSH_KEY: ${{ secrets.OPENCENTER_SSH_KEY }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+        run: |
+          ./bin/opencenter-test-bench e2e run \
+            --profile "${{ inputs.profile }}" \
+            --execution-channel github-actions \
+            --cli-repo "$GITHUB_WORKSPACE/.cli-source" \
+            --approve-live \
+            --destroy-after-test \
+            --report-dir artifacts
+
+      - name: Destroy whatever survived
+        if: always()
+        run: |
+          ./bin/opencenter-test-bench e2e cleanup \
+            --run-id "$(ls artifacts | tail -1)" \
+            --report-dir artifacts || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ inputs.profile }}-${{ github.run_id }}
+          # The exclusions are not tidiness. `cluster init` generates a real SSH
+          # private key and a real age private key into the cluster's secrets
+          # tree, and that tree is inside the run directory — so uploading it
+          # whole would publish both as a downloadable artifact, on every commit,
+          # to anybody who can read this repository.
+          path: |
+            artifacts/
+            !artifacts/*/config/clusters/secrets/**
+            !artifacts/**/*.key
+            !artifacts/**/id_*
+          if-no-files-found: error

@@ -1,0 +1,471 @@
+package actionsetup
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/opencenter-cloud/opencli-testbench/internal/e2e"
+)
+
+// Two workflows, one installer.
+//
+// This package was written when there was one thing to install: the command
+// bench's own workflow, at a path that was a constant precisely so the blast
+// radius of "configure my repository for me" stayed at one known file. The
+// cluster lifecycle needs a second workflow, and the temptation is to make the
+// path a setting.
+//
+// It is not a setting. It is a Kind: a closed set of two, each carrying its own
+// constant path, filename and branch. A repository owner agreeing to this is
+// agreeing to one of two named files, not to an arbitrary write under
+// .github/workflows — and the validate step still refuses a commit that touches
+// anything else.
+
+// Kind names which workflow is being installed, listed or triggered.
+type Kind string
+
+const (
+	// KindTestBench is the command bench: every CLI command, on every
+	// environment, judged.
+	KindTestBench Kind = "test-bench"
+
+	// KindE2E is the cluster lifecycle: build, deploy, prove healthy, destroy,
+	// prove nothing was left.
+	KindE2E Kind = "opencenter-e2e"
+)
+
+// Kinds is the closed set, for a caller that wants to offer a choice.
+func Kinds() []Kind { return []Kind{KindTestBench, KindE2E} }
+
+// Environment variables carrying the choice and the lifecycle's settings, so
+// the console can pass them the same way it passes everything else.
+const (
+	EnvKind = "OPENCLI_ACTIONS_KIND"
+
+	EnvE2ECLIRepo     = "OPENCLI_E2E_CLI_REPO"
+	EnvE2ENightly     = "OPENCLI_E2E_NIGHTLY"
+	EnvE2ETimeout     = "OPENCLI_E2E_TIMEOUT_MINUTES"
+	EnvE2EEnvironment = "OPENCLI_E2E_REAL_ENVIRONMENT"
+	EnvE2EDestroy     = "OPENCLI_E2E_DESTROY_AFTER_TEST"
+)
+
+// ParseKind turns a string into a kind, refusing anything that is not one.
+//
+// Refusing rather than defaulting. A typo that silently installs the other
+// workflow puts a file somebody did not ask for into somebody else's
+// repository, and "it defaulted" is not a defence.
+func ParseKind(value string) (Kind, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", string(KindTestBench), "testbench", "bench":
+		return KindTestBench, nil
+	case string(KindE2E), "e2e", "lifecycle":
+		return KindE2E, nil
+	}
+	return "", fmt.Errorf("no workflow called %q. The workflows are: %s, %s",
+		value, KindTestBench, KindE2E)
+}
+
+// resolved defaults an empty kind to the command bench.
+//
+// Empty means "a caller written before there were two", and those callers all
+// meant the test bench. Defaulting keeps every existing call site correct
+// without touching it.
+func (k Kind) resolved() Kind {
+	if k == KindE2E {
+		return KindE2E
+	}
+	return KindTestBench
+}
+
+// File is the workflow's filename, as the GitHub API names it when listing runs.
+func (k Kind) File() string {
+	if k.resolved() == KindE2E {
+		return "opencenter-e2e.yml"
+	}
+	return "test-bench.yml"
+}
+
+// Path is the only path this kind may ever write.
+func (k Kind) Path() string { return ".github/workflows/" + k.File() }
+
+// Branch is deterministic, so re-running reuses the branch and its pull request
+// rather than opening a second one. One per kind, so installing both does not
+// put two unrelated files on one branch.
+func (k Kind) Branch() string {
+	if k.resolved() == KindE2E {
+		return "automation/opencenter-e2e-setup"
+	}
+	return BranchName
+}
+
+// Label is what a person calls it.
+func (k Kind) Label() string {
+	if k.resolved() == KindE2E {
+		return "cluster lifecycle E2E"
+	}
+	return "CLI test bench"
+}
+
+// Valid reports whether a string names a kind. Used at the API edge, so a typo
+// is refused rather than silently installing the other workflow.
+func (k Kind) Valid() bool {
+	return k == "" || k == KindTestBench || k == KindE2E
+}
+
+// E2EOptions are the choices that only the lifecycle workflow has.
+//
+// Kept in their own struct rather than added to Options as loose fields,
+// because every one of them would be meaningless on the command bench's
+// workflow and a reader should not have to work out which half applies.
+type E2EOptions struct {
+	// CLIRepo is the openCenter CLI source to check out and build, as
+	// owner/name. The lifecycle builds the CLI under test; without this the
+	// workflow has nothing to build.
+	CLIRepo string
+
+	// Nightly is the profile the scheduled job runs. Empty leaves the schedule
+	// out entirely rather than writing a cron that runs a default nobody chose.
+	Nightly string
+
+	// TimeoutMinutes bounds the deploying jobs. A lifecycle that hangs at deploy
+	// otherwise holds a cluster open until GitHub's six-hour ceiling, which is
+	// both a bill and a queue nobody can clear.
+	TimeoutMinutes int
+
+	// DestroyAfterTest is the default for the dispatch input.
+	DestroyAfterTest bool
+
+	// RealEnvironment is the GitHub Environment that gates the real-provider
+	// jobs. Empty omits those jobs completely: a real-provider job with no
+	// environment behind it is an unreviewed path to somebody's OpenStack
+	// project, and leaving it out is safer than writing it and hoping.
+	RealEnvironment string
+}
+
+func (e E2EOptions) cliRepo() string {
+	if value := strings.TrimSpace(e.CLIRepo); value != "" {
+		return value
+	}
+	return "opencenter-cloud/openCenter-cli"
+}
+
+func (e E2EOptions) timeout() int {
+	if e.TimeoutMinutes > 0 {
+		return e.TimeoutMinutes
+	}
+	return 60
+}
+
+// safeProfiles are the profiles a pull request may run: the ones that create
+// nothing.
+//
+// Read from the catalogue rather than listed here, so a profile added to
+// internal/e2e cannot be missing from CI and — the part that matters — a
+// profile that starts deploying cannot stay on the pull-request matrix because
+// somebody forgot to move it.
+func safeProfiles() []string {
+	var out []string
+	for _, profile := range e2e.Profiles {
+		if !profile.Deploys && !profile.LiveApproval {
+			out = append(out, profile.Name)
+		}
+	}
+	return out
+}
+
+func allProfiles() []string {
+	out := make([]string, 0, len(e2e.Profiles))
+	for _, profile := range e2e.Profiles {
+		out = append(out, profile.Name)
+	}
+	return out
+}
+
+// realSecrets are the provider credentials a real profile needs.
+//
+// Per provider rather than a union of all of them: a workflow that maps every
+// secret into every job teaches people the list is decoration, and then the one
+// that matters is lost among the seven that do not.
+func realSecrets(provider e2e.Provider) []string {
+	switch provider {
+	case e2e.ProviderOpenStack:
+		return []string{"OS_AUTH_URL", "OS_APPLICATION_CREDENTIAL_ID",
+			"OS_APPLICATION_CREDENTIAL_SECRET"}
+	case e2e.ProviderVMware:
+		return []string{"VSPHERE_SERVER", "VSPHERE_USER", "VSPHERE_PASSWORD"}
+	case e2e.ProviderBareMetal:
+		return []string{"BMC_ENDPOINT", "BMC_USERNAME", "BMC_PASSWORD"}
+	}
+	return nil
+}
+
+// realSecretNames is every provider secret the real profiles could need,
+// deduplicated and in a stable order.
+func realSecretNames() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, profile := range e2e.Profiles {
+		if !profile.LiveApproval {
+			continue
+		}
+		for _, name := range realSecrets(profile.Provider) {
+			if !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+// safeDefault is the profile the dispatch form starts on: the cheapest one that
+// creates nothing, so the least dangerous option is already selected.
+func safeDefault() string {
+	if names := safeProfiles(); len(names) > 0 {
+		return names[0]
+	}
+	return "configuration-only"
+}
+
+// e2eWorkflow renders the cluster lifecycle workflow.
+//
+// What the file says is deliberately thin. It chooses *when* to run and *what*
+// to keep, and never *how* to test: every job is a wrapper around one
+// invocation of one binary. A second implementation of the phases in YAML is
+// one that disagrees with the local one at the worst possible moment, which is
+// the whole reason this bench is a binary rather than a workflow.
+func e2eWorkflow(o Options) []byte {
+	e := o.E2E
+	var b strings.Builder
+
+	b.WriteString("# " + KindE2E.Path() + "\n")
+	b.WriteString("#\n")
+	b.WriteString("# Installed by the openCenter cluster lifecycle test bench.\n")
+	b.WriteString("#\n")
+	b.WriteString("# Every job below is a thin wrapper around one command:\n")
+	b.WriteString("#\n")
+	b.WriteString("#   ./bin/opencenter-e2e e2e run --profile … \\\n")
+	b.WriteString("#       --execution-channel github-actions\n")
+	b.WriteString("#\n")
+	b.WriteString("# The phases, assertions, evidence and cleanup live in that binary and\n")
+	b.WriteString("# nowhere else. This file chooses when to run and what to keep —\n")
+	b.WriteString("# deliberately not how to test.\n")
+	b.WriteString("name: openCenter E2E\n\n")
+
+	// --- triggers ---------------------------------------------------------
+	b.WriteString("on:\n")
+	b.WriteString("  workflow_dispatch:\n")
+	b.WriteString("    inputs:\n")
+	b.WriteString("      profile:\n")
+	b.WriteString("        description: Which lifecycle to run\n")
+	b.WriteString("        type: choice\n")
+	b.WriteString("        default: " + safeDefault() + "\n")
+	b.WriteString("        options:\n")
+	for _, name := range allProfiles() {
+		b.WriteString("          - " + name + "\n")
+	}
+	b.WriteString("      destroy_after_test:\n")
+	b.WriteString("        description: Destroy the environment when finished\n")
+	b.WriteString("        type: boolean\n")
+	b.WriteString(fmt.Sprintf("        default: %v\n", e.DestroyAfterTest))
+	b.WriteString("  pull_request:\n")
+	if strings.TrimSpace(e.Nightly) != "" {
+		b.WriteString("  schedule:\n")
+		b.WriteString("    # Nightly, on the full lifecycle rather than the cheap subset a\n")
+		b.WriteString("    # pull request gets.\n")
+		b.WriteString("    - cron: \"0 3 * * *\"\n")
+	}
+
+	b.WriteString("\npermissions:\n")
+	b.WriteString("  contents: read\n")
+
+	b.WriteString("\nconcurrency:\n")
+	b.WriteString("  group: e2e-${{ github.ref }}\n")
+	b.WriteString("  cancel-in-progress: true\n\n")
+
+	b.WriteString("jobs:\n")
+
+	// --- pull requests ----------------------------------------------------
+	b.WriteString("  # Pull requests get the profiles that create nothing: fast,\n")
+	b.WriteString("  # credential-free, and safe on a fork. The expensive and privileged\n")
+	b.WriteString("  # ones are deliberately absent — a pull request must never be able to\n")
+	b.WriteString("  # spend money or reach real infrastructure.\n")
+	b.WriteString("  safe:\n")
+	b.WriteString("    if: github.event_name == 'pull_request'\n")
+	b.WriteString("    runs-on: ubuntu-latest\n")
+	b.WriteString("    strategy:\n")
+	b.WriteString("      fail-fast: false\n")
+	b.WriteString("      matrix:\n")
+	b.WriteString("        profile:\n")
+	for _, name := range safeProfiles() {
+		b.WriteString("          - " + name + "\n")
+	}
+	b.WriteString("    steps:\n")
+	e2eCheckout(&b, e)
+	b.WriteString("      - name: Run the lifecycle\n")
+	b.WriteString("        run: |\n")
+	b.WriteString("          ./bin/opencenter-e2e e2e run \\\n")
+	b.WriteString("            --profile \"${{ matrix.profile }}\" \\\n")
+	b.WriteString("            --execution-channel github-actions \\\n")
+	b.WriteString("            --cli-repo \"$GITHUB_WORKSPACE/.cli-source\" \\\n")
+	b.WriteString("            --report-dir artifacts\n")
+	e2eEvidence(&b, "e2e-${{ matrix.profile }}")
+	b.WriteString("\n")
+
+	// --- nightly ----------------------------------------------------------
+	if nightly := strings.TrimSpace(e.Nightly); nightly != "" {
+		b.WriteString("  # The full lifecycle: nightly and on demand, not per pull request.\n")
+		b.WriteString("  # It builds and destroys a real cluster and takes minutes.\n")
+		b.WriteString("  " + e2eJobName(nightly) + ":\n")
+		b.WriteString("    if: github.event_name == 'schedule' || (github.event_name == " +
+			"'workflow_dispatch' && inputs.profile == '" + nightly + "')\n")
+		b.WriteString("    runs-on: ubuntu-latest\n")
+		b.WriteString(fmt.Sprintf("    timeout-minutes: %d\n", e.timeout()))
+		b.WriteString("    steps:\n")
+		e2eCheckout(&b, e)
+		b.WriteString("      - name: Run the lifecycle\n")
+		b.WriteString("        run: |\n")
+		b.WriteString("          ./bin/opencenter-e2e e2e run \\\n")
+		b.WriteString("            --profile " + nightly + " \\\n")
+		b.WriteString("            --execution-channel github-actions \\\n")
+		b.WriteString("            --cli-repo \"$GITHUB_WORKSPACE/.cli-source\" \\\n")
+		b.WriteString("            --destroy-after-test=\"${{ inputs.destroy_after_test || true }}\" \\\n")
+		b.WriteString("            --report-dir artifacts\n")
+		e2eCleanup(&b)
+		e2eEvidence(&b, "e2e-"+nightly)
+		b.WriteString("\n")
+	}
+
+	// --- real providers ---------------------------------------------------
+	if environment := strings.TrimSpace(e.RealEnvironment); environment != "" {
+		b.WriteString("  # Real infrastructure. Manual only, and behind a GitHub Environment so\n")
+		b.WriteString("  # a human approves before anything is created. Never reachable from a\n")
+		b.WriteString("  # pull request, which is what makes fork credentials impossible rather\n")
+		b.WriteString("  # than merely unlikely.\n")
+		b.WriteString("  real-provider:\n")
+		b.WriteString("    if: github.event_name == 'workflow_dispatch' && " +
+			"endsWith(inputs.profile, '-real')\n")
+		b.WriteString("    runs-on: ubuntu-latest\n")
+		b.WriteString(fmt.Sprintf("    timeout-minutes: %d\n", e.timeout()*2))
+		b.WriteString("    environment: " + environment + "\n")
+		b.WriteString("    steps:\n")
+		e2eCheckout(&b, e)
+		b.WriteString("      # Secrets reach the process through the environment and never\n")
+		b.WriteString("      # through a command line: an argument is visible in the process\n")
+		b.WriteString("      # table and in the step's own echoed command, and the bench\n")
+		b.WriteString("      # redacts every value it was given before writing any of it down.\n")
+		b.WriteString("      - name: Run the lifecycle\n")
+		b.WriteString("        env:\n")
+		for _, name := range realSecretNames() {
+			b.WriteString("          " + name + ": ${{ secrets." + name + " }}\n")
+		}
+		b.WriteString("          OPENCENTER_SSH_KEY: ${{ secrets.OPENCENTER_SSH_KEY }}\n")
+		b.WriteString("          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}\n")
+		b.WriteString("        run: |\n")
+		b.WriteString("          ./bin/opencenter-e2e e2e run \\\n")
+		b.WriteString("            --profile \"${{ inputs.profile }}\" \\\n")
+		b.WriteString("            --execution-channel github-actions \\\n")
+		b.WriteString("            --cli-repo \"$GITHUB_WORKSPACE/.cli-source\" \\\n")
+		b.WriteString("            --approve-live \\\n")
+		b.WriteString("            --destroy-after-test \\\n")
+		b.WriteString("            --report-dir artifacts\n")
+		e2eCleanup(&b)
+		e2eEvidence(&b, "e2e-${{ inputs.profile }}")
+	}
+
+	return []byte(b.String())
+}
+
+// e2eCheckout is the four steps every job starts with.
+func e2eCheckout(b *strings.Builder, e E2EOptions) {
+	b.WriteString("      - uses: actions/checkout@v4\n\n")
+	b.WriteString("      # The bench builds the CLI under test, so that tree has to be\n")
+	b.WriteString("      # present too.\n")
+	b.WriteString("      - name: Check out the openCenter CLI\n")
+	b.WriteString("        uses: actions/checkout@v4\n")
+	b.WriteString("        with:\n")
+	b.WriteString("          repository: " + e.cliRepo() + "\n")
+	b.WriteString("          path: .cli-source\n\n")
+	b.WriteString("      - uses: jdx/mise-action@v2\n\n")
+	b.WriteString("      - name: Build the bench\n")
+	b.WriteString("        run: mise run build\n\n")
+}
+
+// e2eCleanup runs whatever is left, always.
+func e2eCleanup(b *strings.Builder) {
+	b.WriteString("\n      # Runs even when the lifecycle failed, and especially then: a run\n")
+	b.WriteString("      # that died mid-deploy is the one that leaves a cluster behind.\n")
+	b.WriteString("      - name: Clean up whatever is left\n")
+	b.WriteString("        if: always()\n")
+	b.WriteString("        run: |\n")
+	b.WriteString("          ./bin/opencenter-e2e e2e cleanup \\\n")
+	b.WriteString("            --run-id \"$(ls artifacts | tail -1)\" \\\n")
+	b.WriteString("            --report-dir artifacts || true\n")
+}
+
+// secretPaths are the parts of a run's workspace that must never be uploaded.
+//
+// Found by grepping a real run's artifacts, not by reasoning about it:
+// `cluster init` generates a working SSH private key and an age private key
+// into the cluster's own secrets tree, and that tree lives under the run
+// directory. Uploading the run directory wholesale therefore publishes two
+// private keys as a downloadable artifact.
+//
+// The brief asks for *sanitized* diagnostic artifacts, and this is what that
+// word is for. The redactor cannot help here: it removes secrets from text the
+// bench writes, and these are files the CLI wrote, whole and correct.
+//
+// Excluded by pattern rather than deleted after the fact, because a run that
+// dies before its cleanup step would still have uploaded them.
+var secretPaths = []string{
+	"!artifacts/*/config/clusters/secrets/**",
+	"!artifacts/**/*.key",
+	"!artifacts/**/id_*",
+}
+
+// e2eEvidence uploads what the run produced, minus what must not leave the
+// runner.
+func e2eEvidence(b *strings.Builder, name string) {
+	b.WriteString("\n      # if: always() — the evidence from a failed run is the evidence\n")
+	b.WriteString("      # that matters, and a conditional upload keeps only the runs\n")
+	b.WriteString("      # nobody needs.\n")
+	b.WriteString("      #\n")
+	b.WriteString("      # The exclusions are not tidiness. `cluster init` generates a real\n")
+	b.WriteString("      # SSH private key and a real age private key into the cluster's\n")
+	b.WriteString("      # secrets tree, and that tree is inside the run directory — so\n")
+	b.WriteString("      # uploading it whole would publish both as a downloadable artifact.\n")
+	b.WriteString("      - name: Upload evidence\n")
+	b.WriteString("        if: always()\n")
+	b.WriteString("        uses: actions/upload-artifact@v4\n")
+	b.WriteString("        with:\n")
+	b.WriteString("          name: " + name + "-${{ github.run_id }}\n")
+	b.WriteString("          path: |\n")
+	b.WriteString("            artifacts/\n")
+	for _, pattern := range secretPaths {
+		b.WriteString("            " + pattern + "\n")
+	}
+	b.WriteString("          if-no-files-found: error\n")
+	b.WriteString("\n      - name: Upload JUnit\n")
+	b.WriteString("        if: always()\n")
+	b.WriteString("        uses: actions/upload-artifact@v4\n")
+	b.WriteString("        with:\n")
+	b.WriteString("          name: " + name + "-junit-${{ github.run_id }}\n")
+	b.WriteString("          path: artifacts/*/junit/\n")
+}
+
+// e2eJobName turns a profile name into a YAML key.
+func e2eJobName(profile string) string {
+	name := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + 32
+		}
+		return '-'
+	}, profile)
+	if name = strings.Trim(name, "-"); name == "" {
+		return "lifecycle"
+	}
+	return name
+}

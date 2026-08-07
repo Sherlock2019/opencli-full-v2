@@ -36,11 +36,20 @@ func commandActions(ctx context.Context, args []string) error {
 
 	approved := false
 	for _, argument := range rest {
-		switch argument {
-		case "--approve":
+		switch {
+		case argument == "--approve":
 			approved = true
-		case "--json":
+		case argument == "--json":
 			// Accepted and ignored: every subcommand here already prints JSON.
+		case strings.HasPrefix(argument, "--kind="):
+			// Which of the two workflows. Set into the environment rather than
+			// threaded through six call sites, because that is how every other
+			// choice on this command already travels.
+			kind, err := actionsetup.ParseKind(strings.TrimPrefix(argument, "--kind="))
+			if err != nil {
+				return exitWith(actionsetup.ExitBadConfig, err.Error())
+			}
+			_ = os.Setenv(actionsetup.EnvKind, string(kind))
 		default:
 			if strings.HasPrefix(argument, "-") {
 				return exitWith(actionsetup.ExitBadConfig,
@@ -69,7 +78,14 @@ func commandActions(ctx context.Context, args []string) error {
 	}
 }
 
-const actionsUsage = `bench actions <subcommand>
+const actionsUsage = `bench actions <subcommand> [--kind=test-bench|opencenter-e2e]
+
+  --kind selects which workflow. test-bench (the default) runs every CLI
+  command; opencenter-e2e runs the twenty-one-phase cluster lifecycle. They
+  are two named files and nothing else is writable:
+
+    .github/workflows/test-bench.yml
+    .github/workflows/opencenter-e2e.yml
 
   workflow   print the workflow file; writes nothing, needs no credential
   config     print what resolved; no secret is printed
@@ -97,7 +113,26 @@ const actionsUsage = `bench actions <subcommand>
 
 // actionsOptions builds the render options from the environment.
 func actionsOptions() actionsetup.Options {
+	// An unreadable kind is not defaulted away — see ParseKind. The error is
+	// surfaced by every caller that uses the options, so a typo cannot quietly
+	// install the other workflow.
+	kind, err := actionsetup.ParseKind(os.Getenv(actionsetup.EnvKind))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "  %s\n", err)
+		os.Exit(actionsetup.ExitBadConfig)
+	}
+
+	timeout, _ := strconv.Atoi(strings.TrimSpace(os.Getenv(actionsetup.EnvE2ETimeout)))
+
 	return actionsetup.Options{
+		Kind: kind,
+		E2E: actionsetup.E2EOptions{
+			CLIRepo:          strings.TrimSpace(os.Getenv(actionsetup.EnvE2ECLIRepo)),
+			Nightly:          strings.TrimSpace(os.Getenv(actionsetup.EnvE2ENightly)),
+			TimeoutMinutes:   timeout,
+			RealEnvironment:  strings.TrimSpace(os.Getenv(actionsetup.EnvE2EEnvironment)),
+			DestroyAfterTest: yes(os.Getenv(actionsetup.EnvE2EDestroy)),
+		},
 		Action: strings.TrimSpace(os.Getenv(actionsetup.EnvAction)),
 		// The workflow names the repository only when the operator gave one AND
 		// it is not simply the repository the file lands in. Left empty, the
@@ -323,7 +358,10 @@ func actionsResults(ctx context.Context, args []string) error {
 	defer cancel()
 	redactor := redact.New()
 
-	runs, err := actionsetup.ListRuns(ctx, config, redactor, 8)
+	// Scoped to whichever workflow was asked for. Listing both together would
+	// report one's green run as the other's, which is a dashboard lying about
+	// which thing passed.
+	runs, err := actionsetup.ListRunsOf(ctx, config, redactor, 8, actionsOptions().Kind)
 	if err != nil {
 		return exitWith(actionsetup.ExitBadConfig, err.Error())
 	}

@@ -127,9 +127,22 @@ func api(ctx context.Context, config gitopsupdate.Config, redactor gitopsupdate.
 	return nil, fmt.Errorf("GitHub returned HTTP %d", response.StatusCode)
 }
 
-// ListRuns returns the most recent runs of the bench workflow, newest first.
+// ListRuns returns the most recent runs of the command bench's workflow.
+//
+// Kept as it was, so every existing caller keeps working. A caller that wants
+// the lifecycle's runs asks ListRunsOf.
 func ListRuns(ctx context.Context, config gitopsupdate.Config,
 	redactor gitopsupdate.Redactor, limit int) ([]Run, error) {
+	return ListRunsOf(ctx, config, redactor, limit, KindTestBench)
+}
+
+// ListRunsOf returns the most recent runs of one workflow, newest first.
+//
+// Scoped to a single workflow file rather than to the repository, so a
+// repository running both workflows does not report one's green run as the
+// other's — which would be a dashboard lying about which thing passed.
+func ListRunsOf(ctx context.Context, config gitopsupdate.Config,
+	redactor gitopsupdate.Redactor, limit int, kind Kind) ([]Run, error) {
 	slug := gitopsupdate.Slug(config.Repository)
 	if slug == "" {
 		return nil, fmt.Errorf("%q is not a GitHub owner/name, so it has no Actions runs",
@@ -144,7 +157,7 @@ func ListRuns(ctx context.Context, config gitopsupdate.Config,
 		base = gitopsupdate.DefaultAPIBase
 	}
 	url := fmt.Sprintf("%s/repos/%s/actions/workflows/%s/runs?per_page=%d",
-		base, slug, WorkflowFile, limit)
+		base, slug, kind.File(), limit)
 
 	body, err := api(ctx, config, redactor, url, "")
 	if err != nil {
