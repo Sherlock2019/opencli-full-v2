@@ -685,14 +685,33 @@ func Install(ctx context.Context, request Request) *Result {
 			pullRequestTitleFor(kind, result.Existing),
 			pullRequestBody(request.Options, result.Existing))
 		if prErr != nil {
-			return result.fail(StepPullRequest, explainPushFailure(prErr))
+			// A missing token is not a failed install.
+			//
+			// The branch is already on the remote at this point — the file is
+			// committed, pushed and verifiable — and opening the request is a
+			// REST call that a deploy key cannot make. There is no such thing as
+			// a pull request over SSH, and the panel's own advice is that a key
+			// is the easier credential, so this is the *recommended* setup: it
+			// ended with FAILED and exit 6 over work that had entirely
+			// succeeded, which is how somebody re-runs an install that already
+			// landed.
+			//
+			// Only the no-token case. A token that exists and was refused is a
+			// real failure and still reports as one.
+			if noGitHubToken(prErr) {
+				result.set(StepPullRequest, StepSkipped,
+					"no token — a deploy key cannot open a pull request")
+			} else {
+				return result.fail(StepPullRequest, explainPushFailure(prErr))
+			}
+		} else {
+			result.PullRequest = pr.URL
+			detail := "opened"
+			if pr.Existing {
+				detail = "already open, reused"
+			}
+			result.set(StepPullRequest, StepOK, detail)
 		}
-		result.PullRequest = pr.URL
-		detail := "opened"
-		if pr.Existing {
-			detail = "already open, reused"
-		}
-		result.set(StepPullRequest, StepOK, detail)
 	}
 
 	// ---- verify -------------------------------------------------------------
@@ -850,6 +869,20 @@ func commitMessage(o Options, existing bool) string {
 		"Installed at %s.\n",
 		strings.ToLower(verb), kind.Path(), o.action(),
 		time.Now().UTC().Format(time.RFC3339))
+}
+
+// noGitHubToken reports whether a pull request failed only for want of a token.
+//
+// Matched on the message because that is what the client returns, and the
+// distinction matters: no token is an SSH-key install that finished, while a
+// token that was refused is a real failure with a real cause.
+func noGitHubToken(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "no github token") ||
+		strings.Contains(text, "no token")
 }
 
 func pullRequestTitle(existing bool) string {

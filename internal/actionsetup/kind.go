@@ -98,6 +98,10 @@ func (k Kind) Branch() string {
 	return BranchName
 }
 
+// String is the resolved name, so an empty kind prints as what it actually is
+// rather than as nothing.
+func (k Kind) String() string { return string(k.resolved()) }
+
 // Label is what a person calls it.
 func (k Kind) Label() string {
 	if k.resolved() == KindE2E {

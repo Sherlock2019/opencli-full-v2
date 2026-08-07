@@ -31,6 +31,11 @@ import (
 )
 
 func main() {
+	// Before anything reads the environment. The console already saved the
+	// repository and the deploy key; without this, `bench actions` could not see
+	// them and asked the operator to export by hand what they had just typed in.
+	loadSavedCredentials()
+
 	if err := run(); err != nil {
 		var coded codedError
 		if errors.As(err, &coded) {

@@ -199,8 +199,13 @@ func actionsConfig() error {
 		"target_slug":       gitopsupdate.Slug(config.Repository),
 		"base_branch":       config.BaseBranch,
 		"action":            action,
-		"workflow_path":     actionsetup.WorkflowPath,
-		"branch":            actionsetup.BranchName,
+		// The kind's, not the constant. Printing the command bench's path while
+		// --kind=opencenter-e2e was asked for is how somebody checks the
+		// configuration, sees the wrong file named, and concludes the flag did
+		// nothing.
+		"workflow":      options.Kind.String(),
+		"workflow_path": options.Kind.Path(),
+		"branch":        options.Kind.Branch(),
 		"promoting":         options.GitOpsRepository != "",
 		"gitops_repository": gitopsupdate.StripCredentials(options.GitOpsRepository),
 		"gate":              actionsetup.Gate,
