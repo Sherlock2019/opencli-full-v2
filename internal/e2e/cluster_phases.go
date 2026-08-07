@@ -3,7 +3,9 @@ package e2e
 import (
 	"context"
 	"fmt"
+
 	"os/exec"
+
 	"slices"
 	"strings"
 	"time"
@@ -153,21 +155,38 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 //     subcommand — they are attach-kind, destroy, status, up — so anybody who
 //     followed the advice was left with the container still running.
 //
-// One remains, unfixed and understood only partly: the run isolates
-// OPENCENTER_CONFIG_DIR, and the plugin honours it for some paths and not for
-// others. `local gitea up` writes conf/ and certs/ into the isolated
-// directory while gitea.json and the tokens go to the machine's. Deploy then
-// reads the isolated directory, finds no gitea.json, and reports "local gitea
-// is not running" in a quarter of a second while the container is up.
+// One remains, and it is now located precisely rather than guessed at.
 //
-// Copying that record across was tried and reverted. It made the run report an
-// address that did not match the container, because the machine's record can
-// be older than the container it describes, and a bench that copies state of
-// unknown freshness has stopped measuring and started guessing.
+// Deploy's attach step calls gitea.Status(), whose Running field comes from
+// containerRunning():
 //
-// The honest fix is in the plugin: write where you were told. Until then the
-// Kind profile cannot reach deploy, and this bench says so rather than
-// pretending otherwise.
+//	<runtime> inspect --format {{.State.Running}} <containerName>
+//
+//	if err != nil { return false, err }
+//
+// It reports "not running" for *any* error from that command — a runtime that
+// is not on PATH, a container that is not found, a daemon that refuses. So the
+// message names the wrong thing: the container was up and serving on 3001 the
+// whole time, and this inspect failed for a reason the message never mentions.
+// It fails in about a third of a second, which is the shape of a command
+// erroring rather than a check being made.
+//
+// Two attempts to fix this from the bench were made and both reverted, because
+// both aimed at state files and the mechanism is not a state file:
+//
+//   - copying gitea.json into the run's config directory. It made the run
+//     report an address that did not match the container, because the machine's
+//     copy can be older than the container it describes.
+//   - symlinking the whole local/ directory. It changed isolation semantics and
+//     changed nothing else; the failure was identical, to within four
+//     milliseconds.
+//
+// A bench that keeps changing its subject's environment until something moves
+// has stopped measuring. The next step is one command, not another patch: run
+// that inspect inside the run's environment and read the error it returns.
+//
+// Until then the Kind profile stops at step 3 of 8, and this bench says so
+// rather than pretending otherwise.
 
 // giteaBaseURL reads the address out of `local gitea status`.
 //

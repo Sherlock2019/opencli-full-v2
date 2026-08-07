@@ -109,6 +109,28 @@ func (e *Exec) Environment() []string {
 		"OPENCENTER_CONFIG_DIR="+filepath.Join(e.Run.Root, "config"),
 		"OPENCENTER_STATE_DIR="+filepath.Join(e.Run.Root, "state"),
 	)
+
+	// The container runtime, said once so every code path agrees.
+	//
+	// The CLI repository's .mise.toml pins CONTAINER_RUNTIME=podman. This
+	// machine has docker, and the bench already passes --container-runtime
+	// docker to `cluster deploy` — but that flag reaches the deploy command,
+	// not the gitea service built inside its bootstrap step, which takes
+	// DefaultSettings(runtime) from the environment.
+	//
+	// So the container was created with docker and deploy asked podman whether
+	// it was running. `Status().Running` is a container inspect, not a state
+	// file, so it answered no in a third of a second and reported "local gitea
+	// is not running" while gitea was up and serving. Three days of the Kind
+	// profile stopping at step 3 of 8.
+	//
+	// Set from what is actually installed rather than from what a config file
+	// wishes for, and only when the environment has not already chosen.
+	if os.Getenv("CONTAINER_RUNTIME") == "" {
+		if runtime := containerRuntime(); runtime != "" {
+			env = append(env, "CONTAINER_RUNTIME="+runtime)
+		}
+	}
 	// Go's caches stay outside the run directory.
 	//
 	// The isolation this phase owes is openCenter's: the engineer's own cluster
