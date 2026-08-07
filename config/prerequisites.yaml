@@ -111,8 +111,44 @@ groups:
           A scale model of the whole city on a tabletop, so a mistake costs an afternoon instead of a quarter.
         why: Creates the ephemeral Kubernetes cluster the lifecycle runs against.
         needed_for: [kind]
-        check: command -v kind && kind version
-        install: mise install kind
+        # `command -v` alone answered "missing" for a kind that was installed:
+        # mise puts tools under installs/ and only exposes them through shims,
+        # which are not on PATH until a global version is set. Both are checked.
+        check: |
+          command -v kind >/dev/null 2>&1 && kind version && exit 0
+          ls "$HOME/.local/share/mise/installs/kind"/*/kind >/dev/null 2>&1 \
+            && echo "installed under mise, but not on PATH — see the install command" \
+            && exit 1
+          echo "kind is not installed"; exit 1
+        # `mise install kind` needs a .mise.toml that pins it, and leaves the
+        # shim unusable with "No version is set for shim: kind". `use -g` pins a
+        # global version and makes the shim work from any directory.
+        install: |
+          mise use -g kind@latest
+          # If mise's shims are not yet on PATH:
+          echo 'export PATH="$HOME/.local/share/mise/shims:$PATH"' >> ~/.bashrc
+
+      - id: api-port
+        name: Kubernetes API port free
+        metaphor: >-
+          One switchboard, one line. A second city cannot be reached on the number the first already answers.
+        why: >-
+          Kind publishes the API server on 127.0.0.1:6443. A machine that already
+          has a cluster there cannot create another, and the failure arrives deep
+          inside kind as "port is already allocated" after the node image has
+          been pulled and three containers started.
+        needed_for: [kind]
+        check: |
+          holder=$(docker ps --filter publish=6443 \
+            --format '{{.Label "io.x-k8s.kind.cluster"}}' 2>/dev/null | head -1)
+          if [ -n "$holder" ]; then
+            echo "127.0.0.1:6443 is already taken by the kind cluster: $holder"; exit 1
+          fi
+          echo "6443 is free"
+        install: |
+          # Whichever cluster is in the way, if it is disposable:
+          kind get clusters
+          kind delete cluster --name <the-one-you-do-not-need>
 
       - id: kubectl
         name: kubectl
@@ -121,7 +157,7 @@ groups:
         why: Verifying the deployed cluster answers and its nodes are ready.
         needed_for: [kind]
         check: command -v kubectl && kubectl version --client -o yaml | head -3
-        install: mise install kubectl
+        install: mise use -g kubectl@latest
 
       - id: helm
         name: helm
@@ -130,7 +166,7 @@ groups:
         why: Installing platform services into a deployed cluster.
         needed_for: []
         check: command -v helm && helm version --short
-        install: mise install helm
+        install: mise use -g helm@latest
 
   - id: flex
     name: FLEX / OpenStack access
