@@ -273,6 +273,13 @@ func e2eWorkflow(o Options) []byte {
 	b.WriteString("        type: boolean\n")
 	b.WriteString(fmt.Sprintf("        default: %v\n", e.DestroyAfterTest))
 	b.WriteString("  pull_request:\n")
+	// Every commit, not only every pull request.
+	//
+	// Without this the workflow installs, sits there, and never runs: four
+	// pushes to a repository carrying it produced four runs of the *other*
+	// workflow and none of this one. "Every commit is tested from then on" is
+	// what the card promises, and a push trigger is what makes that true.
+	b.WriteString("  push:\n")
 	if strings.TrimSpace(e.Nightly) != "" {
 		b.WriteString("  schedule:\n")
 		b.WriteString("    # Nightly, on the full lifecycle rather than the cheap subset a\n")
@@ -295,7 +302,11 @@ func e2eWorkflow(o Options) []byte {
 	b.WriteString("  # ones are deliberately absent — a pull request must never be able to\n")
 	b.WriteString("  # spend money or reach real infrastructure.\n")
 	b.WriteString("  safe:\n")
-	b.WriteString("    if: github.event_name == 'pull_request'\n")
+	// Push as well as pull_request. With only the latter, adding a push trigger
+	// above would still have run nothing: every job's condition excluded it, so
+	// the workflow would start and immediately skip all three.
+	b.WriteString("    if: github.event_name == 'pull_request' || " +
+		"github.event_name == 'push'\n")
 	b.WriteString("    runs-on: ubuntu-latest\n")
 	b.WriteString("    strategy:\n")
 	b.WriteString("      fail-fast: false\n")

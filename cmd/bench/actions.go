@@ -203,9 +203,9 @@ func actionsConfig() error {
 		// --kind=opencenter-e2e was asked for is how somebody checks the
 		// configuration, sees the wrong file named, and concludes the flag did
 		// nothing.
-		"workflow":      options.Kind.String(),
-		"workflow_path": options.Kind.Path(),
-		"branch":        options.Kind.Branch(),
+		"workflow":          options.Kind.String(),
+		"workflow_path":     options.Kind.Path(),
+		"branch":            options.Kind.Branch(),
 		"promoting":         options.GitOpsRepository != "",
 		"gitops_repository": gitopsupdate.StripCredentials(options.GitOpsRepository),
 		"gate":              actionsetup.Gate,

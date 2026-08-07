@@ -63,7 +63,7 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 	if ex.Profile.Infrastructure == InfraKind {
 		ex.Run.Register(Resource{
 			Kind: "local-gitea", Name: "gitea", Provider: "local",
-			Order:       OrderServiceResource,
+			Order: OrderServiceResource,
 			// `destroy`, not `down`. Checked against `local gitea --help`: the
 			// subcommands are attach-kind, destroy, status, up. This said `down`
 			// and printed the help text instead of stopping anything, so a
@@ -138,12 +138,6 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 	return Pass("deployed " + ex.Run.Cluster)
 }
 
-// classifyDeployFailure reads the output and says whose problem it is.
-//
-// Narrow on purpose. Each signature below is a message the machine produced,
-// not a guess: anything unrecognised stays a product defect, because a
-// classifier that shrugs "environment" at every failure is a release gate that
-// never blocks anything.
 // giteaBaseURL reads the address out of `local gitea status`.
 //
 // The line is "Base URL: https://localhost:3301". Parsed rather than assumed,
@@ -171,6 +165,12 @@ func waitedForGitea(output string) string {
 	return strings.TrimSpace(strings.SplitN(rest, "\n", 2)[0])
 }
 
+// classifyDeployFailure reads the output and says whose problem it is.
+//
+// Narrow on purpose. Each signature below is a message the machine produced,
+// not a guess: anything unrecognised stays a product defect, because a
+// classifier that shrugs "environment" at every failure is a release gate that
+// never blocks anything.
 func classifyDeployFailure(output, giteaURL string) (cause string, category Category, remediation string) {
 	lower := strings.ToLower(output)
 

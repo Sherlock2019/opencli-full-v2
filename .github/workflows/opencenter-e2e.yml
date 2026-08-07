@@ -32,6 +32,10 @@ on:
         type: boolean
         default: true
   pull_request:
+  # Every commit, not only every pull request. Without this the workflow sat
+  # here and never ran: four pushes produced four runs of the other workflow and
+  # none of this one.
+  push:
   schedule:
     # Nightly, on the full local-Kubernetes lifecycle rather than the cheap
     # subset a pull request gets.
@@ -50,7 +54,7 @@ jobs:
   # here — a pull request must never be able to spend money or reach real
   # infrastructure.
   safe:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
