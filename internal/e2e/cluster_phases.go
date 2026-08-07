@@ -138,6 +138,37 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 	return Pass("deployed " + ex.Run.Cluster)
 }
 
+// A note on the local Gitea, for whoever picks this up.
+//
+// Deploy's attach step needs it, and getting it to work has cost more than
+// anything else here. Two causes are found and fixed:
+//
+//   - the plugin binary. `mise run build` produces bin/opencenter-local, and
+//     the CLI loads it from ~/.local/bin, which nothing was installing. A run
+//     built a fresh CLI, verified it, and then executed it against a plugin
+//     three weeks older with different default ports. phaseBuild installs it
+//     now, and the ports agree.
+//
+//   - the remediation text, which named `local gitea down`. There is no such
+//     subcommand — they are attach-kind, destroy, status, up — so anybody who
+//     followed the advice was left with the container still running.
+//
+// One remains, unfixed and understood only partly: the run isolates
+// OPENCENTER_CONFIG_DIR, and the plugin honours it for some paths and not for
+// others. `local gitea up` writes conf/ and certs/ into the isolated
+// directory while gitea.json and the tokens go to the machine's. Deploy then
+// reads the isolated directory, finds no gitea.json, and reports "local gitea
+// is not running" in a quarter of a second while the container is up.
+//
+// Copying that record across was tried and reverted. It made the run report an
+// address that did not match the container, because the machine's record can
+// be older than the container it describes, and a bench that copies state of
+// unknown freshness has stopped measuring and started guessing.
+//
+// The honest fix is in the plugin: write where you were told. Until then the
+// Kind profile cannot reach deploy, and this bench says so rather than
+// pretending otherwise.
+
 // giteaBaseURL reads the address out of `local gitea status`.
 //
 // The line is "Base URL: https://localhost:3301". Parsed rather than assumed,

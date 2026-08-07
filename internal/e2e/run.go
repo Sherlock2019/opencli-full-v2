@@ -154,6 +154,14 @@ type Run struct {
 	CLIBinary    string `json:"cli_binary,omitempty"`
 	SourceCommit string `json:"source_commit,omitempty"`
 
+	// CLIPlugin is the local plugin this run installed.
+	//
+	// Recorded because it is half the build under test and used not to be. A
+	// report naming the CLI commit while the plugin beside it is three weeks
+	// older describes a binary nobody ran — which is exactly what happened here,
+	// and it cost every phase after ten.
+	CLIPlugin string `json:"cli_plugin,omitempty"`
+
 	// Identity of the machine.
 	Host string `json:"host"`
 	OS   string `json:"os"`

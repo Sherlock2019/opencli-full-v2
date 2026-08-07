@@ -271,6 +271,29 @@ func phaseBuild(ctx context.Context, ex *Exec) Outcome {
 	}
 	ex.Engine.CLIBinary = binary
 	ex.Run.CLIBinary = binary
+
+	// The plugin is a second binary, and it was never installed.
+	//
+	// `mise run build` produces bin/opencenter and bin/opencenter-local. The CLI
+	// loads the plugin from ~/.local/bin, which the repository's own installer
+	// populates — and this bench never ran that installer. So a run built a
+	// fresh CLI, verified it, and then executed it against whatever plugin was
+	// last installed by hand.
+	//
+	// Measured, not theorised: the installed plugin here was three weeks older
+	// than the build under test and defaulted the local Gitea to different
+	// ports. `local gitea up` reported one address and `cluster deploy` waited
+	// on another, deploy timed out after two minutes, and the lifecycle never
+	// reached a cluster. Every phase after ten was blocked by a stale file
+	// nobody had thought to look at.
+	//
+	// A bench whose job is "record exactly what build was tested" cannot leave
+	// half the build to whatever is lying around.
+	if installed := installPlugin(ctx, ex); installed != "" {
+		ex.Run.CLIPlugin = installed
+		ex.Log("    installed the local plugin to %s", installed)
+	}
+
 	return Pass("built " + binary)
 }
 
@@ -924,6 +947,66 @@ func phaseVerifyCleanup(ctx context.Context, ex *Exec) Outcome {
 		})
 	}
 	return Pass("nothing left behind")
+}
+
+// installPlugin puts the plugin just built where the CLI will load it from.
+//
+// Copied rather than symlinked: the CLI checks the file, and a link into a
+// build tree breaks the moment somebody rebuilds or moves it. Returns the path
+// installed, or empty when there is no plugin to install — which is a normal
+// state for a CLI layout that has none, not a failure.
+func installPlugin(ctx context.Context, ex *Exec) string {
+	source := filepath.Join(ex.Engine.CLIRepo, "bin", "opencenter-local")
+	if _, err := os.Stat(source); err != nil {
+		return ""
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	destination := filepath.Join(home, ".local", "bin", "opencenter-local")
+
+	// Already the same file, which is the ordinary case on a second run.
+	if same(source, destination) {
+		return destination
+	}
+
+	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+		ex.Log("    could not install the plugin: %s", err)
+		return ""
+	}
+	body, err := os.ReadFile(source)
+	if err != nil {
+		ex.Log("    could not read the built plugin: %s", err)
+		return ""
+	}
+	// Written beside and renamed: a plugin half-written is a plugin that fails
+	// to execute, and the message says nothing about why.
+	temporary := destination + ".tmp"
+	if err := os.WriteFile(temporary, body, 0o755); err != nil {
+		ex.Log("    could not install the plugin: %s", err)
+		return ""
+	}
+	if err := os.Rename(temporary, destination); err != nil {
+		_ = os.Remove(temporary)
+		ex.Log("    could not install the plugin: %s", err)
+		return ""
+	}
+	return destination
+}
+
+// same reports whether two paths hold identical bytes.
+func same(one, other string) bool {
+	first, err := os.ReadFile(one)
+	if err != nil {
+		return false
+	}
+	second, err := os.ReadFile(other)
+	if err != nil {
+		return false
+	}
+	return string(first) == string(second)
 }
 
 // configureSettingsFor is what `cluster init` leaves empty, per provider.
