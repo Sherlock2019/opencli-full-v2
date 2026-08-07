@@ -1022,6 +1022,9 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 /* GitHub Actions Integration is blue, and sits right after results — the
    verdict, then what follows from it. */
 [data-stage="github-actions-gitops"] {--fill:#1B7CFA; --on-fill:#FFFFFF}
+/* The lifecycle's card takes the lifecycle's orange, so the two strips above
+   the rail are tellable apart the same way the rail's own bands are. */
+[data-stage="github-actions-e2e"] {--fill:#F76707; --on-fill:#331400}
 /* Added by config/experimental-stages.yaml rather than read out of the
    binary, so it takes a colour outside the seven and says EXPERIMENTAL. */
 [data-stage="kafka"]     {--fill:#BF5AF2; --on-fill:#2A0838}
@@ -1344,6 +1347,12 @@ tr.colhead th.h-city{color:var(--c)}
          carries. Reading downwards now states that in order: this is where the
          run happens, and here is what it runs with. -->
     <section class="block actions-block" id="actions-block"></section>
+
+    <!-- The same card for the other workflow. Two cards rather than one with a
+         selector: they install two different files, and a card that silently
+         changed which file it was about would be read wrongly by whoever did
+         not notice the dropdown. -->
+    <section class="block actions-block" id="actions-block-e2e"></section>
 
     <section class="block environment-block">
       <h2 class="block-title">Environment</h2>
@@ -2080,8 +2089,22 @@ async function streamInto(response, node) {
 // because it is the same kind of thing: configuration set once that governs
 // every run afterwards. Finding its commands means looking through every
 // environment, since the catalogue stores them per environment.
+// Two cards, one renderer.
+//
+// The command bench's workflow and the cluster lifecycle's are two different
+// files to install, so they are two cards rather than one card with a dropdown:
+// a card that silently changed which file it was about would be read wrongly by
+// whoever did not notice the selector. Everything else about them is identical,
+// so nothing here is duplicated — the stage id decides which commands it draws
+// and which config file supplied them.
 function renderActionsPanel() {
-  const host = document.getElementById("actions-block");
+  renderActionsCard("github-actions-gitops", "actions-block", "GitHub Actions");
+  renderActionsCard("github-actions-e2e", "actions-block-e2e",
+    "GitHub Actions — Cluster Lifecycle");
+}
+
+function renderActionsCard(stageID, hostID, title) {
+  const host = document.getElementById(hostID);
   if (!host) return;
   clear(host);
 
@@ -2090,7 +2113,7 @@ function renderActionsPanel() {
   const seen = {};
   for (const environment of catalogue.environments || []) {
     for (const command of environment.commands || []) {
-      if (command.stage === "github-actions-gitops" && !seen[command.id]) {
+      if (command.stage === stageID && !seen[command.id]) {
         seen[command.id] = true;
         commands.push(command);
       }
@@ -2103,18 +2126,40 @@ function renderActionsPanel() {
   host.classList.remove("hidden");
 
   const head = el("div", "block-head");
-  head.append(el("h2", "block-title", "GitHub Actions"));
+  head.append(el("h2", "block-title", title));
   head.append(el("span", "exp", "EXPERIMENTAL"));
   host.append(head);
 
+  const lifecycle = stageID === "github-actions-e2e";
+
   // The sentence that makes the rail and this panel one idea rather than two
-  // features. Somebody who does not read it will still see the same eleven
-  // stage names in the run output, but they should not have to work it out.
-  host.append(el("p", "ga-railnote",
-    "Everything in the Test Bench Rail on the left — all eleven stages — is "
-    + "what a GitHub Actions run executes. Locally you press the buttons; in "
-    + "CI the same rail runs top to bottom on every commit, and reports what "
-    + "it found. This panel is where you connect a repository to it."));
+  // features. Somebody who does not read it will still see the same stage names
+  // in the run output, but they should not have to work it out.
+  host.append(el("p", "ga-railnote", lifecycle
+    ? "The twenty-one lifecycle phases on the rail to the left — build the CLI "
+      + "with mise, stand a cluster up, prove it healthy, take it down, prove "
+      + "nothing is left — are what a GitHub Actions run executes. Locally you "
+      + "press the buttons; in CI the same phases run on every commit. This "
+      + "panel is where you connect a repository to them."
+    : "Everything in the Test Bench Rail on the left is what a GitHub Actions "
+      + "run executes. Locally you press the buttons; in CI the same rail runs "
+      + "top to bottom on every commit, and reports what it found. This panel "
+      + "is where you connect a repository to it."));
+
+  // The lifecycle card carries no Environment selection: its profiles decide
+  // what CI runs, and they are chosen in the workflow itself. Saying so here
+  // rather than showing the command bench's mode/provider note, which would be
+  // about a different thing entirely.
+  if (lifecycle) {
+    host.append(el("p", "ga-note",
+      "Pull requests get only the profiles that create nothing, so a fork can "
+      + "never spend money or reach real infrastructure. The nightly profile "
+      + "and the real-provider environment are optional: left blank, no "
+      + "schedule and no real-provider job are written at all."));
+    host.append(githubActionsPanel(commands,
+      (catalogue.stage_notes || {})[stageID]));
+    return;
+  }
 
   // What does and does not travel. Said here because the alternative is
   // somebody assuming their real-provider run is what CI does, and reading a
@@ -2155,7 +2200,7 @@ function renderActionsPanel() {
   host.append(carried);
 
   const notes = catalogue.stage_notes || {};
-  host.append(githubActionsPanel(commands, notes["github-actions-gitops"]));
+  host.append(githubActionsPanel(commands, notes[stageID]));
 }
 
 function githubActionsPanel(commands, note) {
@@ -3876,9 +3921,12 @@ function renderFlow() {
   let number = 0;
 
   // GitHub Actions goes above the rail, in its own strip, and takes no number.
-  // See the comment beside #flow-top.
-  if (env.commands.some((c) => c.stage === "github-actions-gitops")) {
-    top.append(actionsRailStep());
+  // See the comment beside #flow-top. Two of them now — one per workflow — and
+  // neither is a step of the work: they are the thing that runs every step.
+  for (const stage of ["github-actions-gitops", "github-actions-e2e"]) {
+    if (env.commands.some((c) => c.stage === stage)) {
+      top.append(actionsRailStep(stage));
+    }
   }
 
   // The lifecycle's two new stages, spliced into this rail rather than drawn
@@ -4007,8 +4055,8 @@ function renderFlow() {
 // to scroll to, and a line saying what it does to the rail below. Threading
 // three conditions through the loop to express that was how it ended up
 // numbered as step two in the first place.
-function actionsRailStep() {
-  const stage = "github-actions-gitops";
+function actionsRailStep(stage) {
+  const lifecycle = stage === "github-actions-e2e";
   const inStage = environment().commands.filter((c) => c.stage === stage);
 
   const step = el("button", "step step-actions");
@@ -4029,14 +4077,18 @@ function actionsRailStep() {
   }
 
   // The sentence the position is making, said out loud. A panel sitting above
-  // a list does not by itself explain that it runs the list.
-  step.append(el("span", "runs", "runs every stage below, on GitHub ↓"));
+  // a list does not by itself explain that it runs the list. Each strip names
+  // what it runs, or two of them stacked would both claim the same thing.
+  step.append(el("span", "runs", lifecycle
+    ? "runs the 21 lifecycle phases, on GitHub ↓"
+    : "runs every stage below, on GitHub ↓"));
 
   if (app.stage === stage) step.classList.add("on");
   step.addEventListener("click", () => {
     app.stage = stage;
     renderFlow();
-    const target = document.getElementById("actions-block");
+    const target = document.getElementById(
+      lifecycle ? "actions-block-e2e" : "actions-block");
     if (target && target.scrollIntoView) {
       target.scrollIntoView({ behavior: "smooth", block: "start" });
     }
