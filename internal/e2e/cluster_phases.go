@@ -737,8 +737,29 @@ func phaseSmoke(ctx context.Context, ex *Exec) Outcome {
 		probe = ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
 			"run", "smoke-probe-"+fmt.Sprint(time.Now().UnixNano()%100000),
 			"--rm", "-i", "--restart=Never",
-			"--image=registry.k8s.io/e2e-test-images/agnhost:2.47",
-			"--", "/agnhost", "client", "--url", "http://smoke:8080/echo?msg=opencenter")
+			// busybox rather than agnhost, because agnhost is a server and this
+			// end of the conversation needs a client. Its subcommand list has
+			// netexec, nettest and connect — connect opens a TCP socket and
+			// stops there, and there is no HTTP client anywhere in the image.
+			//
+			// The probe asked it for `client` for two minutes and was told
+			//
+			//     Error: unknown command "client" for "app"
+			//
+			// on every attempt, after which the bench reported that in-cluster
+			// DNS and service networking were broken and filed it as a product
+			// defect against openCenter. The cluster was fine each time. Before
+			// that the argument was `/agnhost client`, which `kubectl run`
+			// appends to the entrypoint rather than replacing it — so the probe
+			// was asking a server to be a client, twice over.
+			//
+			// Same registry as agnhost, so this adds no new dependency, and
+			// wget makes the assertion a real HTTP round trip rather than a
+			// bare TCP connect: DNS for the service name, routing through the
+			// ClusterIP, and the application answering on the other side.
+			"--image=registry.k8s.io/e2e-test-images/busybox:1.36.1-1",
+			"--command", "--", "wget", "-q", "-T", "5", "-O", "-",
+			"http://smoke:8080/echo?msg=opencenter")
 		return strings.Contains(probe.Stdout, "opencenter")
 	})
 	_ = ex.Write("diagnostics/smoke/probe.txt", []byte(probe.Stdout+probe.Stderr))
@@ -821,8 +842,11 @@ func phaseFailureTests(ctx context.Context, ex *Exec) Outcome {
 		string(missing.State))
 
 	// 4. On a live cluster: a deleted pod must be recreated by its deployment.
-	if ex.Profile.Deploys && ex.Run.Result(PhaseSmoke) != nil &&
-		ex.Run.Result(PhaseSmoke).State == StatePassed {
+	// Gated on deploy rather than on smoke: this scenario needs a cluster, not
+	// a smoke test. Gating it on smoke meant a smoke failure silently reduced
+	// the failure suite from four scenarios to three.
+	if ex.Profile.Deploys && ex.Run.Result(PhaseDeploy) != nil &&
+		ex.Run.Result(PhaseDeploy).State == StatePassed {
 		if _, err := exec.LookPath("kubectl"); err == nil {
 			recovered := podRecreatedAfterDeletion(ctx, ex)
 			record("a pod is deleted",
@@ -846,10 +870,53 @@ func phaseFailureTests(ctx context.Context, ex *Exec) Outcome {
 	return Pass(summary)
 }
 
+// podRecreatedAfterDeletion deletes a pod and waits for its deployment to
+// replace it.
+//
+// It brings its own workload. It used to reach into the smoke phase's
+// namespace — which the smoke phase deletes on its way out, so by the time this
+// ran there was no pod to find, the lookup came back empty, and the scenario
+// was recorded as failed. Four runs reported "3 of 4 failure scenarios behaved
+// correctly" about a cluster that had done nothing wrong.
+//
+// Depending on another phase's leftovers was the mistake even when it worked.
+// Phases are individually runnable — `--only-phase failure-tests` is in every
+// finding's Reproduce line — and one that only passes after its neighbour has
+// run is not.
 func podRecreatedAfterDeletion(ctx context.Context, ex *Exec) bool {
-	namespace := "e2e-smoke"
+	namespace := "e2e-recovery"
+	defer func() {
+		ex.Command(ctx, ex.Run.Root, "kubectl", "delete", "namespace", namespace,
+			"--ignore-not-found", "--wait=false")
+	}()
+	ex.Run.Register(Resource{
+		Kind: "namespace", Name: namespace, Namespace: namespace,
+		Order:       OrderSmokeResource,
+		Remediation: "kubectl delete namespace " + namespace + " --ignore-not-found",
+	})
+
+	if out := ex.Command(ctx, ex.Run.Root, "kubectl", "create", "namespace", namespace); out.ExitCode != 0 &&
+		!strings.Contains(out.Stderr, "already exists") {
+		return false
+	}
+	// pause, not netexec: nothing calls this one, it only has to exist and be
+	// owned by a ReplicaSet so that deleting it is a real recovery test.
+	if out := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
+		"create", "deployment", "recovery",
+		"--image=registry.k8s.io/e2e-test-images/agnhost:2.47",
+		"--", "/agnhost", "pause"); out.ExitCode != 0 {
+		return false
+	}
+	if !waitFor(ctx, 4*time.Minute, func() bool {
+		got := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
+			"get", "deployment", "recovery", "-o", "jsonpath={.status.readyReplicas}")
+		return strings.TrimSpace(got.Stdout) == "1"
+	}) {
+		return false
+	}
+
 	before := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
-		"get", "pods", "-l", "app=smoke", "-o", "jsonpath={.items[0].metadata.name}")
+		"get", "pods", "-l", "app=recovery", "-o", "jsonpath={.items[0].metadata.name}")
 	name := strings.TrimSpace(before.Stdout)
 	if name == "" {
 		return false
@@ -858,7 +925,7 @@ func podRecreatedAfterDeletion(ctx context.Context, ex *Exec) bool {
 
 	return waitFor(ctx, 2*time.Minute, func() bool {
 		after := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
-			"get", "pods", "-l", "app=smoke",
+			"get", "pods", "-l", "app=recovery",
 			"-o", "jsonpath={.items[0].metadata.name}")
 		replacement := strings.TrimSpace(after.Stdout)
 		return replacement != "" && replacement != name

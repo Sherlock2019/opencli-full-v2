@@ -171,6 +171,57 @@ func containsKey(settings [][2]string, key string) bool {
 	return false
 }
 
+// No profile may leave a stub secret in what it generates.
+//
+// Deploy's GitOps commit runs a security check that rejects any file still
+// holding the literal CHANGEME, and it rejected five at once. They are seeded
+// for every provider because they come from the service defaults, not from the
+// infrastructure — Kind is only the profile that reaches the check.
+func TestTheStubSecretsAreSeededForEveryProvider(t *testing.T) {
+	stubs := []string{
+		"secrets.headlamp.oidc_client_secret",
+		"secrets.loki.s3_access_key_id",
+		"secrets.loki.s3_secret_access_key",
+		"secrets.tempo.access_key",
+		"secrets.tempo.secret_key",
+	}
+	for _, provider := range []Provider{
+		ProviderKind, ProviderOpenStack, ProviderVMware, ProviderBareMetal,
+	} {
+		settings := configureSettingsFor(provider)
+		for _, key := range stubs {
+			if !containsKey(settings, key) {
+				t.Errorf("%s does not seed %s, so the generated overlay keeps "+
+					"CHANGEME there and the GitOps commit is refused", provider, key)
+			}
+		}
+	}
+}
+
+// Kind must not be handed a GitOps repository URL.
+//
+// The CLI reads Config.ConfiguredGitURL() to choose between bootstrapping Flux
+// from GitHub and bootstrapping it from the local Gitea, and that method
+// reports "" — meaning "use the local one" — only while the URL is still the
+// schema default. Any value the bench sets here, however plausible, sends a
+// Kind run to api.github.com with a credential it generated itself.
+//
+// That is how deploy failed at step 4 of 8 with 401 Bad credentials for a
+// repository that does not exist, after steps 1 to 3 had passed.
+func TestKindIsNotGivenAGitOpsRepositoryURL(t *testing.T) {
+	if containsKey(configureSettingsFor(ProviderKind), "opencenter.gitops.repository.url") {
+		t.Error("kind is given a GitOps repository URL, which turns off the CLI's " +
+			"fallback to the local Gitea and makes flux bootstrap against github.com")
+	}
+	// The providers that have no local Gitea still need one to validate against.
+	for _, provider := range []Provider{ProviderOpenStack, ProviderVMware, ProviderBareMetal} {
+		if !containsKey(configureSettingsFor(provider), "opencenter.gitops.repository.url") {
+			t.Errorf("%s has no local Gitea to fall back to, so cluster validate "+
+				"will reject the configuration without a repository URL", provider)
+		}
+	}
+}
+
 // The generated values must never be the same twice, or a "throwaway secret"
 // is a shared one.
 func TestSeededSecretsAreDistinct(t *testing.T) {

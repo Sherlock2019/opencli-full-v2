@@ -146,6 +146,29 @@ func (e *Exec) Environment() []string {
 		)
 	}
 
+	// A git identity, because HOME moved and took ~/.gitconfig with it.
+	//
+	// Deploy's gitea-rebase step commits the GitOps checkout, and git refuses to
+	// commit without an author. The engineer has an identity configured; the run
+	// cannot see it, because isolating openCenter's configuration means isolating
+	// the whole of HOME. Step 6 of 8 failed with "Author identity unknown" and
+	// advice to run `git config --global`, which is exactly what a bench must not
+	// do — the machine's git configuration is not the bench's to change.
+	//
+	// Environment variables instead: they last as long as the command does, are
+	// visible in the evidence, and name the run rather than impersonating anyone.
+	// Only set when the caller has not, so CI can supply its own.
+	if os.Getenv("GIT_AUTHOR_NAME") == "" {
+		identity := "openCenter E2E Test Bench"
+		address := "e2e-testbench@opencenter.invalid"
+		env = append(env,
+			"GIT_AUTHOR_NAME="+identity,
+			"GIT_AUTHOR_EMAIL="+address,
+			"GIT_COMMITTER_NAME="+identity,
+			"GIT_COMMITTER_EMAIL="+address,
+		)
+	}
+
 	// mise keeps its tools where the operator installed them, not under the
 	// moved HOME.
 	//

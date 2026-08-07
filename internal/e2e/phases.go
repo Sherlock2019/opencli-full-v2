@@ -913,7 +913,12 @@ func phaseVerifyCleanup(ctx context.Context, ex *Exec) Outcome {
 	//
 	// A resource is anything the run brought into existence that outlives it.
 	// A file nobody can remove qualifies.
-	unremovable := unreadablePaths(ex.Run.Root)
+	//
+	// Reported for four runs with the remediation "sudo rm -rf …", which is a
+	// bench asking the engineer to clean up after it. What made it as root can
+	// unmake it as root: the removal goes back through the container runtime,
+	// so no privilege is asked for and nothing outside the run root is touched.
+	unremovable := reclaimRootOwned(ctx, ex, unreadablePaths(ex.Run.Root))
 	for _, path := range unremovable {
 		orphans = append(orphans, "unremovable path "+path)
 	}
@@ -1031,7 +1036,49 @@ func configureSettingsFor(provider Provider) [][2]string {
 	settings := [][2]string{
 		{"secrets.keycloak.admin_password", generatedSecret()},
 		{"opencenter.gitops.auth.token.token", generatedSecret()},
-		{"opencenter.gitops.repository.url", gitopsFixtureURL},
+
+		// The five the generated overlay leaves as the literal CHANGEME.
+		//
+		// Deploy commits the GitOps repository, and that commit runs a security
+		// check which refuses any file still containing a stub secret. It named
+		// all five at once — headlamp's OIDC client secret, Loki's S3 pair and
+		// Tempo's S3 pair — and step 6 of 8 failed with "GitOps security
+		// validation failed with 5 finding(s)".
+		//
+		// The CLI is right to refuse. A platform whose object storage credential
+		// is the word CHANGEME is not deployed, it is waiting to be. The bench
+		// generated that overlay, so the bench fills them, exactly as it already
+		// does for OpenStack's Swift credentials below.
+		//
+		// Every provider, not only Kind: the stubs are rendered from the service
+		// defaults and have nothing to do with which infrastructure is underneath.
+		// Kind is simply the only profile that gets far enough to be told.
+		{"secrets.headlamp.oidc_client_secret", generatedSecret()},
+		{"secrets.loki.s3_access_key_id", generatedSecret()},
+		{"secrets.loki.s3_secret_access_key", generatedSecret()},
+		{"secrets.tempo.access_key", generatedSecret()},
+		{"secrets.tempo.secret_key", generatedSecret()},
+	}
+	// Kind bootstraps Flux from the Gitea the bench just started, so it must not
+	// be told about a repository somewhere else.
+	//
+	// The CLI decides between `flux bootstrap github` and the local path by
+	// asking Config.ConfiguredGitURL(), which returns "" when the URL is still
+	// the schema default — and only then falls back to the running Gitea's own
+	// address, which it computes at bootstrap time on the kind network.
+	//
+	// Setting a real-looking github.com URL here turned that fallback off. The
+	// run then reached step 4 of 8 and asked api.github.com for
+	// opencenter-cloud/e2e-fixture with a secret this bench had generated
+	// seconds earlier, and got 401 Bad credentials — correctly, because the
+	// credential was never a GitHub credential and the repository is a
+	// placeholder that has never existed.
+	//
+	// So Kind keeps the default and the CLI does what it was built to do. The
+	// other providers have no local Gitea and do need a URL to validate against.
+	if provider != ProviderKind {
+		settings = append(settings,
+			[2]string{"opencenter.gitops.repository.url", gitopsFixtureURL})
 	}
 	switch provider {
 	case ProviderOpenStack:
@@ -1112,6 +1159,70 @@ func unreadablePaths(root string) []string {
 	})
 	sort.Strings(found)
 	return found
+}
+
+// reclaimRootOwned deletes root-owned paths using the runtime that made them,
+// and returns whatever is still there afterwards.
+//
+// A container writing into a bind mount writes as root, and the run then owns
+// a directory it cannot enter. Asking the engineer for sudo is not cleanup, and
+// a bench that leaves undeletable files in a checkout breaks `go build ./...`
+// for everything that follows in that tree.
+//
+// The image is one already on the machine. Cleanup must not depend on a
+// network: a teardown that fails because a registry is unreachable has turned a
+// tidy run into a leaked one. If there is no runtime and no local image, the
+// paths come back unchanged and are reported exactly as before.
+func reclaimRootOwned(ctx context.Context, ex *Exec, paths []string) []string {
+	if len(paths) == 0 {
+		return paths
+	}
+	runtime := containerRuntime()
+	if runtime == "" {
+		return paths
+	}
+	image := localImage(ctx, ex, runtime)
+	if image == "" {
+		return paths
+	}
+	for _, path := range paths {
+		// Only inside the run root. A path outside it is not this run's to
+		// delete, and mounting an arbitrary parent as root would be a much
+		// larger thing than cleaning up after a test.
+		if !strings.HasPrefix(path, ex.Run.Root+string(filepath.Separator)) {
+			continue
+		}
+		parent, base := filepath.Split(strings.TrimRight(path, string(filepath.Separator)))
+		ex.Command(ctx, ex.Run.Root, runtime, "run", "--rm",
+			"-v", filepath.Clean(parent)+":/target",
+			"--entrypoint", "/bin/sh", image,
+			"-c", "rm -rf /target/"+base)
+	}
+	return unreadablePaths(ex.Run.Root)
+}
+
+// localImage names an image already pulled, preferring the ones this run used.
+func localImage(ctx context.Context, ex *Exec, runtime string) string {
+	listed := ex.Command(ctx, ex.Run.Root, runtime, "images", "--format", "{{.Repository}}:{{.Tag}}")
+	var images []string
+	for _, line := range strings.Split(listed.Stdout, "\n") {
+		if name := strings.TrimSpace(line); name != "" && !strings.Contains(name, "<none>") {
+			images = append(images, name)
+		}
+	}
+	// Gitea is the container that created the directory in the first place, and
+	// kind's node image is a whole distribution — both certainly have a shell.
+	for _, preferred := range []string{"gitea", "kindest/node", "alpine", "busybox"} {
+		for _, name := range images {
+			if strings.Contains(name, preferred) {
+				return name
+			}
+		}
+	}
+	if len(images) > 0 {
+		return images[0]
+	}
+	return ""
 }
 
 // --- phase 20: the report ----------------------------------------------------
