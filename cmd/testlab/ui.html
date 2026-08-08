@@ -1482,7 +1482,37 @@ tr.colhead th.h-city{color:var(--c)}
              touch. The answer is one — the profile. Everything else has a
              working default, and saying so is the difference between a panel
              somebody uses and a panel somebody scrolls past. -->
-        <div class="ga-sec">How to configure it</div>
+        <!-- What it is for, before how to work it.
+
+             Asked for after three separate questions about what this card even
+             was — which is the answer: the page never said. A panel that opens
+             with its controls assumes the reader already knows why they are
+             there, and every one of those questions came from a reader who
+             did not. -->
+        <div class="ga-sec">What it is for</div>
+        <div class="e2e-howto">
+          <p>The tables above ask <b>“does this command work?”</b> — one row per
+            openCenter CLI command, each judged on its own. This asks a different
+            question: <b>“can this build of openCenter-cli create, validate, operate
+            and remove the platform it claims to manage?”</b></p>
+          <p>You need both, because they catch different things. A CLI where every
+            command exits 0 individually can still fail to take a cluster from nothing
+            to running and back to nothing — ordering, state carried between commands,
+            and whether teardown actually removed what setup created are only visible
+            in a sequence. The command table cannot notice that
+            <code>cluster destroy</code> left a cluster behind, because it never
+            created one.</p>
+          <p>That is also why two bands in the rail are orange. <b>Build</b> and
+            <b>Health</b> are the only two with no commands at all: nothing in the
+            table builds openCenter-cli, and nothing in it asks whether a cluster is
+            healthy. Those two questions are why this exists.</p>
+          <p class="e2e-howto-note">This is the part GitHub Actions runs. The workflow
+            in the CLI repository calls the same <code>./bin/opencenter-e2e</code> these
+            buttons do — there is one implementation, so a local verdict and a CI
+            verdict cannot disagree about what “passed” means.</p>
+        </div>
+
+        <div class="ga-sec">Configure Cluster e2e lifecycle</div>
         <div class="e2e-howto">
           <p><b>One setting matters: the profile.</b> Everything else on this card
             already has a working default, and a first run should change nothing else.
@@ -1569,9 +1599,9 @@ tr.colhead th.h-city{color:var(--c)}
              prints a Reproduce line that uses them. -->
         <details class="e2e-adv">
           <summary>
-            <span class="e2e-adv-t">Rerun one phase</span>
-            <span class="e2e-adv-s">for troubleshooting a run that already
-              happened — not needed for a normal run</span>
+            <span class="e2e-adv-t">Troubleshooting — rerun one phase</span>
+            <span class="e2e-adv-s">against a run that already happened. Nothing here
+              is needed for a normal run.</span>
           </summary>
           <p class="e2e-note">A full Kind run takes about five minutes. When one phase
             fails you rarely want the other twenty again, so this reruns the part you
@@ -1598,7 +1628,30 @@ tr.colhead th.h-city{color:var(--c)}
           </div>
           <div id="e2e-note"></div>
         </details>
+      </div>
+    </section>
 
+    <!-- The lifecycle's results, as their own panel.
+
+         One card used to hold both, and it was two different things stacked:
+         above this line you choose a profile and press a button, below it you
+         read what happened. A reader asked, reasonably, why the thing you
+         configure a run with was sitting under Results — and the answer was
+         that nobody had separated them.
+
+         So: the runner is the panel above, and this is what the Results band in
+         the rail points at. Same run, same ids, same JavaScript; the only thing
+         that changed is that the header now tells you which half you are in. -->
+    <section class="block e2e-block" id="e2e-results">
+      <div class="block-head">
+        <!-- No verdict pill here. The runner's header carries one, and a second
+             element fed by nothing is how the duplicate Actions card ended up
+             drawing an empty box that read as broken. The verdict is the first
+             thing in the body below anyway. -->
+        <h2 class="block-title">Cluster Lifecycle E2E — results</h2>
+      </div>
+
+      <div class="e2e-body">
         <div id="e2e-board"></div>
 
         <div class="ga-sec">Lifecycle
