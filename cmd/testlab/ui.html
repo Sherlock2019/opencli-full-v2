@@ -634,10 +634,6 @@ td.rd.has-install{white-space:normal;overflow:visible}
    reading a red one is the log. */
 /* Set off from the local half, because the whole point is that these are a
    different machine's answer to the same question. */
-  border-top:1px solid var(--line);background:rgba(10,132,255,.05)}
-  text-decoration:none;color:var(--fg2)}
-  letter-spacing:.06em;color:var(--fg2)}
-  white-space:nowrap}
 .tsum-empty{font-size:11px;color:var(--fg2);padding:2px 0}
 .tsum-cell.click,.tri-break-r.click{cursor:pointer}
 .tsum-cell.click:hover{border-color:#D1D1D6}
@@ -796,17 +792,12 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .ga-note{margin:8px 0 0;font-size:10.5px;line-height:1.5;color:var(--fg2)}
 /* "What is this for" — a block, not a footnote. Somebody who cannot answer it
    should not be reading four credential fields to find out. */
-  border:1px solid rgba(255,203,48,.42);background:rgba(255,203,48,.05)}
-  font-size:11.5px;font-weight:800;letter-spacing:.05em}
 /* The two repositories, side by side, because the whole confusion is that they
    are two and the page looked like one. */
-  gap:9px;margin:0 0 11px}
 .ga-two-c{padding:9px 11px;border-radius:4px;background:#0d0d10;
   border:1px solid var(--line,#2a2a2e);display:flex;flex-direction:column;gap:4px}
 .ga-two-c b{font-size:11.5px;font-weight:750;color:#FFCB30}
 .ga-two-c span{font-size:11px;line-height:1.5;color:var(--fg2)}
-  border:1px solid var(--line,#2a2a2e);font-family:var(--mono);font-size:11px;
-  line-height:1.6;color:#9CDCFE;white-space:pre;overflow-x:auto}
 .ga-savestate{align-self:center;font-size:10.5px;color:var(--fg2)}
 /* The approval gate gets a box of its own — it is the one control on this
    page that authorises a write to somebody else's repository. */
@@ -815,8 +806,6 @@ td.rd.has-install{white-space:normal;overflow:visible}
   border:1px solid var(--line,#2a2a2e);font-size:11.5px;color:var(--fg,#d4d4d4)}
 .ga-approve input{margin:2px 0 0;flex:none}
 /* The eleven steps, read-only. Mirrors gitopsupdate.Steps. */
-  border:1px solid var(--line,#2a2a2e);border-radius:4px;overflow:hidden}
-  padding:7px 11px;background:#0d0d10;font-size:11px;line-height:1.45}
 
 /* --- how this bench runs -------------------------------------------------
    Two options, same shape as the environment modes below it, because it is the
@@ -890,11 +879,7 @@ body[data-runmode="local"] #actions-block{display:none}
 .tri-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:4px}
 .tri-head .tri-h{margin:0}
 .tri-export{margin-left:auto;font-size:12px;padding:7px 13px;border-radius:8px}
-
-  border-left:3px solid #FF453A;background:rgba(255,69,58,.07);
-  font-size:11px;line-height:1.55;color:var(--fg2);text-decoration:none}
-.e2e-rowfold>summary{cursor:pointer;font-size:11px;color:var(--fg3);padding:2px 0}
-.e2e-rowfold[open]>summary{color:var(--fg2)}
+.e2e-rown{font-size:11px;color:var(--fg3);margin-top:2px}
 .e2e-dfx-fold>summary{cursor:pointer;list-style:none}
 .e2e-dfx-fold>summary::-webkit-details-marker{display:none}
 .e2e-dfx-c{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;
@@ -917,10 +902,6 @@ body[data-runmode="local"] #actions-block{display:none}
 .e2e-dfx-when{white-space:nowrap;font-size:11px;vertical-align:top}
 .e2e-dfx-div td{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
   color:var(--fg3);padding-top:14px;border-bottom:1px solid rgba(255,255,255,.12)}
-.e2e-rowf{margin-top:4px;padding-left:8px;border-left:2px solid rgba(255,69,58,.5)}
-.e2e-rowf-c{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:11px;
-  color:#FF9E93;word-break:break-all}
-.e2e-rowf-s{display:block;font-size:10.5px;color:var(--fg3)}
 .tsum-dfx{width:100%;margin-top:6px}
 .tsum-dfx-r td{vertical-align:top;padding:8px 10px 8px 0}
 .tsum-dfx-where{white-space:nowrap}
@@ -938,6 +919,10 @@ body[data-runmode="local"] #actions-block{display:none}
 .tsum-dfx-src{color:var(--fg2)}
 .tsum-dfx-n{font-weight:800;white-space:nowrap}
 .tsum-dfx-when{white-space:nowrap;font-size:11px}
+.tsum-dfx-runs{margin-top:5px;font-size:10.5px;line-height:1.7}
+.tsum-dfx-runs a{color:#5AA9FF;text-decoration:none;margin-right:7px}
+.tsum-dfx-runs a:hover{text-decoration:underline}
+.tsum-dfx-leak{color:#FF9E93;margin-top:2px}
 .tsum-dfx-pf{font-size:10px;color:var(--fg3)}
 .tsum-dfx-div td{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
   color:var(--fg3);padding-top:14px;border-bottom:1px solid rgba(255,255,255,.12)}
@@ -2090,12 +2075,10 @@ tr.colhead th.h-city{color:var(--c)}
              run that skipped one. What ran is the bench table's business
              and what broke is the table under it. -->
 
-        <div class="ga-sec">Runs and evidence</div>
-        <p class="e2e-note">What one particular run did, in order. Collapsed,
-          because the detail repeats across runs and the table in the summary is
-          the place to read it once. The newest failing run opens itself.</p>
-        <div class="e2e-scroll"><table class="tri-tbl" id="e2e-runs"></table></div>
-        <div class="e2e-links" id="e2e-links"></div>
+        <!-- No runs table. It listed every run whether or not it was the
+             one being read about, and repeated fifty-six failure lines to
+             say fourteen things. Each finding in the table above now
+             carries the runs that saw it, linked to their evidence. -->
       </div>
     </section>
   </main>
@@ -3836,7 +3819,7 @@ function renderTriageBand(band, report) {
   // build.
   const benches = el("table", "tsum-bench");
   const bhead = el("tr");
-  for (const title of ["Bench", "On this machine", "On GitHub"]) {
+  for (const title of ["Test scope", "On this machine", "On GitHub"]) {
     bhead.append(el("th", null, title));
   }
   benches.append(bhead);
@@ -3860,14 +3843,14 @@ function renderTriageBand(band, report) {
   const commandsLocal = summary.executed
     ? summary.executed + "/" + summary.total + " run · " + summary.failed + " failed"
     : "0/" + summary.total + " not run";
-  benchRow("Commands", "every CLI command, judged",
+  benchRow("Test all CLI commands", "every command the CLI advertises, judged",
     commandsLocal, summary.failed ? "bad" : "", "tsum-ci-commands");
 
   const lc = app.lifecycle || {};
   const lcLocal = lc.verdict
     ? lc.verdict + " · " + (lc.passed || 0) + "/" + (lc.total || 0) + " phases passed"
     : "not run";
-  benchRow("Lifecycle", "build, deploy, prove healthy, destroy",
+  benchRow("Test E2E lifecycle stages only", "build, deploy, prove healthy, destroy",
     lcLocal, /fail/i.test(lc.verdict || "") ? "bad"
       : (/warn/i.test(lc.verdict || "") ? "warn" : ""), "tsum-ci-lifecycle");
   band.append(benches);
@@ -3919,17 +3902,21 @@ function renderDefects(board) {
   clear(host);
 
   const groups = new Map();
-  const add = (source, when, order, profile, f) => {
+  const add = (source, when, order, profile, f, run) => {
     const key = labDefectKey(f);
     let group = groups.get(key);
     if (!group) {
       group = { finding: f, seen: 0, sources: new Set(), profiles: new Set(),
-                when: when || "", order: order || "" };
+                when: when || "", order: order || "", runs: [] };
       groups.set(key, group);
     }
     group.seen += 1;
     group.sources.add(source);
     if (profile) group.profiles.add(profile);
+    // The runs it happened in, so the evidence is reachable from the finding
+    // rather than from a second table listing every run whether or not it is
+    // the one being read about.
+    if (run) group.runs.push(run);
     // Newest wins. Ordered by a sortable string rather than by the words shown,
     // because "1h ago" and "08 Aug 09:15" do not compare.
     if (order && order > group.order) { group.order = order; group.when = when; }
@@ -3965,7 +3952,7 @@ function renderDefects(board) {
   // 3 — the lifecycle, here. Every stored run, so "29×" means something.
   for (const run of app.lifecycleRuns || []) {
     for (const f of run.failures || []) {
-      add("lifecycle · here", labRunWhen(run.id), String(run.id), run.profile, f);
+      add("lifecycle · here", labRunWhen(run.id), String(run.id), run.profile, f, run);
     }
   }
 
@@ -4035,6 +4022,41 @@ function renderDefects(board) {
     when.append(el("div", null, group.when || "—"));
     if (group.profiles.size) {
       when.append(el("div", "tsum-dfx-pf", [...group.profiles].sort().join(", ")));
+    }
+
+    // The runs themselves, newest first, each linking to its own evidence.
+    // This is what the runs table used to be for; reached from the finding, it
+    // is the four runs that saw this rather than the thirty that exist.
+    const runs = (group.runs || []).slice()
+      .sort((a, b) => String(b.id).localeCompare(String(a.id)));
+    if (runs.length) {
+      const links = el("div", "tsum-dfx-runs");
+      for (const run of runs.slice(0, 6)) {
+        const link = el("a", null, String(run.id).replace(/^e2e-/, ""));
+        link.title = [run.id, run.profile, run.verdict,
+          run.remaining ? run.remaining + " left behind" : "nothing left behind"]
+          .filter(Boolean).join(" · ");
+        if (run.has_report) {
+          link.href = "/api/e2e/evidence/" + encodeURIComponent(run.id)
+            + "/reports/report.html";
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        } else {
+          link.href = "#";
+        }
+        links.append(link);
+      }
+      if (runs.length > 6) {
+        links.append(el("span", "muted", "+" + (runs.length - 6)));
+      }
+      // A run that left something behind is the one thing about a run that the
+      // finding cannot say, so it is said here.
+      const leaked = runs.filter((r) => Number(r.remaining) > 0).length;
+      if (leaked) {
+        links.append(el("div", "tsum-dfx-leak",
+          leaked + " of these left resources behind"));
+      }
+      when.append(links);
     }
     row.append(when);
     table.append(row);
@@ -6306,79 +6328,13 @@ async function labRuns() {
   });
 
 
-  const table = labClear($("e2e-runs"));
-  const head = labEl("tr");
-  for (const title of ["Run", "Profile", "Verdict", "Why", "Left behind", "Report"]) {
-    head.append(labEl("th", null, title));
-  }
-  table.append(head);
-
-  let openedFirstFailure = false;
-
-  for (const run of runs) {
-    const row = labEl("tr");
-    const id = labEl("td");
-    const link = labEl("a", null, run.id);
-    link.href = "#";
-    link.addEventListener("click", async (event) => {
-      event.preventDefault();
-      lab.runId = run.id;
-      await labDetail();
-      labLinks();
-    });
-    id.append(link);
-    row.append(id);
-    row.append(labEl("td", null, run.profile || ""));
-
-    const verdict = labEl("td");
-    const chip = labEl("span", "e2e-verdict " + (run.verdict || "incomplete"), run.verdict);
-    chip.style.cssText = "font-size:10px;padding:2px 8px";
-    verdict.append(chip);
-    row.append(verdict);
-
-    // The commands, behind a toggle. Printed open on every row this became a
-    // wall: thirty runs, fifty-six lines, and the same defect in twenty-nine
-    // of them. The newest failing run opens itself, so the common case still
-    // costs no clicks.
-    const why = labEl("td");
-    why.append(labEl("div", null, run.why || ""));
-    const failures = run.failures || [];
-    if (failures.length) {
-      const fold = labEl("details", "e2e-rowfold");
-      if (!openedFirstFailure && String(run.verdict || "").toLowerCase() === "fail") {
-        fold.open = true;
-        openedFirstFailure = true;
-      }
-      fold.append(labEl("summary", null,
-        failures.length + (failures.length === 1 ? " problem" : " problems")));
-      for (const f of failures) {
-        const line = labEl("div", "e2e-rowf");
-        line.append(labEl("code", "e2e-rowf-c", f.command || "(no command)"));
-        const said = [f.actual ? "got: " + f.actual : "",
-                      f.expected ? "wanted: " + f.expected : "",
-                      f.cause || ""].filter(Boolean).join("  ·  ");
-        if (said) line.append(labEl("span", "e2e-rowf-s", said));
-        fold.append(line);
-      }
-      why.append(fold);
-    }
-    row.append(why);
-
-    const left = labEl("td");
-    if (run.remaining > 0) left.append(labEl("span", "pill bad", String(run.remaining)));
-    else left.append(labEl("span", "muted", "—"));
-    row.append(left);
-
-    const report = labEl("td");
-    if (run.has_report) {
-      const open = labEl("a", null, "open");
-      open.href = "/api/e2e/evidence/" + encodeURIComponent(run.id) + "/reports/report.html";
-      open.target = "_blank";
-      report.append(open);
-    }
-    row.append(report);
-    table.append(row);
-  }
+  // Only the picker now. The table this drew is gone: it listed every run
+  // whether or not it was the one being read about, and its failure detail
+  // was fourteen problems printed fifty-six times. The findings table
+  // carries the runs that saw each one, linked to their evidence.
+  //
+  // The runs are still sorted by verdict, because the picker offers them in
+  // this order and a failing run is the one somebody reruns a phase against.
 
   const select = $("e2e-runid");
   const chosen = select.value;
@@ -6392,24 +6348,6 @@ async function labRuns() {
     select.append(option);
   }
   if (chosen) select.value = chosen;
-}
-
-function labLinks() {
-  const box = labClear($("e2e-links"));
-  const artifacts = (lab.detail && lab.detail.artifacts) || [];
-  const id = (lab.detail && lab.detail.run && lab.detail.run.id) || "";
-  if (!artifacts.length) {
-    box.append(labEl("span", "muted",
-      "Every run writes HTML, Markdown, JSON, CSV and JUnit. Nothing yet."));
-    return;
-  }
-  box.append(labEl("span", "muted", "Run " + id + ":  "));
-  for (const artifact of artifacts) {
-    const link = labEl("a", null, artifact.label);
-    link.href = "/api/e2e/evidence/" + encodeURIComponent(id) + "/" + artifact.path;
-    link.target = "_blank";
-    box.append(link);
-  }
 }
 
 async function labDetail() {
@@ -6542,7 +6480,6 @@ async function labRefresh() {
     clearInterval(lab.poll);
     lab.poll = null;
     await labDetail();
-    labLinks();
     await labRuns();
     // Again, now that the findings exist.
     //
@@ -6562,7 +6499,6 @@ async function labRefresh() {
   if (!running && !lab.detailLoaded) {
     lab.detailLoaded = true;
     await labDetail();
-    labLinks();
     labBoard();
   }
 }
@@ -6630,7 +6566,6 @@ async function labBoot() {
   labLegend();
   await labRefresh();
   await labDetail();
-  labLinks();
   await labRuns();
   // Last, with everything fetched. Boot draws the board inside labRefresh
   // before labDetail has run, so the failure list would be empty on the first
