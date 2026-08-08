@@ -374,6 +374,21 @@ input:focus{outline:none;border-color:var(--vs-focus)}
 /* A provider the chosen mode cannot reach. Visible, so the reader can see the
    full set and what it costs to get at the rest, and unusable, so the pair on
    screen is always one the bench can actually run. */
+/* The stage's purpose, on the band. Normal weight and case against the
+   heading's own, so it reads as a sentence beside a label rather than as more
+   heading. */
+.stage>summary .stage-purpose{display:block;width:100%;margin-top:3px;
+  font-size:11px;font-weight:400;letter-spacing:0;text-transform:none;
+  opacity:.82;line-height:1.4}
+
+/* A section's purpose, under its title. Same job one level up. */
+.block-purpose{margin:-2px 0 12px;font-size:11px;line-height:1.5;color:var(--fg2);
+  max-width:96ch}
+.block-purpose code{color:var(--vs-lightblue)}
+
+/* The header's second line: what the choice below actually is. */
+.runmode-sub-t{font-size:11px;color:rgba(255,255,255,.82);font-weight:500}
+
 .envtab-off{opacity:.32;cursor:not-allowed}
 .envtab-off:hover{background:none}
 
@@ -1502,7 +1517,8 @@ tr.colhead th.h-city{color:var(--c)}
     <section class="block runmode-block" id="runmode-block">
       <div class="runmode">
         <div class="runmode-head">
-          <span class="runmode-t">How this bench runs</span>
+          <span class="runmode-t">Run options</span>
+          <span class="runmode-sub-t">where the work happens, and who drives it</span>
           <span class="runmode-badge" id="runmode-badge">LOCAL · MANUAL</span>
         </div>
 
@@ -1586,6 +1602,12 @@ tr.colhead th.h-city{color:var(--c)}
 
     <section class="block environment-block">
       <h2 class="block-title">Environment</h2>
+      <p class="block-purpose">Choose where the test bench deploys. The mode and the
+        provider tab together decide what the commands below act on — and they are the
+        same pair that names a lifecycle profile, so <code>emulated + openstack</code>
+        is <code>openstack-emulated</code> and <code>Kind</code> is <code>kind</code>.
+        Credentials here stay on this machine; CI uses the repository's own
+        secrets.</p>
 
       <!-- The mode, inside the Environment section rather than floating above
            it. It is the first choice made about an environment, so it belongs
@@ -2450,7 +2472,8 @@ function renderActionsPanel() {
   // points a repository at this bench. It is not where runs are watched and it
   // is not what a run is called — "GitHub Actions" alone had people looking
   // here for results that live in the rail and in the lifecycle card.
-  renderActionsCard("github-actions-gitops", "actions-block", "GitHub Action set up");
+  renderActionsCard("github-actions-gitops", "actions-block",
+    "Choose the openCenter CLI repository to run this bench on GitHub Actions");
 }
 
 function renderActionsCard(stageID, hostID, title) {
@@ -4712,13 +4735,25 @@ function renderCommands() {
     block.addEventListener("toggle", () => { app.open[stage] = block.open; });
 
     const summary = el("summary");
-    summary.append(document.createTextNode(stage));
+    summary.append(document.createTextNode(STAGE_NAMES[stage] || stage));
     // A stage the binary did not declare says so. Someone reading this page
     // should be able to tell the CLI's own structure from ours.
     if (inStage.some((command) => command.experimental)) {
       summary.append(el("span", "exp", "EXPERIMENTAL"));
     }
     summary.append(el("span", "n", inStage.length));
+
+    // What this stage is for, on the band itself.
+    //
+    // It was in the rail only, which means it was visible while choosing a
+    // stage and gone the moment you arrived at one. A reader scrolling the
+    // tables — which is how the tables are actually read — met eleven headings
+    // that were single words. The rail already carries the text; this is the
+    // same sentence, where the work is.
+    const purpose = STAGE_HELP[stage];
+    if (purpose && purpose.do) {
+      summary.append(el("span", "stage-purpose", purpose.do));
+    }
     block.append(summary);
 
     // Prerequisites gets its own shape.
