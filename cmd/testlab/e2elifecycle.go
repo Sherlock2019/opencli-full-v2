@@ -323,6 +323,10 @@ func e2eArtifacts(root string) []map[string]string {
 
 // runFailure is one finding, as a row in the runs table draws it.
 type runFailure struct {
+	// Phase is where it broke. Carried separately from the command because
+	// "where" and "what" are different questions, and a finding with no
+	// command of its own — a cleanup check, say — still has a location.
+	Phase    string `json:"phase"`
 	Command  string `json:"command"`
 	Expected string `json:"expected,omitempty"`
 	Actual   string `json:"actual,omitempty"`
@@ -364,6 +368,7 @@ func (l *lifecycle) handleRuns(w http.ResponseWriter, r *http.Request) {
 					name = string(finding.Phase)
 				}
 				item.Failures = append(item.Failures, runFailure{
+					Phase:    string(finding.Phase),
 					Command:  name,
 					Expected: finding.Expected,
 					Actual:   finding.Actual,

@@ -928,6 +928,14 @@ body[data-runmode="local"] #actions-block{display:none}
 .e2e-dfx-runs a{color:#5AA9FF;text-decoration:none;margin-right:2px}
 .e2e-dfx-runs a:hover{text-decoration:underline}
 .e2e-dfx-n{font-weight:800;white-space:nowrap}
+.e2e-dfx-where{white-space:nowrap;vertical-align:top}
+.e2e-dfx-stage{font-weight:700;font-size:11.5px;color:var(--fg1)}
+.e2e-dfx-phase{font-size:10.5px;color:var(--fg3);font-family:var(--mono,ui-monospace,monospace)}
+.e2e-dfx-why{vertical-align:top;font-size:11px;max-width:280px}
+.e2e-dfx-cat{display:inline-block;margin-top:4px;font-size:10px;font-weight:700;
+  letter-spacing:.04em;text-transform:uppercase;color:var(--fg3)}
+.e2e-dfx.soft .e2e-dfx-cat{color:#FFD60A}
+.e2e-dfx-when{white-space:nowrap;font-size:11px;vertical-align:top}
 .e2e-dfx-div td{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
   color:var(--fg3);padding-top:14px;border-bottom:1px solid rgba(255,255,255,.12)}
 .e2e-rowf{margin-top:4px;padding-left:8px;border-left:2px solid rgba(255,69,58,.5)}
@@ -6434,6 +6442,39 @@ function labTriage() {
 // carries every finding — a second endpoint would be a second thing to keep in
 // step with the first.
 
+// labWhere turns a phase id into a place a developer can go and look.
+//
+// "render-preview" alone is a string; "5 Generate · render-preview" says which
+// stage of the lifecycle it is, which is the difference between knowing the
+// name of a failure and knowing where it happened.
+function labWhere(phaseID) {
+  if (!phaseID) return { stage: "", phase: "", label: "(no phase recorded)" };
+  for (const stage of (lab.data && lab.data.stages) || []) {
+    for (const phase of stage.phases || []) {
+      if (phase.id !== phaseID) continue;
+      return {
+        stage: stage.number + " " + stage.name,
+        phase: phase.number + " " + phaseID,
+        label: stage.number + " " + stage.name + " · " + phaseID,
+      };
+    }
+  }
+  return { stage: "", phase: phaseID, label: phaseID };
+}
+
+// labRunWhen reads the clock out of a run id.
+//
+// A run id is e2e-YYYYMMDD-HHMMSS, so the id already says when — but only to
+// somebody willing to parse fifteen digits. "08 Aug 09:15" does not need that.
+function labRunWhen(id) {
+  const parts = String(id || "").match(/(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/);
+  if (!parts) return String(id || "");
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(parts[2]) - 1] || parts[2];
+  return parts[3] + " " + month + " " + parts[4] + ":" + parts[5];
+}
+
 // labDefectKey is what makes two findings the same problem.
 //
 // Run ids, probe numbers and the path to the binary differ on every run and say
@@ -6472,9 +6513,19 @@ function labDefects(runs) {
       group.runs.push(run);
     }
   }
+  // Newest first. The runs list is ordered by verdict, not by time, so first
+  // and last seen have to be taken from the clock — and a run id is
+  // e2e-YYYYMMDD-HHMMSS, so sorting the text sorts the time.
+  for (const group of groups.values()) {
+    group.runs.sort((a, b) => String(b.id).localeCompare(String(a.id)));
+  }
 
+  // Three questions, in the order a developer asks them: where do I look, what
+  // exactly broke, and what is likely behind it. Seen and profiles come last —
+  // they say how much to care, once the first three are answered.
   const head = labEl("tr");
-  for (const title of ["What is broken", "Seen", "Profiles", "Category", "Newest run"]) {
+  for (const title of ["Where", "What — the command that failed",
+                       "Why — likely cause", "Seen", "When", "Profiles"]) {
     head.append(labEl("th", null, title));
   }
   table.append(head);
@@ -6482,7 +6533,7 @@ function labDefects(runs) {
   if (!groups.size) {
     const empty = labEl("tr");
     const cell = labEl("td", "muted", "No run has reported a problem yet.");
-    cell.colSpan = 5;
+    cell.colSpan = 6;
     empty.append(cell);
     table.append(empty);
     return;
@@ -6503,15 +6554,21 @@ function labDefects(runs) {
       const divider = labEl("tr", "e2e-dfx-div");
       const cell = labEl("td", null, "not openCenter's fault — "
         + ordered.filter((g) => LAB_NOT_OURS[g.finding.category]).length + " item(s)");
-      cell.colSpan = 5;
+      cell.colSpan = 6;
       divider.append(cell);
       table.append(divider);
     }
 
     const row = labEl("tr", notOurs ? "e2e-dfx soft" : "e2e-dfx");
 
-    // The command and what it did, in one cell, because "what is broken" is
-    // one answer rather than two columns a reader has to join up.
+    // 1 — WHERE. The stage and phase, so there is somewhere to go and look.
+    const where = labEl("td", "e2e-dfx-where");
+    const place = labWhere(group.finding.phase);
+    where.append(labEl("div", "e2e-dfx-stage", place.stage || "—"));
+    if (place.phase) where.append(labEl("div", "e2e-dfx-phase", place.phase));
+    row.append(where);
+
+    // 2 — WHAT. The command, and what it did instead of what was wanted.
     const what = labEl("td");
     const fold = labEl("details", "e2e-dfx-fold");
     const summary = labEl("summary");
@@ -6531,9 +6588,10 @@ function labDefects(runs) {
     }
     fold.append(said);
 
-    // Where it happened, so "29 times" can be checked rather than believed.
-    const where = labEl("div", "e2e-dfx-runs");
-    where.append(labEl("b", null, "seen in: "));
+    // Every run it happened in, so "29 times" can be checked rather than
+    // believed. Each one loads that run.
+    const seenIn = labEl("div", "e2e-dfx-runs");
+    seenIn.append(labEl("b", null, "seen in: "));
     for (const run of group.runs.slice(0, 12)) {
       const link = labEl("a", null, run.id);
       link.href = "#";
@@ -6546,20 +6604,35 @@ function labDefects(runs) {
         labLinks();
         labBoard();
       });
-      where.append(link);
-      where.append(document.createTextNode("  "));
+      seenIn.append(link);
+      seenIn.append(document.createTextNode("  "));
     }
     if (group.runs.length > 12) {
-      where.append(labEl("span", "muted", "and " + (group.runs.length - 12) + " more"));
+      seenIn.append(labEl("span", "muted", "and " + (group.runs.length - 12) + " more"));
     }
-    fold.append(where);
+    fold.append(seenIn);
     what.append(fold);
     row.append(what);
 
+    // 3 — WHY. The cause the bench worked out, and whose fault it makes it.
+    const why = labEl("td", "e2e-dfx-why");
+    why.append(labEl("div", null, group.finding.cause || "no cause recorded"));
+    why.append(labEl("span", "e2e-dfx-cat", group.finding.category || "Unknown"));
+    row.append(why);
+
     row.append(labEl("td", "e2e-dfx-n", group.seen + "×"));
+
+    // 4 — WHEN. Newest and oldest, because a defect seen once yesterday and one
+    // still failing an hour ago are not the same news.
+    const when = labEl("td", "e2e-dfx-when");
+    const newest = group.runs[0], oldest = group.runs[group.runs.length - 1];
+    if (newest) when.append(labEl("div", null, labRunWhen(newest.id)));
+    if (oldest && oldest.id !== (newest || {}).id) {
+      when.append(labEl("div", "muted", "first " + labRunWhen(oldest.id)));
+    }
+    row.append(when);
+
     row.append(labEl("td", null, [...group.profiles].sort().join(", ")));
-    row.append(labEl("td", null, group.finding.category || ""));
-    row.append(labEl("td", "muted", group.runs[0] ? group.runs[0].id : ""));
     table.append(row);
   }
 }
