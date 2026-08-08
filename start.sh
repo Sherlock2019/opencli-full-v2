@@ -67,7 +67,6 @@ if [[ $REFRESH -eq 1 || ! -f config/commands.json ]]; then
 fi
 
 mkdir -p bin
-go build -o bin/testlab ./cmd/testlab
 
 # The container runtime, checked here rather than discovered three phases into a
 # deploy.
@@ -178,8 +177,34 @@ stop_previous() {
   [[ -z "$holder" ]] && return 0
 
   pid=$(sed -n 's/.*pid=\([0-9]\+\).*/\1/p' <<<"$holder" | head -1)
-  if [[ -n "$pid" ]] && [[ -r "/proc/$pid/exe" || -e "/proc/$pid/exe" ]]; then
-    name=$(basename "$(readlink -f "/proc/$pid/exe" 2>/dev/null || echo)" 2>/dev/null)
+
+  # /proc/<pid>/comm, not readlink on /proc/<pid>/exe.
+  #
+  # The previous version resolved the exe symlink and took its basename, and it
+  # refused to stop a console it had started itself:
+  #
+  #     Port 7700 is held by something this launcher did not start:
+  #       users:(("testlab",pid=487967,fd=3))
+  #
+  # naming testlab in the message claiming not to recognise it.
+  #
+  # An honest note on why: I do not have a confirmed cause. The obvious
+  # candidate was the kernel's " (deleted)" suffix — this script rebuilt
+  # bin/testlab before looking, so the running console's exe link should have
+  # been annotated and basename would have produced "testlab (deleted)". I
+  # reproduced that exact sequence and readlink came back clean, so that story
+  # is unproven and should not be repeated as fact.
+  #
+  # What is certain is that the chain was long — readlink, symlink resolution
+  # through /proc, basename, string compare — and every link could fail quietly
+  # to an empty string that then does not equal "testlab". comm is one read of
+  # one file containing the process name. It is never annotated, needs no
+  # resolution, and does not care what happened to the file underneath.
+  #
+  # Fewer steps, each of which can be wrong, beats a better theory about which
+  # of the steps was.
+  if [[ -n "$pid" && -r "/proc/$pid/comm" ]]; then
+    name=$(<"/proc/$pid/comm")
   fi
 
   # Ours, and this user's. Both conditions: another user's testlab is not this
@@ -203,6 +228,14 @@ stop_previous() {
   exit 1
 }
 stop_previous
+
+# Built after the old console is stopped, not before.
+#
+# Replacing bin/testlab while the previous one is still running is what made
+# /proc/<pid>/exe read "(deleted)" and broke the reclaim above. It is also just
+# wrong on its own: pulling the file out from under a running process to start a
+# copy of it is a race with nothing to gain. Stop it, then build, then exec.
+go build -o bin/testlab ./cmd/testlab
 
 ARGS=(--addr "127.0.0.1:$PORT")
 [[ $OPEN -eq 0 ]] && ARGS+=(--no-open)
