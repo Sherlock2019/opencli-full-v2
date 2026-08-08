@@ -155,23 +155,52 @@ fi
 # Only this program, only this port, only this user. Anything else listening
 # here belongs to someone else and is reported rather than killed.
 stop_previous() {
-  local holder pids
-  pids=$(pgrep -u "$(id -u)" -f "bin/testlab --addr 127.0.0.1:$PORT" 2>/dev/null || true)
-  for pid in $pids; do
-    echo "stopping the previous console on $PORT (pid $pid)"
-    kill "$pid" 2>/dev/null
-  done
-  [[ -n "$pids" ]] && sleep 1
+  local holder pid name
 
-  # Anything still holding it is not ours.
+  # Ask who holds the port, then ask what that process is — rather than
+  # guessing at the command line it was started with.
+  #
+  # It used to pgrep for the exact string "bin/testlab --addr 127.0.0.1:$PORT",
+  # which only matches a console this script started itself. Start the same
+  # binary any other way — `./bin/testlab`, or under nohup, which is how it gets
+  # restarted after a rebuild — and the pattern misses. The launcher then found
+  # its own program on its own port, did not recognise it, and reported:
+  #
+  #     Port 7700 is held by something this launcher did not start:
+  #       users:(("testlab",pid=468616,fd=3))
+  #
+  # naming testlab in the very message claiming not to know what it was. The
+  # advice was to move to another port, which leaves the old console serving a
+  # stale page on the one the reader has open.
+  #
+  # Identity comes from the executable now, not from how it was invoked.
   holder=$(ss -ltnp 2>/dev/null | awk -v p=":$PORT" '$4 ~ p"$"' | head -1)
-  if [[ -n "$holder" ]]; then
-    echo >&2
-    echo "Port $PORT is held by something this launcher did not start:" >&2
-    echo "  $holder" >&2
-    echo "Use --port to listen somewhere else." >&2
-    exit 1
+  [[ -z "$holder" ]] && return 0
+
+  pid=$(sed -n 's/.*pid=\([0-9]\+\).*/\1/p' <<<"$holder" | head -1)
+  if [[ -n "$pid" ]] && [[ -r "/proc/$pid/exe" || -e "/proc/$pid/exe" ]]; then
+    name=$(basename "$(readlink -f "/proc/$pid/exe" 2>/dev/null || echo)" 2>/dev/null)
   fi
+
+  # Ours, and this user's. Both conditions: another user's testlab is not this
+  # launcher's to kill, however it was started.
+  if [[ "$name" == "testlab" && "$(stat -c %u "/proc/$pid" 2>/dev/null)" == "$(id -u)" ]]; then
+    echo "stopping the console already on $PORT (pid $pid)"
+    kill "$pid" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      ss -ltn 2>/dev/null | awk -v p=":$PORT" '$4 ~ p"$"' | grep -q . || return 0
+      sleep 0.3
+    done
+    kill -9 "$pid" 2>/dev/null
+    sleep 0.5
+    ss -ltn 2>/dev/null | awk -v p=":$PORT" '$4 ~ p"$"' | grep -q . || return 0
+  fi
+
+  echo >&2
+  echo "Port $PORT is held by something this launcher did not start:" >&2
+  echo "  $holder" >&2
+  echo "Use --port to listen somewhere else." >&2
+  exit 1
 }
 stop_previous
 
