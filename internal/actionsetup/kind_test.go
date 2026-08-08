@@ -159,7 +159,7 @@ func TestEvidenceAlwaysUploads(t *testing.T) {
 		t.Fatalf("read action.yml: %v", err)
 	}
 	yml := string(action)
-	upload := strings.Index(yml, "uses: actions/upload-artifact@v4")
+	upload := strings.Index(yml, "uses: actions/upload-artifact@v7")
 	if upload < 0 {
 		t.Fatal("nothing is uploaded, so a run leaves no evidence")
 	}
@@ -217,7 +217,7 @@ func TestPrivateKeysAreNeverUploaded(t *testing.T) {
 	rendered := string(Workflow(Options{Kind: KindE2E, E2E: E2EOptions{
 		Nightly: "kind", RealEnvironment: "e2e-real-provider",
 	}}))
-	if strings.Contains(rendered, "actions/upload-artifact@v4") {
+	if strings.Contains(rendered, "actions/upload-artifact@v7") {
 		t.Errorf("the workflow uploads evidence itself, which means guessing "+
 			"where the action keeps its run directory:\n%s", rendered)
 	}
@@ -228,7 +228,7 @@ func TestPrivateKeysAreNeverUploaded(t *testing.T) {
 		t.Fatalf("read action.yml: %v", err)
 	}
 	yml := string(action)
-	if !strings.Contains(yml, "actions/upload-artifact@v4") {
+	if !strings.Contains(yml, "actions/upload-artifact@v7") {
 		t.Fatal("the action uploads nothing, so there is no evidence at all")
 	}
 	for _, pattern := range secretPaths {

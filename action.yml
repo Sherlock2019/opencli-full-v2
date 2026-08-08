@@ -266,7 +266,7 @@ runs:
         echo "staged $(find "${destination}" -type f | wc -l) file(s) from the action"
 
     - name: Set up Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v7
       with:
         go-version-file: .opencenter-test-bench/go.mod
         cache: true
@@ -352,12 +352,25 @@ runs:
     # restore-keys makes it cumulative — each run saves under a key containing
     # its own run id, and the next run restores the newest matching prefix. A
     # single fixed key would be written once and never updated.
+    #
+    # The profile is in the key because a matrix runs four jobs at once and a
+    # cache key can only be reserved by one of them. Without it every run logged
+    #
+    #   Failed to save: Unable to reserve cache with key
+    #   opencli-bench-invocations-<repo>-<run id>, another job may be
+    #   creating this cache.
+    #
+    # on three of the four, so three quarters of the invocations were dropped and
+    # the ledger — whose entire job is to count how often this action is called —
+    # undercounted by a factor of four. It was reported as a warning and it was
+    # not one: the number it produces was wrong.
     - name: Restore the invocation ledger
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: .opencenter-test-bench/artifacts/invocations.jsonl
-        key: opencli-bench-invocations-${{ github.repository }}-${{ github.run_id }}
+        key: opencli-bench-invocations-${{ github.repository }}-${{ inputs.profile }}-${{ github.run_id }}
         restore-keys: |
+          opencli-bench-invocations-${{ github.repository }}-${{ inputs.profile }}-
           opencli-bench-invocations-${{ github.repository }}-
           opencli-bench-invocations-
 
@@ -377,7 +390,7 @@ runs:
         fi
 
     - name: Checkout the openCenter CLI
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: ${{ steps.cli.outputs.slug }}
         ref: ${{ inputs.opencenter_cli_ref }}
@@ -396,7 +409,7 @@ runs:
     # Ordered after the bench is already built, so switching the toolchain
     # underneath costs nothing — everything later runs the compiled binary.
     - name: Set up Go for the CLI
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v7
       with:
         go-version-file: .opencenter-cli/go.mod
         cache: true
@@ -444,7 +457,7 @@ runs:
     # the composite action that replaced it did not.
     - name: Set up mise
       if: inputs.mode == 'lifecycle'
-      uses: jdx/mise-action@v2
+      uses: jdx/mise-action@v4
       with:
         install: true
         cache: true
@@ -757,14 +770,14 @@ runs:
     # count would be wrong if only passing ones were kept.
     - name: Save the invocation ledger
       if: always()
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v6
       with:
         path: .opencenter-test-bench/artifacts/invocations.jsonl
-        key: opencli-bench-invocations-${{ github.repository }}-${{ github.run_id }}
+        key: opencli-bench-invocations-${{ github.repository }}-${{ inputs.profile }}-${{ github.run_id }}
 
     - name: Upload the evidence
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: opencenter-test-bench-${{ inputs.profile }}-${{ github.run_id }}
         path: |

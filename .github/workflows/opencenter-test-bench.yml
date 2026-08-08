@@ -127,10 +127,10 @@ jobs:
 
     steps:
       - name: Checkout Test Bench
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -160,7 +160,7 @@ jobs:
       # job. restore-keys makes it cumulative: each run saves under its own run
       # id and the next restores the newest matching prefix.
       - name: Restore the invocation ledger
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: artifacts/invocations.jsonl
           key: opencli-bench-invocations-${{ github.repository }}-${{ github.run_id }}
@@ -254,7 +254,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout the openCenter CLI
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ steps.inputs.outputs.cli_repository }}
           ref: ${{ steps.inputs.outputs.cli_ref }}
@@ -272,7 +272,7 @@ jobs:
       # bench's compiler fails at "go.mod requires go >= 1.26.4", which names the
       # CLI's file and so reads as the CLI's fault rather than the harness's.
       - name: Set up Go for the CLI
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: target/openCenter-cli/go.mod
           cache: true
@@ -570,14 +570,14 @@ jobs:
       # would be wrong if only passing ones were kept.
       - name: Save the invocation ledger
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: artifacts/invocations.jsonl
           key: opencli-bench-invocations-${{ github.repository }}-${{ github.run_id }}
 
       - name: Upload the evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: opencenter-test-bench-${{ github.run_id }}
           path: |

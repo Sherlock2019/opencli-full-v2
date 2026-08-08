@@ -419,7 +419,7 @@ func e2eWorkflow(o Options) []byte {
 		b.WriteString(fmt.Sprintf("    timeout-minutes: %d\n", e.timeout()*2))
 		b.WriteString("    environment: " + environment + "\n")
 		b.WriteString("    steps:\n")
-		b.WriteString("      - uses: actions/checkout@v4\n\n")
+		b.WriteString("      - uses: actions/checkout@v7\n\n")
 		b.WriteString("      # Secrets reach the process through the environment and never\n")
 		b.WriteString("      # through a command line: an argument is visible in the process\n")
 		b.WriteString("      # table and in the step's own echoed command, and the bench\n")
@@ -478,7 +478,7 @@ func e2eWorkflow(o Options) []byte {
 // existing pattern rather than inventing a second one.
 func e2eSteps(b *strings.Builder, e E2EOptions, profile string) {
 	b.WriteString("      # The repository under test, at the commit that triggered this run.\n")
-	b.WriteString("      - uses: actions/checkout@v4\n\n")
+	b.WriteString("      - uses: actions/checkout@v7\n\n")
 	b.WriteString("      - uses: " + e.action() + "\n")
 	b.WriteString("        with:\n")
 	b.WriteString("          mode: lifecycle\n")
