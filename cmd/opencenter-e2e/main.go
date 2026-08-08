@@ -136,21 +136,30 @@ func run() error {
 		return listPhases()
 	case "plan":
 		return plan(opts)
+	// The third argument is whether the phases named by --only-phase run again
+	// even though an earlier execution already recorded a result for them.
+	//
+	// run     no  — nothing has run yet
+	// resume  no  — "carry on from where you stopped" is the whole meaning
+	// phase   YES — naming a phase is asking for it, again
+	// diagnose YES — collecting diagnostics twice is free and the point
+	// cleanup YES — this is the verb for "that run left something; remove it",
+	//               and it is the one that was silently doing nothing
 	case "run":
-		return execute(opts, false)
+		return execute(opts, false, false)
 	case "resume":
-		return execute(opts, true)
+		return execute(opts, true, false)
 	case "phase":
 		if len(opts.only) == 0 {
 			return fmt.Errorf("e2e phase needs --only-phase")
 		}
-		return execute(opts, true)
+		return execute(opts, true, true)
 	case "diagnose":
 		opts.only = stringList{string(e2e.PhaseDiagnostics)}
-		return execute(opts, true)
+		return execute(opts, true, true)
 	case "cleanup":
 		opts.only = stringList{string(e2e.PhaseDestroy), string(e2e.PhaseVerifyCleanup)}
-		return execute(opts, true)
+		return execute(opts, true, true)
 	}
 	return fmt.Errorf("unknown action %q. Try: plan, run, resume, phase, diagnose, cleanup, profiles, phases", action)
 }
@@ -266,7 +275,7 @@ func selection(opts options, profile e2e.Profile) e2e.Selection {
 	return e2e.Selection{From: e2e.ID(opts.from), To: e2e.ID(opts.to), Only: only, Skip: skip}
 }
 
-func execute(opts options, resuming bool) error {
+func execute(opts options, resuming, rerunsNamedPhases bool) error {
 	profile, err := e2e.FindProfile(opts.profile)
 	if err != nil {
 		return err
@@ -340,9 +349,25 @@ func execute(opts options, resuming bool) error {
 		fmt.Println("  FAIL. This run cannot reach PASS by any route.")
 	}
 
+	// A phase named with --only-phase runs again, whatever an earlier execution
+	// recorded for it. See Engine.Rerun: `e2e phase --only-phase destroy` used
+	// to print destroy's stored "blocked" and do nothing, which is also what the
+	// Reproduce line on every finding does.
+	//
+	// Only for the phase-shaped verbs. `resume` also carries --only-phase
+	// occasionally, but its meaning there is "carry on, and limit yourself to
+	// these" — repeating a finished build under it would be wrong.
+	rerun := map[e2e.ID]bool{}
+	if rerunsNamedPhases {
+		for _, id := range opts.only {
+			rerun[e2e.ID(id)] = true
+		}
+	}
+
 	engine := &e2e.Engine{
 		Run: record, Profile: profile, Redactor: redactor, Out: os.Stdout,
 		Bodies: bodies, CLIRepo: opts.cliRepo, MisePath: findMise(),
+		Rerun: rerun,
 	}
 	engine.SetStart(time.Now())
 	if record.CLIBinary != "" {

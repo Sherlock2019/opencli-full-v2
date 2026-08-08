@@ -63,6 +63,15 @@ type Engine struct {
 	// phase 5. Zero means the configuration's own default is left alone.
 	APIServerPort int
 
+	// Rerun names phases that must run even though a previous execution already
+	// recorded a result for them.
+	//
+	// Set by `e2e phase`, which exists to run a named phase again. Empty for
+	// `run` and for `resume`, where an earlier result is exactly the thing that
+	// should be honoured — a resume that repeated the phases it had already
+	// finished would rebuild the CLI and redeploy the cluster.
+	Rerun map[ID]bool
+
 	// startedAt separates this execution's phase results from those a previous
 	// one left behind, which is how a resume knows what it may skip.
 	startedAt time.Time
@@ -416,7 +425,27 @@ func (g *Engine) Execute(ctx context.Context, selected []ID) error {
 
 // resumed reports whether this phase's state came from a previous run rather
 // than from this one.
+//
+// A phase the caller named is never treated as resumed. `e2e phase --only-phase
+// destroy` did nothing at all: destroy had a recorded state from the failed run,
+// so the engine printed
+//
+//	destroy   blocked (from the earlier run)
+//
+// and moved on, leaving the two resources exactly where they were. That is the
+// right behaviour for `resume`, which means "carry on from where you stopped",
+// and the opposite of what `phase` means — somebody naming a phase is naming it
+// because they want it run again, usually having just installed the tool that
+// blocked it the first time.
+//
+// It is also the command printed as the Reproduce line on every finding this
+// bench produces. A reproduce line that replays a stored verdict instead of
+// reproducing anything is worse than none: it agrees with the report, which
+// reads as confirmation.
 func (g *Engine) resumed(id ID) bool {
+	if g.Rerun[id] {
+		return false
+	}
 	result := g.Run.Result(id)
 	return result != nil && !result.Started.IsZero() && result.Started.Before(g.startedAt)
 }
