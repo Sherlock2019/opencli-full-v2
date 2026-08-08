@@ -43,6 +43,18 @@ inputs:
     description: commands (default) or lifecycle
     required: false
     default: commands
+  # Lifecycle phases to leave out, comma-separated. Ignored in commands mode.
+  #
+  # Written by the console when somebody chooses stages under "What to test".
+  # Empty is the whole lifecycle, which is what it should stay for anything
+  # judging a build: every phase left out is a question the run stops asking.
+  skip_phases:
+    description: >-
+      Comma-separated lifecycle phases to skip, for example
+      kubernetes-health,platform-health. Empty runs all of them. Required
+      phases refuse to be skipped whatever is named here.
+    required: false
+    default: ""
   # Which combination the lifecycle runs. Ignored in commands mode.
   profile:
     description: >-
@@ -564,13 +576,31 @@ runs:
         if [[ "${{ inputs.approve_live }}" == "true" ]]; then
           approve="--approve-live"
         fi
+
+        # Stages left out in the console, one --skip-phase each.
+        #
+        # Announced rather than applied quietly: a run that covers fifteen
+        # phases of twenty-one and reports itself as a lifecycle run is the kind
+        # of thing somebody finds a month later while asking why CI missed
+        # something. The required phases refuse to be skipped whatever arrives
+        # here — the engine decides that, not this list.
+        skips=()
+        if [[ -n "${{ inputs.skip_phases }}" ]]; then
+          IFS=',' read -ra wanted <<< "${{ inputs.skip_phases }}"
+          for phase in "${wanted[@]}"; do
+            phase="$(echo "${phase}" | tr -d '[:space:]')"
+            [[ -n "${phase}" ]] && skips+=(--skip-phase "${phase}")
+          done
+          echo "::notice::This lifecycle run skips: ${{ inputs.skip_phases }}. It proves less than a full run."
+        fi
+
         ./bin/opencenter-e2e e2e run \
           --profile "${{ inputs.profile }}" \
           --execution-channel github-actions \
           --cli-repo "${OPENCENTER_CLI}" \
           --destroy-after-test="${{ inputs.destroy_after_test }}" \
           --timeout "${{ inputs.timeout }}" \
-          --report-dir artifacts ${approve}
+          --report-dir artifacts ${approve} "${skips[@]}"
         echo "exit=$?" >> "$GITHUB_OUTPUT"
 
     # Runs after a lifecycle however it ended, and especially when it failed: a

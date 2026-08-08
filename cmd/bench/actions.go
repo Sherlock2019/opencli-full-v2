@@ -111,6 +111,21 @@ const actionsUsage = `bench actions <subcommand> [--kind=test-bench|opencenter-e
   Exit codes: 0 ok · 2 configuration · 4 approval missing · 5 git · 6 pull request
 `
 
+// splitList turns "a, b ,c" into three entries, dropping the empties.
+//
+// Its own function because an empty variable must produce no entries rather
+// than one empty one: a lone "" reaching the workflow would render a skip_phases
+// line saying nothing was skipped, which reads as a shortened run.
+func splitList(value string) []string {
+	var out []string
+	for _, part := range strings.Split(value, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
 // actionsOptions builds the render options from the environment.
 func actionsOptions() actionsetup.Options {
 	// An unreadable kind is not defaulted away — see ParseKind. The error is
@@ -132,6 +147,7 @@ func actionsOptions() actionsetup.Options {
 			TimeoutMinutes:   timeout,
 			RealEnvironment:  strings.TrimSpace(os.Getenv(actionsetup.EnvE2EEnvironment)),
 			DestroyAfterTest: yes(os.Getenv(actionsetup.EnvE2EDestroy)),
+			SkipPhases:       splitList(os.Getenv(actionsetup.EnvE2ESkipPhases)),
 		},
 		Action: strings.TrimSpace(os.Getenv(actionsetup.EnvAction)),
 		// The workflow names the repository only when the operator gave one AND

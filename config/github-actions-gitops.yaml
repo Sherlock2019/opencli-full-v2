@@ -186,6 +186,10 @@ stage:
             Paste the URL you clone with — https://, git@, or just owner/name.
             Leave it blank to print a workflow that tests whichever repository
             you drop it into. Fill it in to have step 2 install it for you.
+        # Set by the console from "What to test", never typed — see the note on
+        # the install step below.
+        - env: OPENCLI_E2E_SKIP_PHASES
+          label: Lifecycle phases to skip
         - env: OPENCLI_ACTIONS_SSH_KEY
           label: SSH deploy key (recommended)
           kind: secret
@@ -271,6 +275,12 @@ stage:
         # once, so declaring them here adds no second copy on the page.
         - env: OPENCLI_ACTIONS_REPOSITORY
           label: Your GitHub repository
+        # Set by the console from "What to test", never typed. Declared so
+        # inputEnv() lets it through; not listed in the panel's field list, so
+        # it renders no box — a comma-separated phase list is not something to
+        # ask somebody to spell.
+        - env: OPENCLI_E2E_SKIP_PHASES
+          label: Lifecycle phases to skip
         - env: OPENCLI_ACTIONS_SSH_KEY
           label: SSH deploy key
           kind: secret

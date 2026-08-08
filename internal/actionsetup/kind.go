@@ -47,6 +47,7 @@ const (
 	EnvE2ETimeout     = "OPENCLI_E2E_TIMEOUT_MINUTES"
 	EnvE2EEnvironment = "OPENCLI_E2E_REAL_ENVIRONMENT"
 	EnvE2EDestroy     = "OPENCLI_E2E_DESTROY_AFTER_TEST"
+	EnvE2ESkipPhases  = "OPENCLI_E2E_SKIP_PHASES"
 )
 
 // ParseKind turns a string into a kind, refusing anything that is not one.
@@ -155,6 +156,16 @@ type E2EOptions struct {
 
 	// DestroyAfterTest is the default for the dispatch input.
 	DestroyAfterTest bool
+
+	// SkipPhases are the lifecycle phases this workflow leaves out, chosen in
+	// the console under "What to test".
+	//
+	// Carried into the workflow rather than left as a local preference, because
+	// a scope that only applies on somebody's laptop is not a scope: the two
+	// would disagree about what "the run" means, and CI is the answer people
+	// quote. The required phases refuse to be skipped whatever arrives here —
+	// the engine enforces that, not this list.
+	SkipPhases []string
 
 	// RealEnvironment is the GitHub Environment that gates the real-provider
 	// jobs. Empty omits those jobs completely: a real-provider job with no
@@ -467,6 +478,7 @@ func e2eWorkflow(o Options) []byte {
 		b.WriteString("          profile: \"${{ inputs.profile }}\"\n")
 		b.WriteString("          approve_live: \"true\"\n")
 		b.WriteString("          destroy_after_test: \"true\"\n")
+		e.writeSkip(&b)
 		if repo := e.cliRepo(); repo != "" {
 			b.WriteString("          opencenter_cli_repository: " + repo + "\n")
 		}
@@ -514,12 +526,34 @@ func e2eSteps(b *strings.Builder, e E2EOptions, profile string) {
 	b.WriteString("        with:\n")
 	b.WriteString("          mode: lifecycle\n")
 	b.WriteString("          profile: " + profile + "\n")
+	e.writeSkip(b)
 	// Blank means "whoever called me" — the zero-configuration case, and the
 	// one that makes this usable from any repository. Naming a repository pins
 	// CI to a fixed ref, so every run would test the same old commit.
 	if repo := e.cliRepo(); repo != "" {
 		b.WriteString("          opencenter_cli_repository: " + repo + "\n")
 	}
+}
+
+// writeSkip names the phases this workflow leaves out, and says so in the file.
+//
+// A comment, because a workflow that quietly runs fifteen phases of twenty-one
+// is the kind of thing somebody discovers a month later while wondering why CI
+// never caught something. The line is omitted entirely when nothing is skipped,
+// so the common file has nothing extra in it.
+func (e E2EOptions) writeSkip(b *strings.Builder) {
+	var phases []string
+	for _, phase := range e.SkipPhases {
+		if trimmed := strings.TrimSpace(phase); trimmed != "" {
+			phases = append(phases, trimmed)
+		}
+	}
+	if len(phases) == 0 {
+		return
+	}
+	b.WriteString("          # Chosen in the console under \"What to test\". This run is\n")
+	b.WriteString("          # deliberately shorter than the full lifecycle and proves less.\n")
+	b.WriteString("          skip_phases: \"" + strings.Join(phases, ",") + "\"\n")
 }
 
 // secretPaths are the parts of a run's workspace that must never be uploaded.

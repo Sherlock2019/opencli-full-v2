@@ -847,7 +847,10 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .runmode-sub{margin-top:9px;padding:9px 0 0 12px;border-left:2px solid var(--line,#2a2a2e)}
 .runmode-sub-l{display:block;font-size:10px;font-weight:800;letter-spacing:.09em;
   text-transform:uppercase;color:var(--fg2);margin-bottom:7px}
-body[data-runmode="github"] .runmode-sub{display:none}
+/* "Local test mode" is the only sub-panel that is about the local half. What to
+   test is about the run itself and applies to both, so it is exempt: hiding it
+   under GitHub asked somebody to choose a scope they could not see. */
+body[data-runmode="github"] .runmode-sub:not(#runmode-scope){display:none}
 
 /* The Actions panel belongs to one of the two modes, so it appears in one of
    them. In Local it is a screen of repository fields, tokens and a workflow
@@ -932,6 +935,11 @@ body[data-runmode="local"] #actions-block{display:none}
 .tsum-dfx-src{color:var(--fg2)}
 .tsum-dfx-n{font-weight:800;white-space:nowrap}
 .tsum-dfx-when{white-space:nowrap;font-size:11px}
+.tsum-dfx-res{font-size:11px;min-width:150px}
+.tsum-dfx-ci{display:block;color:#5AA9FF;text-decoration:none;font-weight:650;
+  margin-bottom:3px}
+.tsum-dfx-ci:hover{text-decoration:underline}
+.tsum-dfx-runs a{display:block}
 .tsum-dfx-runs{margin-top:5px;font-size:10.5px;line-height:1.7}
 .tsum-dfx-runs a{color:#5AA9FF;text-decoration:none;margin-right:7px}
 .tsum-dfx-runs a:hover{text-decoration:underline}
@@ -1851,7 +1859,7 @@ tr.colhead th.h-city{color:var(--c)}
             <label class="runmode-opt on" data-scope="commands">
               <input type="radio" name="runscope" value="commands" checked>
               <span class="runmode-ot">
-                <span class="runmode-on">All CLI commands</span>
+                <span class="runmode-on">CLI commands</span>
                 <span class="runmode-od">Every command the CLI advertises, on
                   every environment, checked against what the documentation
                   promises. Answers "does each command do what it says".</span>
@@ -1860,7 +1868,7 @@ tr.colhead th.h-city{color:var(--c)}
             <label class="runmode-opt" data-scope="lifecycle">
               <input type="radio" name="runscope" value="lifecycle">
               <span class="runmode-ot">
-                <span class="runmode-on">E2E lifecycle — all stages</span>
+                <span class="runmode-on">E2E lifecycle stages</span>
                 <span class="runmode-od">The twenty-one phases end to end.
                   Answers "can this build create, run and remove a
                   platform".</span>
@@ -1869,7 +1877,7 @@ tr.colhead th.h-city{color:var(--c)}
             <label class="runmode-opt" data-scope="custom">
               <input type="radio" name="runscope" value="custom">
               <span class="runmode-ot">
-                <span class="runmode-on">E2E lifecycle — chosen stages</span>
+                <span class="runmode-on">E2E lifecycle stages — chosen</span>
                 <span class="runmode-od">The same run with stages left out. For
                   retesting one part of a lifecycle you already understand, not
                   for judging a build.</span>
@@ -2983,7 +2991,13 @@ function githubActionsPanel(commands, note) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           env: app.env, command: command.id, args: command.ready,
-          inputs: Object.assign(inputsFor(command), extra ? extra() : {}),
+          // The scope travels with every actions command, so a workflow
+          // generated, previewed and installed all describe the same run. A
+          // scope that only applied on this machine would make the console and
+          // CI disagree about what "the lifecycle" means.
+          inputs: Object.assign(inputsFor(command),
+            { OPENCLI_E2E_SKIP_PHASES: scopeSkippedPhases().join(",") },
+            extra ? extra() : {}),
         }),
       });
       await streamInto(response, out);
@@ -3936,7 +3950,7 @@ function renderDefects(board) {
     let group = groups.get(key);
     if (!group) {
       group = { finding: f, seen: 0, sources: new Set(), profiles: new Set(),
-                when: when || "", order: order || "", runs: [] };
+                when: when || "", order: order || "", runs: [], ci: [] };
       groups.set(key, group);
     }
     group.seen += 1;
@@ -3944,8 +3958,10 @@ function renderDefects(board) {
     if (profile) group.profiles.add(profile);
     // The runs it happened in, so the evidence is reachable from the finding
     // rather than from a second table listing every run whether or not it is
-    // the one being read about.
-    if (run) group.runs.push(run);
+    // the one being read about. CI runs are kept apart because their link goes
+    // to GitHub and a local run's goes to a report on this machine.
+    if (run && run.id) group.runs.push(run);
+    if (run && run.url && !run.id) group.ci.push(run);
     // Newest wins. Ordered by a sortable string rather than by the words shown,
     // because "1h ago" and "08 Aug 09:15" do not compare.
     if (order && order > group.order) { group.order = order; group.when = when; }
@@ -3972,7 +3988,7 @@ function renderDefects(board) {
     const run = (runs || [])[0];
     for (const f of (run && run.failures) || []) {
       add(label, run.age || "", String(run.number || "").padStart(8, "0"), "",
-          { command: f.command, cause: f.message, category: "Product defect" });
+          { command: f.command, cause: f.message, category: "Product defect" }, run);
     }
   };
   fromCI(board && board.runs, "commands · CI");
@@ -4003,7 +4019,8 @@ function renderDefects(board) {
 
   const table = el("table", "tri-tbl tsum-dfx");
   const head = el("tr");
-  for (const title of ["Where", "What", "Why", "Found by", "Seen", "When"]) {
+  for (const title of ["Where", "What", "Why", "Found by", "Seen", "When",
+                       "Results"]) {
     head.append(el("th", null, title));
   }
   table.append(head);
@@ -4053,15 +4070,30 @@ function renderDefects(board) {
       when.append(el("div", "tsum-dfx-pf", [...group.profiles].sort().join(", ")));
     }
 
-    // The runs themselves, newest first, each linking to its own evidence.
-    // This is what the runs table used to be for; reached from the finding, it
-    // is the four runs that saw this rather than the thirty that exist.
+    row.append(when);
+
+    // Results — where to go and read it, in its own column.
+    //
+    // These were crowded into When, which put twenty-nine run ids under a date
+    // and made both unreadable. A CI finding links to its run on GitHub; a
+    // local one links to that run's own report on this machine.
+    const results = el("td", "tsum-dfx-res");
+    for (const run of group.ci || []) {
+      const link = el("a", "tsum-dfx-ci", "run #" + (run.number || "?") + " on GitHub");
+      link.href = run.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.title = [run.title, run.branch, run.outcome, run.age]
+        .filter(Boolean).join(" · ");
+      results.append(link);
+    }
+
     const runs = (group.runs || []).slice()
       .sort((a, b) => String(b.id).localeCompare(String(a.id)));
     if (runs.length) {
       const links = el("div", "tsum-dfx-runs");
-      for (const run of runs.slice(0, 6)) {
-        const link = el("a", null, String(run.id).replace(/^e2e-/, ""));
+      for (const run of runs.slice(0, 5)) {
+        const link = el("a", null, labRunWhen(run.id));
         link.title = [run.id, run.profile, run.verdict,
           run.remaining ? run.remaining + " left behind" : "nothing left behind"]
           .filter(Boolean).join(" · ");
@@ -4075,8 +4107,8 @@ function renderDefects(board) {
         }
         links.append(link);
       }
-      if (runs.length > 6) {
-        links.append(el("span", "muted", "+" + (runs.length - 6)));
+      if (runs.length > 5) {
+        links.append(el("span", "muted", "and " + (runs.length - 5) + " more"));
       }
       // A run that left something behind is the one thing about a run that the
       // finding cannot say, so it is said here.
@@ -4085,9 +4117,9 @@ function renderDefects(board) {
         links.append(el("div", "tsum-dfx-leak",
           leaked + " of these left resources behind"));
       }
-      when.append(links);
+      results.append(links);
     }
-    row.append(when);
+    row.append(results);
     table.append(row);
   };
 
@@ -4095,7 +4127,7 @@ function renderDefects(board) {
   if (theirs.length) {
     const divider = el("tr", "tsum-dfx-div");
     const cell = el("td", null, "not openCenter's fault — " + theirs.length + " item(s)");
-    cell.colSpan = 6;
+    cell.colSpan = 7;
     divider.append(cell);
     table.append(divider);
     for (const group of theirs) draw(group, true);
