@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/opencenter-cloud/opencli-testbench/internal/gitopsupdate"
 )
@@ -18,6 +19,31 @@ type Annotation struct {
 	Job     string `json:"job"`
 	Command string `json:"command"`
 	Message string `json:"message"`
+}
+
+// A finished run's annotations never change, so they are read once.
+//
+// Without this the console spent two or more requests per failed run on every
+// page render. Anonymously GitHub allows sixty an hour, so a board with five
+// red rows exhausted the budget in a handful of refreshes and then reported
+// that the token lacked access — when the real answer was that it had asked
+// the same immutable question thirty times.
+var (
+	annotationsMu    sync.Mutex
+	annotationsCache = map[int64][]Annotation{}
+)
+
+func cachedAnnotations(id int64) ([]Annotation, bool) {
+	annotationsMu.Lock()
+	defer annotationsMu.Unlock()
+	found, ok := annotationsCache[id]
+	return found, ok
+}
+
+func cacheAnnotations(id int64, found []Annotation) {
+	annotationsMu.Lock()
+	defer annotationsMu.Unlock()
+	annotationsCache[id] = found
 }
 
 // RunFailures returns the annotations a finished run left behind.
@@ -34,6 +60,9 @@ func RunFailures(ctx context.Context, config gitopsupdate.Config,
 	}
 	if limit <= 0 {
 		limit = 12
+	}
+	if found, ok := cachedAnnotations(id); ok {
+		return found, nil
 	}
 
 	base := strings.TrimSuffix(strings.TrimSpace(config.APIBase), "/")
@@ -89,7 +118,9 @@ func RunFailures(ctx context.Context, config gitopsupdate.Config,
 			})
 		}
 	}
-	return withoutRunnerNoise(failures), nil
+	kept := withoutRunnerNoise(failures)
+	cacheAnnotations(id, kept)
+	return kept, nil
 }
 
 // withoutRunnerNoise drops GitHub's own "Process completed with exit code 1".

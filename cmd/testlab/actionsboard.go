@@ -110,6 +110,7 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	asked := 0
 	for _, run := range runs {
 		entry := actionsBoardRun{
 			Number:   run.Number,
@@ -126,7 +127,11 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 		// Only a failed run has annotations, and each one costs two round
 		// trips. Asking about the green ones would double the wait to learn
 		// nothing.
-		if entry.Outcome == "failure" {
+		// The newest few only. Each uncached run costs two or more requests,
+		// and anonymously GitHub allows sixty an hour — a board that spends
+		// them on the tenth-oldest red row cannot draw the newest one.
+		if entry.Outcome == "failure" && asked < 3 {
+			asked++
 			failures, err := actionsetup.RunFailures(ctx,
 				gitopsupdate.Config{Repository: repository}, c.redactor, run.ID, 12)
 			if err == nil {

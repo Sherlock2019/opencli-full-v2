@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -118,6 +119,25 @@ func api(ctx context.Context, config gitopsupdate.Config, redactor gitopsupdate.
 	case http.StatusOK:
 		return body, nil
 	case http.StatusUnauthorized, http.StatusForbidden:
+		// Without a token GitHub allows sixty requests an hour, and answers a
+		// spent budget with the same 403 it uses for a token that cannot see
+		// the repository. Reporting only the second sends somebody to check
+		// permissions that were never the problem, so say which it is.
+		if response.Header.Get("X-RateLimit-Remaining") == "0" {
+			when := "shortly"
+			if reset := response.Header.Get("X-RateLimit-Reset"); reset != "" {
+				if seconds, err := strconv.ParseInt(reset, 10, 64); err == nil {
+					when = "at " + time.Unix(seconds, 0).Format("15:04")
+				}
+			}
+			if token == "" {
+				return nil, fmt.Errorf("GitHub's hourly limit for requests without a "+
+					"token is used up; it resets %s. Saving an Actions token in the "+
+					"credentials panel raises the limit from 60 an hour to 5000", when)
+			}
+			return nil, fmt.Errorf("GitHub's hourly request limit is used up; it "+
+				"resets %s", when)
+		}
 		return nil, fmt.Errorf("GitHub refused the request — the token needs read " +
 			"access to Actions on this repository")
 	case http.StatusNotFound:
