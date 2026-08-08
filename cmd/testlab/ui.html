@@ -1217,6 +1217,25 @@ tr.colhead th.h-city{color:var(--c)}
 .e2e-howto code{font-family:var(--mono,ui-monospace,monospace);color:var(--vs-lightblue)}
 .e2e-howto b{color:var(--fg)}
 .e2e-howto-note{color:var(--muted);border-left:2px solid var(--line);padding-left:10px}
+
+/* The phase window, folded. A summary that reads as a sentence rather than a
+   heading, so a reader can tell from the closed state whether it is for them. */
+.e2e-adv{border:1px solid var(--line);border-radius:4px;margin:10px 0;
+  background:rgba(255,255,255,.015)}
+.e2e-adv>summary{cursor:pointer;padding:8px 12px;list-style:none;
+  display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.e2e-adv>summary::-webkit-details-marker{display:none}
+.e2e-adv>summary::before{content:"▸";color:var(--muted);font-size:11px}
+.e2e-adv[open]>summary::before{content:"▾"}
+.e2e-adv>summary:hover{background:rgba(255,255,255,.03)}
+.e2e-adv-t{font-weight:700;font-size:12px;color:var(--fg)}
+.e2e-adv-s{font-size:11px;color:var(--muted)}
+.e2e-adv>*:not(summary){padding:0 12px}
+.e2e-adv>*:last-child{padding-bottom:10px}
+/* One line under each control saying what it is, because four selects labelled
+   From, To, Only and Run do not tell a reader which one they want. */
+.e2e-hint{display:block;margin-top:3px;font-size:10.5px;color:var(--muted);
+  letter-spacing:0;text-transform:none}
 </style>
 </head>
 <body>
@@ -1540,23 +1559,45 @@ tr.colhead th.h-city{color:var(--c)}
           than kills, so destroy, diagnostics and the report still happen — a bench that
           leaks a cluster when interrupted is worse than one that takes another minute.</p>
 
-        <div class="ga-sec">Phase window — for troubleshooting one part</div>
-        <p class="e2e-note">Rerun a single phase against a run that already exists, or stop
-          before the part you are not interested in. Diagnostics, destroy, verify-cleanup
-          and report run anyway, and the seven required phases cannot be skipped:
-          <code>--skip-phase destroy</code> is exactly the flag somebody reaches for when a
-          run is slow, and it is the one that leaves a cluster running.</p>
-        <div class="e2e-grid">
-          <label class="e2e-field"><span class="e2e-l">From phase</span>
-            <select id="e2e-from"></select></label>
-          <label class="e2e-field"><span class="e2e-l">To phase</span>
-            <select id="e2e-to"></select></label>
-          <label class="e2e-field"><span class="e2e-l">Only these phases</span>
-            <select id="e2e-only" multiple size="6"></select></label>
-          <label class="e2e-field"><span class="e2e-l">Run to act on</span>
-            <select id="e2e-runid"></select></label>
-        </div>
-        <div id="e2e-note"></div>
+        <!-- Folded away, because nobody needs it on a normal run.
+
+             Four controls took a third of the card and were the first thing
+             that made it look complicated, for a job only somebody debugging a
+             failed run ever does. Closed by default they are out of the way;
+             they are not removed, because they are how a five-minute Kind run
+             gets retested in twenty seconds, and every finding in the report
+             prints a Reproduce line that uses them. -->
+        <details class="e2e-adv">
+          <summary>
+            <span class="e2e-adv-t">Rerun one phase</span>
+            <span class="e2e-adv-s">for troubleshooting a run that already
+              happened — not needed for a normal run</span>
+          </summary>
+          <p class="e2e-note">A full Kind run takes about five minutes. When one phase
+            fails you rarely want the other twenty again, so this reruns the part you
+            care about against a run that already exists — which is exactly what the
+            <b>Reproduce</b> line in every finding does:
+            <code>e2e phase --run-id … --only-phase smoke</code>.</p>
+          <p class="e2e-note">Diagnostics, destroy, verify-cleanup and report run anyway,
+            and the seven required phases cannot be skipped:
+            <code>--skip-phase destroy</code> is exactly the flag somebody reaches for when
+            a run is slow, and it is the one that leaves a cluster running.</p>
+          <div class="e2e-grid">
+            <label class="e2e-field"><span class="e2e-l">Run to act on</span>
+              <select id="e2e-runid"></select>
+              <span class="e2e-hint">which past run to rerun against</span></label>
+            <label class="e2e-field"><span class="e2e-l">Only these phases</span>
+              <select id="e2e-only" multiple size="6"></select>
+              <span class="e2e-hint">pick one or more; empty means all</span></label>
+            <label class="e2e-field"><span class="e2e-l">From phase</span>
+              <select id="e2e-from"></select>
+              <span class="e2e-hint">a range instead of a list — start here</span></label>
+            <label class="e2e-field"><span class="e2e-l">To phase</span>
+              <select id="e2e-to"></select>
+              <span class="e2e-hint">…and stop here</span></label>
+          </div>
+          <div id="e2e-note"></div>
+        </details>
 
         <div id="e2e-board"></div>
 
