@@ -2085,10 +2085,10 @@ tr.colhead th.h-city{color:var(--c)}
              Both were this panel's copy of what the one table in the summary
              now says for both benches, with where, why, found-by and when. -->
 
-        <div class="ga-sec">Lifecycle
-          <span class="muted" id="e2e-counts" style="text-transform:none;letter-spacing:0"></span>
-        </div>
-        <div id="e2e-stages"></div>
+        <!-- No stage list. It showed one bench's phases, in ten rows, and
+             counted a skipped phase as done — so every stage read x/x on a
+             run that skipped one. What ran is the bench table's business
+             and what broke is the table under it. -->
 
         <div class="ga-sec">Output</div>
         <pre class="term" id="e2e-out">Nothing has run yet. Pick a profile and press "Run the full lifecycle".
@@ -5224,7 +5224,6 @@ function renderFlow() {
     // Its work is in the lifecycle section, so that is where clicking goes —
     // rather than filtering the table to nothing and looking broken.
     if (added) {
-      step.addEventListener("click", () => labGoToStage(stage));
       flow.append(step);
       continue;
     }
@@ -6091,17 +6090,6 @@ function labStates() {
   return out;
 }
 
-function labStageCounts(stage, states) {
-  let done = 0, bad = 0, running = false;
-  for (const phase of stage.phases) {
-    const state = (states[phase.id] || {}).state;
-    if (state === "passed" || state === "warning" || state === "skipped") done++;
-    if (state === "failed" || state === "cancelled") bad++;
-    if (state === "running" || state === "cleaning") running = true;
-  }
-  return { done, bad, running, total: stage.phases.length };
-}
-
 // --- the one rail ---------------------------------------------------------
 //
 // There is no second rail. These are the two things renderFlow needs from the
@@ -6128,13 +6116,6 @@ function labNewStages() {
   return ((lab.data && lab.data.stages) || []).filter((stage) => stage.new);
 }
 
-function labGoToStage(id) {
-  const target = $("e2e-stage-" + id) || $("e2e");
-  if (!target) return;
-  target.scrollIntoView({ behavior: "smooth", block: "start" });
-  if (target.tagName === "DETAILS") target.open = true;
-}
-
 // The legend under the rail. One sentence, because orange now means exactly
 // one thing on this page and the reader should be told what.
 function labLegend() {
@@ -6152,107 +6133,6 @@ function labLegend() {
 }
 
 // --- the stage sections ---------------------------------------------------
-
-function labStages() {
-  const box = labClear($("e2e-stages"));
-  if (!box) return;
-  const states = labStates();
-  const results = {};
-  for (const phase of (lab.detail && lab.detail.run && lab.detail.run.phases) || []) {
-    results[phase.id] = phase;
-  }
-
-  const counted = { passed: 0, failed: 0, warning: 0, blocked: 0, skipped: 0 };
-  for (const stage of lab.data.stages) {
-    const section = labEl("details", "stage");
-    section.id = "e2e-stage-" + stage.id;
-    section.style.setProperty("--fill", stage.fill);
-    section.style.setProperty("--on-fill", stage.on_fill);
-
-    const counts = labStageCounts(stage, states);
-    if (counts.bad || counts.running) section.open = true;
-
-    const summary = labEl("summary");
-    summary.append(document.createTextNode(stage.number + "  " + stage.name));
-    if (stage.new) summary.append(labEl("span", "exp", "NEW"));
-    summary.append(labEl("span", "n", counts.done + "/" + counts.total));
-    section.append(summary);
-
-    for (const declared of stage.phases) {
-      const live = states[declared.id] || { state: "not_started", message: "" };
-      if (counted[live.state] !== undefined) counted[live.state]++;
-      section.append(labPhase(declared, live, results[declared.id]));
-    }
-    box.append(section);
-  }
-
-  $("e2e-counts").textContent = "  " +
-    counted.passed + " passed · " + counted.failed + " failed · " +
-    counted.warning + " warned · " + counted.blocked + " blocked · " +
-    counted.skipped + " skipped";
-}
-
-function labPhase(declared, live, result) {
-  const row = labEl("details", "e2e-phase");
-
-  const summary = labEl("summary");
-  summary.append(labEl("span", "e2e-dot " + (LAB_STATE[live.state] || "")));
-  summary.append(labEl("span", "e2e-num", String(declared.number)));
-  summary.append(labEl("span", "e2e-pid", declared.id));
-  summary.append(labEl("span", "e2e-ptitle", declared.title));
-
-  if (declared.creates) {
-    const pill = labEl("span", "pill bad", "creates");
-    pill.title = "This phase can bring real resources into existence. Once it has " +
-      "started the run owes a destroy — even if it failed, even if it was cancelled.";
-    summary.append(pill);
-  }
-  if (declared.required) {
-    const pill = labEl("span", "pill", "required");
-    pill.title = "Cannot be skipped from the command line.";
-    summary.append(pill);
-  }
-  if (live.state && live.state !== "not_started") {
-    const tone = live.state === "passed" ? "ok"
-      : (live.state === "failed" || live.state === "cancelled") ? "bad"
-      : live.state === "warning" ? "warn" : "";
-    summary.append(labEl("span", "pill " + tone, live.state.replace("_", " ")));
-  }
-  summary.append(labEl("span", "e2e-ms", labMillis(live.millis)));
-  row.append(summary);
-
-  const body = labEl("div", "e2e-pbody");
-  body.append(labEl("p", "e2e-purpose", declared.purpose));
-  if (live.message) body.append(labEl("p", "e2e-msg", live.message));
-  if (declared.needs && declared.needs.length) {
-    body.append(labEl("p", "muted", "needs: " + declared.needs.join(", ")));
-  }
-  if (result && result.detail) {
-    const pre = labEl("pre", "term");
-    pre.textContent = result.detail;
-    body.append(pre);
-  }
-  for (const command of (result && result.commands) || []) {
-    const box = labEl("div", "e2e-cmd");
-    const head = labEl("div", "e2e-cmd-h");
-    head.append(labEl("span", "argv", (command.argv || []).join(" ")));
-    if (command.timed_out) head.append(labEl("span", "pill warn", "timed out"));
-    head.append(labEl("span", "code" + (command.exit_code ? " bad" : ""),
-      "exit " + (command.exit_code || 0)));
-    head.append(labEl("span", "e2e-ms", labMillis(command.millis || 0)));
-    box.append(head);
-    const text = [command.stdout, command.stderr].filter(Boolean).join("\n");
-    if (text) {
-      const pre = labEl("pre", "term");
-      pre.style.cssText = "border:none;border-radius:0;max-height:18rem";
-      pre.textContent = text;
-      box.append(pre);
-    }
-    body.append(box);
-  }
-  row.append(body);
-  return row;
-}
 
 // --- the verdict ----------------------------------------------------------
 
@@ -6450,7 +6330,6 @@ async function labRuns() {
       event.preventDefault();
       lab.runId = run.id;
       await labDetail();
-      labStages();
       labLinks();
     });
     id.append(link);
@@ -6696,7 +6575,6 @@ async function labRefresh() {
     labLinks();
     labBoard();
   }
-  labStages();
 }
 
 // --- boot -----------------------------------------------------------------
@@ -6762,7 +6640,6 @@ async function labBoot() {
   labLegend();
   await labRefresh();
   await labDetail();
-  labStages();
   labLinks();
   await labRuns();
   // Last, with everything fetched. Boot draws the board inside labRefresh
