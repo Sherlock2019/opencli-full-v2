@@ -87,7 +87,9 @@ var Stages = []Stage{
 		// while the legend read "Build and Health are orange". The NEW chip
 		// says it in a word instead, which cannot be misread as a neighbouring
 		// hue.
-		Fill: "#64D2FF", OnFill: "#04222E",
+		// systemMint. Its place in the ramp, between prerequisites' gray and
+		// init's teal.
+		Fill: "#63E6E2", OnFill: "#032523",
 		Phases: []ID{PhaseBuild, PhaseVerifyBinary},
 	},
 	{
@@ -119,7 +121,13 @@ var Stages = []Stage{
 		New: true, After: "deploy",
 		// Between deploy's violet and operate's orchid, for the same reason
 		// Build takes cyan: its place in the ramp, not a colour meaning "new".
-		Fill: "#C86FE8", OnFill: "#2A0830",
+		// systemPurple, between deploy and operate.
+		//
+		// Dark ink, not white: #FFFFFF on this purple measures 3.52:1, under the
+		// 4.5:1 floor — the contrast test caught it, which is what it is for.
+		// systemPurple is bright enough that white fails on it and near-black
+		// does not.
+		Fill: "#BF5AF2", OnFill: "#26003A",
 		Phases: []ID{PhaseKubernetes, PhasePlatform},
 	},
 	{

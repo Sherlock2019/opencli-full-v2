@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>openCenter CLI test bench</title>
+<title>openCenter CLI Full cycle Test bench</title>
 <style>
 /* One stylesheet, nothing fetched from anywhere.
 
@@ -401,8 +401,9 @@ input:focus{outline:none;border-color:var(--vs-focus)}
 .envtab-off:hover{background:none}
 
 .rail-title{font-size:13px;letter-spacing:.02em;color:#FFFFFF;font-weight:800;
-  margin:0 0 8px;padding:9px 11px;border-radius:4px;
-  background:linear-gradient(90deg,#0A84FF,#1B7CFA)}
+  margin:0 0 8px;padding:10px 12px;border-radius:10px;
+  background:linear-gradient(135deg,#0A84FF,#5E5CE6);
+  box-shadow:0 1px 0 rgba(255,255,255,.14) inset}
 .rail-lead{font-size:11px;color:var(--fg3);margin:0 0 10px;line-height:1.45}
 
 .main{padding:14px 20px 60px;min-width:0}
@@ -1080,12 +1081,17 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
  * It also frees red, amber and green. Those three now mean one thing on this
  * page — the state of a run — where before Deploy was green and PASS was green
  * and they had nothing to do with each other. */
-.step{background:#141417;color:var(--fg);border:1px solid #232328;
+/* iOS card geometry: a 10px radius, a hairline, and a coloured edge. Apple's
+   own palette on the edge — systemGray through mint, teal, cyan, blue, indigo
+   and purple — so the rail is one ramp and position in it is position in the
+   work. Nothing in it is red, amber or green; those belong to the verdict. */
+.step{background:#1C1C1E;color:var(--fg);border:1px solid #2C2C2E;
   border-left:3px solid var(--fill);
-  border-radius:4px;padding:8px 10px 9px 11px;cursor:pointer;text-align:left;font:inherit;
+  border-radius:10px;padding:9px 11px 10px 12px;cursor:pointer;text-align:left;font:inherit;
   display:block;width:100%;transition:background .12s ease,border-color .12s ease}
-.step:hover{background:#1a1a1f;border-color:#2f2f36;border-left-color:var(--fill)}
-.step.on{background:#1c1c22;border-color:var(--fill)}
+.step:hover{background:#2C2C2E;border-color:#3A3A3C;border-left-color:var(--fill)}
+.step.on{background:#2C2C2E;border-color:var(--fill)}
+.step .no{border-radius:50%}
 
 /* The strip above the rail. Separated from it by a rule rather than by gap
    alone, so "above the rail" reads as a different kind of thing and not as an
@@ -1121,24 +1127,21 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
  * to nothing else: Deploy used to be #50D267 while PASS is green, and Operate
  * #FA3C32 while FAIL is red, so the rail was making claims about state that it
  * had no knowledge of. */
-[data-stage="prerequisites"] {--fill:#8E8E93; --on-fill:#0D0D10}
-[data-stage="init"]      {--fill:#5AC8FA; --on-fill:#062231}
-[data-stage="configure"] {--fill:#0A84FF; --on-fill:#03142C}
-[data-stage="validate"]  {--fill:#5E5CE6; --on-fill:#FFFFFF}
-[data-stage="generate"]  {--fill:#7D7AFF; --on-fill:#0B0A2C}
-[data-stage="deploy"]    {--fill:#AF7AFF; --on-fill:#17062C}
-[data-stage="operate"]   {--fill:#DA6FE8; --on-fill:#2A0830}
-[data-stage="teardown"]  {--fill:#6E6E76; --on-fill:#EDEDF0}
-/* Results is white: it is the one stage that reports rather than acts, and a
-   white card among the coloured ones reads as a summary rather than a step.
-   Near-black text on it, because white on white is not a colour scheme. */
-[data-stage="results"]   {--fill:#F4F4F6; --on-fill:#141417}
+[data-stage="prerequisites"] {--fill:#8E8E93; --on-fill:#0D0D10}   /* systemGray   */
+[data-stage="init"]      {--fill:#40C8E0; --on-fill:#04222E}   /* systemTeal   */
+[data-stage="configure"] {--fill:#64D2FF; --on-fill:#04222E}   /* systemCyan   */
+[data-stage="validate"]  {--fill:#0A84FF; --on-fill:#FFFFFF}   /* systemBlue   */
+[data-stage="generate"]  {--fill:#5E5CE6; --on-fill:#FFFFFF}   /* systemIndigo */
+[data-stage="deploy"]    {--fill:#7D5FE6; --on-fill:#FFFFFF}   /* indigo→purple */
+[data-stage="operate"]   {--fill:#D07AF0; --on-fill:#2A0830}   /* light purple */
+[data-stage="teardown"]  {--fill:#636366; --on-fill:#F2F2F7}   /* systemGray2  */
+[data-stage="results"]   {--fill:#F2F2F7; --on-fill:#141417}   /* systemGray6 */
 /* GitHub Actions Integration is blue, and sits right after results — the
    verdict, then what follows from it. */
 [data-stage="github-actions-gitops"] {--fill:#1B7CFA; --on-fill:#FFFFFF}
 /* Added by config/experimental-stages.yaml rather than read out of the
    binary, so it takes a colour outside the seven and says EXPERIMENTAL. */
-[data-stage="kafka"]     {--fill:#BF5AF2; --on-fill:#2A0838}
+[data-stage="kafka"]     {--fill:#AC8E68; --on-fill:#241B10}   /* systemBrown, outside the ramp */
 .stage>summary .exp{font-size:8.5px;font-weight:800;letter-spacing:.09em;
   padding:1px 6px;border-radius:2px;margin-left:8px;
   background:color-mix(in srgb,var(--on-fill) 26%,transparent);color:var(--on-fill)}
@@ -1390,7 +1393,7 @@ tr.colhead th.h-city{color:var(--c)}
       <div class="ident">
         <h1><a href="https://github.com/opencenter-cloud/openCenter-cli"
                target="_blank" rel="noopener noreferrer"
-               title="openCenter CLI on GitHub">openCenter CLI test bench</a></h1>
+               title="openCenter CLI on GitHub">openCenter CLI Full cycle Test bench</a></h1>
         <div class="by">
           <!-- Two links, two destinations. Both used to point at the
                documentation site, so one of them was decoration: whichever a
@@ -1412,7 +1415,7 @@ tr.colhead th.h-city{color:var(--c)}
                as a bar of its own under the header. Closed it is one more item
                on the line; opened it takes the full width of the row, because
                the diagram inside is unreadable in a byline-sized column. -->
-          <details class="about" id="about" open></details>
+          <details class="about hidden" id="about"></details>
         </div>
         <!-- What the thing does, and where it is running, directly under the
              name — above the build box rather than below it.
