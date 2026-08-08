@@ -149,7 +149,11 @@ var requirements = []requirement{
 	{54, "Test profiles", ".mise.toml",
 		[]string{"e2e-safe", "e2e-kind", "e2e-emulated"}},
 	{55, "Lifecycle dashboard", "internal/e2e/stage.go", []string{"var Stages"}},
-	{56, "Developer summary dashboard", "cmd/testlab/ui.html", []string{"labBoard"}},
+	// The summary is the Test scope table and the findings table beside it, not
+	// a per-run verdict panel. What the requirement asks for is that a developer
+	// is told how the build did, by both benches, in one place.
+	{56, "Developer summary dashboard", "cmd/testlab/ui.html",
+		[]string{"renderTriageBand", "tsum-bench", "Test scope", "renderDefects"}},
 	// renderDefects, not labTriage. The triage table used to be the lifecycle
 	// panel's own, beside four other lists of the same findings; it is now one
 	// table fed by both benches, and the requirement is that failures are

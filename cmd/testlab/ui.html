@@ -2043,44 +2043,10 @@ tr.colhead th.h-city{color:var(--c)}
          per-run detail follows it. -->
     <div class="tsum hidden" id="tsum"></div>
 
-    <!-- The lifecycle's results, as their own panel.
-
-         One card used to hold both, and it was two different things stacked:
-         above this line you choose a profile and press a button, below it you
-         read what happened. A reader asked, reasonably, why the thing you
-         configure a run with was sitting under Results — and the answer was
-         that nobody had separated them.
-
-         So: the runner is the panel above, and this is what the Results band in
-         the rail points at. Same run, same ids, same JavaScript; the only thing
-         that changed is that the header now tells you which half you are in. -->
-    <section class="block e2e-block" id="e2e-results">
-      <div class="block-head">
-        <!-- No verdict pill here. The runner's header carries one, and a second
-             element fed by nothing is how the duplicate Actions card ended up
-             drawing an empty box that read as broken. The verdict is the first
-             thing in the body below anyway. -->
-        <h2 class="block-title">Cluster Lifecycle E2E — results</h2>
-      </div>
-
-      <div class="e2e-body">
-        <div id="e2e-board"></div>
-
-        <!-- No defect table and no triage table here.
-             Both were this panel's copy of what the one table in the summary
-             now says for both benches, with where, why, found-by and when. -->
-
-        <!-- No stage list. It showed one bench's phases, in ten rows, and
-             counted a skipped phase as done — so every stage read x/x on a
-             run that skipped one. What ran is the bench table's business
-             and what broke is the table under it. -->
-
-        <!-- No runs table. It listed every run whether or not it was the
-             one being read about, and repeated fifty-six failure lines to
-             say fourteen things. Each finding in the table above now
-             carries the runs that saw it, linked to their evidence. -->
-      </div>
-    </section>
+    <!-- No lifecycle results panel. Once its findings, stages, output and
+         runs had each moved into the one table above, what was left was a
+         verdict badge repeating the Test scope row and a fold that belongs
+         with the runner. -->
   </main>
 </div>
 
@@ -2792,10 +2758,9 @@ function githubActionsPanel(commands, note) {
   // it is displayed as authored rather than reflowed.
   if (note) {
     const box = el("details", "instl ga-how");
-    // Open by default. Folded, it was a line nobody clicked — and the one
-    // thing somebody needs before handing this stage a credential is exactly
-    // what is inside it. It can still be collapsed once it has been read.
-    box.open = true;
+    // Folded. It was opened by default on the argument that nobody clicks a
+    // fold, but it is a page of prose above the fields somebody came to fill
+    // in, and it is read once. The heading says what is inside it.
     box.append(el("summary", null, "How it works — read this first"));
     box.append(el("pre", "ga-howtext", note));
     panel.append(box);
@@ -5046,8 +5011,6 @@ function renderRunMode() {
 // which is what the results panel is about. Moved rather than duplicated:
 // appendChild relocates the same nodes, so every listener and id survives.
 function relocateLifecycleControls() {
-  const results = document.querySelector("#e2e-results .e2e-body");
-  if (!results) return;
   // The run buttons are not moved here.
   //
   // They were, and it was wrong twice over: "Run the full lifecycle" duplicates
@@ -5074,7 +5037,9 @@ function relocateLifecycleControls() {
         if (button) slot.append(button);
       }
     }
-    results.insertBefore(adv, results.firstChild);
+    // The fold is not moved anywhere. It used to be lifted into the results
+    // panel; that panel is gone, and the fold is authored inside the runner —
+    // which is where acting on a run belongs anyway.
   }
 }
 
@@ -6152,79 +6117,6 @@ function labLegend() {
 
 // --- the verdict ----------------------------------------------------------
 
-function labBoard() {
-  const box = labClear($("e2e-board"));
-  const pill = $("e2e-verdict-pill");
-  const state = lab.state;
-  if (!box || !state) return;
-
-  const running = !!state.running;
-  const verdict = running ? "running" : (state.verdict || "");
-  if (!verdict) {
-    pill.textContent = "not run";
-    pill.className = "pill";
-    return;
-  }
-
-  pill.textContent = running ? "running" : verdict;
-  pill.className = "pill";
-
-  // Classes, not inline styles, so the strip can be the largest thing on the
-  // panel. The verdict was a 12px pill in a header below a screen of prose —
-  // the smallest important thing on a page whose entire job is to produce it.
-  box.classList.add("e2e-board");
-  const line = labEl("div", "e2e-vline");
-  line.append(labEl("span", "e2e-verdict " + verdict, running ? "RUNNING" : verdict));
-  line.append(labEl("span", "e2e-vwhy", running ? "a run is in flight" : (state.why || "")));
-  box.append(line);
-
-  const counts = { passed: 0, failed: 0, warning: 0, blocked: 0, skipped: 0 };
-  for (const phase of state.phases || []) {
-    if (counts[phase.state] !== undefined) counts[phase.state]++;
-  }
-  const resources = state.resources || { created: 0, removed: 0, remaining: 0 };
-
-  const chips = labEl("div", "e2e-vchips");
-  const chip = (label, value, cls) => {
-    const node = labEl("span", "pill" + (cls ? " " + cls : ""), value + " " + label);
-    chips.append(node);
-  };
-  chip("passed", counts.passed, "ok");
-  chip("failed", counts.failed, counts.failed ? "bad" : "");
-  chip("warned", counts.warning, counts.warning ? "warn" : "");
-  chip("blocked", counts.blocked, "");
-  chip("skipped", counts.skipped, "");
-  chip("resources created", resources.created, "");
-  chip("removed", resources.removed, "");
-  chip("left behind", resources.remaining, resources.remaining ? "bad" : "ok");
-  box.append(chips);
-
-  // No findings list here.
-  //
-  // There were three copies of it on one page: this one, the two LIFECYCLE
-  // lists in the summary above, and the "What is broken" table immediately
-  // below — which carries the same findings with where, why and when as well.
-  // The verdict and its counts stay; the detail is read once, in the table.
-
-  // A simulated run is never a footnote. It is as loud as a failure, because a
-  // footnote is what gets truncated, ignored and cropped out.
-  if (state.simulated) {
-    const warn = labEl("div", "e2e-warnbox");
-    warn.append(labEl("b", null, "SIMULATED. "));
-    warn.append(document.createTextNode(
-      "Deploy, infrastructure, Kubernetes, platform, smoke and failure-tests came from " +
-      "a built-in fake. This run cannot reach PASS and must never be read as one."));
-    box.append(warn);
-  }
-  if (resources.remaining > 0) {
-    const bad = labEl("div", "e2e-badbox");
-    bad.textContent = resources.remaining + " resource(s) were created and not removed. " +
-      "That is a FAIL regardless of what the tests said: a green run that leaks a " +
-      "cluster has not passed.";
-    box.append(bad);
-  }
-}
-
 // --- triage ---------------------------------------------------------------
 
 // Which categories are the product's fault. The rest belong to the environment,
@@ -6459,7 +6351,6 @@ async function labRefresh() {
   // when the catalogue is up: a lifecycle poll must not blank the rail if the
   // page above is still starting.
   if (app.data && app.data.catalogue) renderFlow();
-  labBoard();
   labEnvironment();
 
   // No output pane. It held the live log of a run in flight and, once one had
@@ -6491,7 +6382,6 @@ async function labRefresh() {
     //
     // That is why the list was reported as added and kept not appearing: the
     // code was right and it was being handed nothing.
-    labBoard();
   }
 
   // And on a page that opens with a finished run, where the poll never starts
@@ -6499,7 +6389,6 @@ async function labRefresh() {
   if (!running && !lab.detailLoaded) {
     lab.detailLoaded = true;
     await labDetail();
-    labBoard();
   }
 }
 
@@ -6571,7 +6460,6 @@ async function labBoot() {
   // before labDetail has run, so the failure list would be empty on the first
   // paint of a page opened on a finished run — which is every page opened on a
   // finished run.
-  labBoard();
 }
 
 boot();
