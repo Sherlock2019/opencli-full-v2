@@ -1407,6 +1407,37 @@ tr.colhead th.h-city{color:var(--c)}
 .e2e-vwhy{font-size:13px;color:var(--fg2);line-height:1.45;flex:1 1 240px;min-width:0}
 .e2e-vchips{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px}
 
+/* What failed, named, under the verdict. Failures carry the verdict's red;
+   warnings the amber — the same two colours those words mean everywhere else
+   on this page, and never used for anything but state. */
+/* The two benches, side by side, in the panel that starts them both. */
+.ga-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:9px;margin:10px 0}
+.ga-two-c{padding:10px 12px;border-radius:8px;background:#141417;border:1px solid #2C2C2E}
+.ga-two-h{display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+.ga-two-h b{font-size:13px;color:var(--fg)}
+.ga-two-h code{font-size:10.5px;color:var(--vs-lightblue)}
+.ga-two-t{font-size:10.5px;color:var(--fg3)}
+.ga-two-v{font-size:9px;font-weight:800;letter-spacing:.08em;padding:2px 7px;border-radius:3px;
+  text-transform:uppercase}
+.ga-two-v.green{background:rgba(48,209,88,.18);color:#5BE07B}
+.ga-two-v.red{background:rgba(255,69,58,.18);color:#FF9F9A}
+.ga-two-q{font-size:11.5px;font-weight:650;color:var(--fg);margin-bottom:4px}
+.ga-two-d{font-size:11px;line-height:1.5;color:var(--fg2)}
+.ga-both{margin-top:4px}
+
+.e2e-flist{margin-top:12px;padding:10px 12px;border-radius:8px}
+.e2e-flist.bad{border-left:3px solid #FF453A;background:rgba(255,69,58,.07)}
+.e2e-flist.warn{border-left:3px solid #FFD60A;background:rgba(255,214,10,.06)}
+.e2e-flist-t{font-size:10px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--fg2);margin-bottom:8px}
+.e2e-fitem{margin:0 0 10px;padding-bottom:9px;border-bottom:1px solid rgba(255,255,255,.06)}
+.e2e-fitem:last-child{margin-bottom:0;padding-bottom:0;border-bottom:none}
+.e2e-fcmd{display:block;font-size:11.5px;color:#FF9F9A;overflow-wrap:anywhere}
+.e2e-flist.warn .e2e-fcmd{color:#FFD98A}
+.e2e-fsaid{font-size:11px;color:var(--fg2);margin-top:3px;line-height:1.5;overflow-wrap:anywhere}
+.e2e-fsaid b{color:var(--fg)}
+.e2e-fwhy{font-size:11px;color:var(--fg3);margin-top:2px}
+
 /* The per-row verdict. Red and amber, which now mean only this on the page. */
 .tri-status{display:inline-block;padding:2px 8px;border-radius:3px;
   font-size:10px;font-weight:800;letter-spacing:.07em;white-space:nowrap}
@@ -2632,12 +2663,51 @@ function renderActionsCard(stageID, hostID, title) {
   // features. Somebody who does not read it will still see the same stage names
   // in the run output, but they should not have to work it out.
   host.append(el("p", "ga-railnote",
-    "Everything in the Cluster E2E lifecycle test bench on the left is what a "
-    + "GitHub Actions run executes. Two workflows, one action, two modes: "
-    + "test-bench.yml runs mode: commands — the tables — and "
-    + "opencenter-e2e.yml runs mode: lifecycle, the twenty-one phases. Locally "
-    + "you press the buttons; in CI the same code runs on every commit. This "
-    + "panel is where you connect a repository to it."));
+    "One press starts two runs, because there are two questions to ask about a "
+    + "build. This panel is where you connect a repository to them."));
+
+  // What the two runs are, in the panel that starts them.
+  //
+  // Asked directly, and it was the right question: the runs list shows two rows
+  // per press with different names and different colours, and nothing on this
+  // page said which was which or why one being red is correct.
+  const two = el("div", "ga-two");
+  const bench = (name, mode, time, verdict, asks, does) => {
+    const card = el("div", "ga-two-c");
+    const head = el("div", "ga-two-h");
+    head.append(el("b", null, name));
+    head.append(el("code", null, "mode: " + mode));
+    head.append(el("span", "ga-two-t", time));
+    head.append(el("span", "ga-two-v " + verdict.toLowerCase(), verdict));
+    card.append(head);
+    card.append(el("div", "ga-two-q", asks));
+    card.append(el("div", "ga-two-d", does));
+    two.append(card);
+  };
+  bench("openCenter E2E", "lifecycle", "~3 min", "green",
+    "Can this build create, run and remove a platform?",
+    "Twenty-one steps in order, on five setups: build openCenter, make a " +
+    "cluster definition, validate it, generate its files, deploy a real " +
+    "Kubernetes cluster, prove it healthy, run an app on it, break things on " +
+    "purpose, tear it down, and prove nothing was left behind.");
+  bench("Test Bench", "commands", "~2.5 min", "red",
+    "Does each command do what it says?",
+    "Every openCenter command on its own — thirty groups, around 390 " +
+    "commands — checked against what the documentation promises. This is the " +
+    "one finding the sixteen defects, so red here is correct.");
+  host.append(two);
+
+  const both = el("p", "ga-railnote ga-both");
+  both.append(el("b", null, "You need both. "));
+  both.append(document.createTextNode(
+    "Every command can pass on its own while the whole cycle still fails — " +
+    "ordering, state carried between steps, whether teardown removed what " +
+    "setup made. Only the lifecycle sees that. And the cycle can pass while " +
+    "individual commands lie about their results. Only the command run sees " +
+    "that. Expect green on the first and red on the second until those defects " +
+    "are fixed: a green command run would mean either the CLI was fixed or the " +
+    "bench stopped looking."));
+  host.append(both);
 
   // What does and does not travel. Said here because the alternative is
   // somebody assuming their real-provider run is what CI does, and reading a
@@ -6124,6 +6194,49 @@ function labBoard() {
   chip("left behind", resources.remaining, resources.remaining ? "bad" : "ok");
   box.append(chips);
 
+  // What failed, by name, immediately under the verdict.
+  //
+  // "1 phase(s) failed" is a count, and a count is not an answer — the reader
+  // has to know which command and what it did. That detail was in the triage
+  // table two screens down, and the table only appears once a run has produced
+  // findings, so the first thing anybody saw was a number.
+  //
+  // Failures before warnings, always. A warning under a failure reads as
+  // equally urgent, and the whole point of separating them is that one blocks
+  // a release and the other does not.
+  const findings = (lab.detail && lab.detail.findings) || [];
+  const bad = findings.filter((f) => !LAB_SOFT[f.category]);
+  const soft = findings.filter((f) => LAB_SOFT[f.category]);
+
+  const listFindings = (rows, title, cls) => {
+    if (!rows.length) return;
+    const wrap = labEl("div", "e2e-flist " + cls);
+    wrap.append(labEl("div", "e2e-flist-t", title));
+    for (const f of rows) {
+      const item = labEl("div", "e2e-fitem");
+      if (f.command) {
+        item.append(labEl("code", "e2e-fcmd", f.command));
+      } else {
+        item.append(labEl("span", "e2e-fcmd", f.phase || "(no command)"));
+      }
+      const said = labEl("div", "e2e-fsaid");
+      if (f.actual) {
+        said.append(labEl("b", null, "got: "));
+        said.append(document.createTextNode(f.actual));
+      }
+      if (f.expected) {
+        said.append(labEl("b", null, "  ·  wanted: "));
+        said.append(document.createTextNode(f.expected));
+      }
+      item.append(said);
+      if (f.cause) item.append(labEl("div", "e2e-fwhy", f.cause));
+      wrap.append(item);
+    }
+    box.append(wrap);
+  };
+  listFindings(bad, bad.length + " command(s) failed", "bad");
+  listFindings(soft, soft.length + " warning(s)", "warn");
+
   // A simulated run is never a footnote. It is as loud as a failure, because a
   // footnote is what gets truncated, ignored and cropped out.
   if (state.simulated) {
@@ -6147,6 +6260,16 @@ function labBoard() {
 
 // Which categories are the product's fault. The rest belong to the environment,
 // and a gate that conflates them either blocks good builds or ships broken ones.
+// Findings that do not block a release, and so are listed after the ones that
+// do. Everything else — a product defect, a regression, a leak — is a failure
+// and goes first.
+const LAB_SOFT = {
+  "Expected injected failure": 1,
+  "Missing prerequisite": 1,
+  "Environment issue": 1,
+  "Provider issue": 1,
+};
+
 const LAB_OURS = {
   "Product defect": 1, "Regression": 1, "Invalid configuration": 1,
   "Cleanup defect": 1, "Test Bench defect": 1,
