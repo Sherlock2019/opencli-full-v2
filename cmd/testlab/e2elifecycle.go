@@ -321,6 +321,15 @@ func e2eArtifacts(root string) []map[string]string {
 	return out
 }
 
+// runFailure is one finding, as a row in the runs table draws it.
+type runFailure struct {
+	Command  string `json:"command"`
+	Expected string `json:"expected,omitempty"`
+	Actual   string `json:"actual,omitempty"`
+	Cause    string `json:"cause,omitempty"`
+	Category string `json:"category,omitempty"`
+}
+
 func (l *lifecycle) handleRuns(w http.ResponseWriter, r *http.Request) {
 	type entry struct {
 		ID        string `json:"id"`
@@ -331,6 +340,11 @@ func (l *lifecycle) handleRuns(w http.ResponseWriter, r *http.Request) {
 		Simulated bool   `json:"simulated"`
 		Remaining int    `json:"remaining"`
 		HasReport bool   `json:"has_report"`
+		// Failures is what broke, by name. "1 phase(s) failed" is a count, and
+		// a count sends the reader to another page to learn the one thing the
+		// row exists to tell them. The findings are already on the record —
+		// the list simply never carried them.
+		Failures []runFailure `json:"failures,omitempty"`
 	}
 	root := l.reportRoot()
 	var out []entry
@@ -343,6 +357,19 @@ func (l *lifecycle) handleRuns(w http.ResponseWriter, r *http.Request) {
 			item.Remaining = len(record.Remaining())
 			if !record.Started.IsZero() {
 				item.Started = record.Started.Format(time.RFC3339)
+			}
+			for _, finding := range record.Findings() {
+				name := finding.Command
+				if name == "" {
+					name = string(finding.Phase)
+				}
+				item.Failures = append(item.Failures, runFailure{
+					Command:  name,
+					Expected: finding.Expected,
+					Actual:   finding.Actual,
+					Cause:    finding.Cause,
+					Category: string(finding.Category),
+				})
 			}
 		}
 		if _, err := os.Stat(filepath.Join(root, id, "reports", "report.html")); err == nil {

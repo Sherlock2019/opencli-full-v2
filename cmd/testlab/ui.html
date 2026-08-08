@@ -914,6 +914,10 @@ body[data-runmode="local"] #actions-block{display:none}
 .tsum-ci-fails{margin:7px 0 0;padding-left:18px}
 .tsum-ci-fails li{margin:0 0 4px;line-height:1.5}
 .tsum-ci-fails code{color:#FF9F9A;font-size:11px;overflow-wrap:anywhere}
+.e2e-rowf{margin-top:4px;padding-left:8px;border-left:2px solid rgba(255,69,58,.5)}
+.e2e-rowf-c{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:11px;
+  color:#FF9E93;word-break:break-all}
+.e2e-rowf-s{display:block;font-size:10.5px;color:var(--fg3)}
 .tsum-fl{margin:12px 0 0;padding:10px 12px;border-radius:8px}
 .tsum-fl.bad{border-left:3px solid #FF453A;background:rgba(255,69,58,.07)}
 .tsum-fl.warn{border-left:3px solid #FFD60A;background:rgba(255,214,10,.06)}
@@ -6417,7 +6421,20 @@ async function labRuns() {
     verdict.append(chip);
     row.append(verdict);
 
-    row.append(labEl("td", null, run.why || ""));
+    // The commands, under the count. "1 phase(s) failed" answers "how many",
+    // and the only question anybody asks a red row is "which one".
+    const why = labEl("td");
+    why.append(labEl("div", null, run.why || ""));
+    for (const f of run.failures || []) {
+      const line = labEl("div", "e2e-rowf");
+      line.append(labEl("code", "e2e-rowf-c", f.command || "(no command)"));
+      const said = [f.actual ? "got: " + f.actual : "",
+                    f.expected ? "wanted: " + f.expected : "",
+                    f.cause || ""].filter(Boolean).join("  ·  ");
+      if (said) line.append(labEl("span", "e2e-rowf-s", said));
+      why.append(line);
+    }
+    row.append(why);
 
     const left = labEl("td");
     if (run.remaining > 0) left.append(labEl("span", "pill bad", String(run.remaining)));
