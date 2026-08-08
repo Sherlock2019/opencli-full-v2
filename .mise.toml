@@ -12,7 +12,7 @@
 # The version the openCenter CLI repository pins. Building the CLI under test
 # with a different Go than its own .mise.toml specifies would test a binary
 # nobody ships.
-golang = "1.26.4"
+golang = "1.26.5"
 
 [env]
 OPENCLI_E2E_REPORT_DIR = "artifacts"
