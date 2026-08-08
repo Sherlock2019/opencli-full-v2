@@ -154,8 +154,26 @@ body{background:var(--bg);color:var(--fg);
 code,pre,.mono{font-family:var(--mono);font-size:12px}
 
 /* --- top strip: what · why · where · how ------------------------------- */
-.top{border-bottom:1px solid var(--line);background:var(--panel)}
-.top .inner{max-width:1720px;margin:0 auto;padding:22px 20px 16px}
+/* The page header, on iOS surfaces.
+ *
+ * It was a flat panel with a hairline under it — the same treatment as every
+ * other block, in the one place that should not look like every other block.
+ * A tinted gradient, a soft edge and a hairline highlight give it the weight
+ * the thing at the top of a page is supposed to have, without another colour:
+ * the tint is the systemBlue and systemIndigo already on the rail's own header,
+ * at a few per cent. */
+.top{border-bottom:1px solid #2C2C2E;
+  background:
+    radial-gradient(1200px 320px at 12% -40%, rgba(10,132,255,.16), transparent 70%),
+    radial-gradient(900px 300px at 82% -60%, rgba(94,92,230,.14), transparent 70%),
+    linear-gradient(180deg,#1C1C1E,#141416);
+  box-shadow:0 1px 0 rgba(255,255,255,.06) inset, 0 12px 28px rgba(0,0,0,.35)}
+.top .inner{max-width:1720px;margin:0 auto;padding:26px 20px 20px}
+.top h1{letter-spacing:-.015em}
+.top h1 a{background:linear-gradient(90deg,#FFFFFF 40%,#CFE3FF);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.top h1 a:hover{background:linear-gradient(90deg,#FFFFFF 20%,#9FC7FF);
+  -webkit-background-clip:text;background-clip:text}
 
 /* --- the listing header ------------------------------------------------- */
 .listing{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:22px;
@@ -848,6 +866,13 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .runmode-sub-l{display:block;font-size:10px;font-weight:800;letter-spacing:.09em;
   text-transform:uppercase;color:var(--fg2);margin-bottom:7px}
 body[data-runmode="github"] .runmode-sub{display:none}
+
+/* The Actions panel belongs to one of the two modes, so it appears in one of
+   them. In Local it is a screen of repository fields, tokens and a workflow
+   preview for a thing that is not going to run — and it sat between the run
+   options and the commands, which is the path somebody in Local mode is
+   walking. The mode is where it is switched on, and the Local note says so. */
+body[data-runmode="local"] #actions-block{display:none}
 .runmode-go{margin-top:9px}
 .runmode-go .btn{font-size:12px;padding:7px 14px}
 .runmode-go .why{display:block;margin-top:5px;font-size:10.5px;color:var(--fg2)}
@@ -4589,14 +4614,17 @@ function renderRunMode() {
       note.append(document.createTextNode(
         "The per-command Run buttons below are dimmed rather than disabled: " +
         "full automatic is not the route being offered, but somebody sometimes " +
-        "needs exactly one command, and that is what manual mode is for."));
+        "needs exactly one command, and that is what manual mode is for. " +
+        "The GitHub set-up panel is hidden in this mode — switch above to " +
+        "reach it."));
     } else {
       note.append(el("b", null, "You drive it. "));
       note.append(document.createTextNode(
         "Press Run on each command in the tables below and read the result " +
         "before moving on. Good for working on one command; not a way to judge " +
         "a build, because nothing here checks that what setup created got " +
-        "removed again."));
+        "removed again. The GitHub set-up panel is hidden in this mode — " +
+        "switch above to reach it."));
     }
   }
 
