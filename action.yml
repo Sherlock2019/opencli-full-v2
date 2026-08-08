@@ -500,6 +500,19 @@ runs:
         mise use -g opentofu@latest
         tofu version
 
+        # flux, for the Kind flow's fourth deploy step.
+        #
+        #   [4/8] ✗ Bootstrap FluxCD from local Gitea failed:
+        #         exec: "flux": executable file not found in $PATH
+        #
+        # The CLI's .mise.toml pins go, kubectl, kind and helm and never
+        # mentions flux, so mise-action does not bring it — and the machines
+        # this passes on have it installed for other reasons. Same shape as
+        # OpenTofu two lines up: a tool the lifecycle needs that nothing
+        # declares.
+        mise use -g flux2@latest
+        flux --version
+
         # The container runtime, from what is installed rather than from what a
         # config file wishes for.
         #
