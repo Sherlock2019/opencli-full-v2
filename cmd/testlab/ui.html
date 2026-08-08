@@ -902,6 +902,19 @@ body[data-runmode="local"] #actions-block{display:none}
 .e2e-dfx-when{white-space:nowrap;font-size:11px;vertical-align:top}
 .e2e-dfx-div td{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
   color:var(--fg3);padding-top:14px;border-bottom:1px solid rgba(255,255,255,.12)}
+.scope-stages{margin-top:10px;padding:10px 12px;border-radius:6px;
+  border:1px solid var(--line);background:rgba(255,255,255,.02)}
+.scope-note{margin:0 0 8px;font-size:11px;line-height:1.55;color:var(--fg2)}
+.scope-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px}
+.scope-row{display:flex;gap:9px;align-items:flex-start;padding:7px 9px;border-radius:4px;
+  background:#0d0d10;border:1px solid var(--line,#2a2a2e);cursor:pointer}
+.scope-row input{margin:2px 0 0;flex:none}
+.scope-row input:disabled{cursor:not-allowed}
+.scope-rt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.scope-rn{font-size:11.5px;font-weight:700;color:var(--fg1)}
+.scope-rp{font-size:10px;color:var(--fg3);font-family:var(--mono,ui-monospace,monospace);
+  word-break:break-word}
+.scope-rw{font-size:10px;color:#FFD60A;line-height:1.45}
 .tsum-dfx{width:100%;margin-top:6px}
 .tsum-dfx-r td{vertical-align:top;padding:8px 10px 8px 0}
 .tsum-dfx-where{white-space:nowrap}
@@ -1822,6 +1835,57 @@ tr.colhead th.h-city{color:var(--c)}
             </label>
           </div>
           <div class="runmode-go" id="runmode-go"></div>
+        </div>
+
+        <!-- What to test, under where and how.
+
+             Three answers, because the bench is two benches and there is a
+             reason to want part of one: every command, the whole lifecycle, or
+             a chosen set of its stages. The stages are the lifecycle's, not the
+             command bench's — the lifecycle takes a phase window on the command
+             line and the command bench does not, so this is the half that can
+             honestly be cut down. -->
+        <div class="runmode-sub" id="runmode-scope">
+          <span class="runmode-sub-l">What to test</span>
+          <div class="runmode-opts">
+            <label class="runmode-opt on" data-scope="commands">
+              <input type="radio" name="runscope" value="commands" checked>
+              <span class="runmode-ot">
+                <span class="runmode-on">All CLI commands</span>
+                <span class="runmode-od">Every command the CLI advertises, on
+                  every environment, checked against what the documentation
+                  promises. Answers "does each command do what it says".</span>
+              </span>
+            </label>
+            <label class="runmode-opt" data-scope="lifecycle">
+              <input type="radio" name="runscope" value="lifecycle">
+              <span class="runmode-ot">
+                <span class="runmode-on">E2E lifecycle — all stages</span>
+                <span class="runmode-od">The twenty-one phases end to end.
+                  Answers "can this build create, run and remove a
+                  platform".</span>
+              </span>
+            </label>
+            <label class="runmode-opt" data-scope="custom">
+              <input type="radio" name="runscope" value="custom">
+              <span class="runmode-ot">
+                <span class="runmode-on">E2E lifecycle — chosen stages</span>
+                <span class="runmode-od">The same run with stages left out. For
+                  retesting one part of a lifecycle you already understand, not
+                  for judging a build.</span>
+              </span>
+            </label>
+          </div>
+
+          <div class="scope-stages hidden" id="scope-stages">
+            <p class="scope-note">All ticked. Unticking a stage skips its phases;
+              everything a skipped stage would have produced is missing from the
+              run, so a shorter run proves less. Reset and the report always run
+              — a run that skipped tearing down leaves a cluster on somebody's
+              account, and one that skipped reporting proves nothing at all.</p>
+            <div class="scope-list" id="scope-list"></div>
+            <p class="scope-note" id="scope-count"></p>
+          </div>
         </div>
 
         <p class="runmode-note" id="runmode-note"></p>
@@ -5043,6 +5107,113 @@ function relocateLifecycleControls() {
   }
 }
 
+// --- what to test ---------------------------------------------------------
+//
+// Three scopes: every command, the whole lifecycle, or a chosen part of it.
+// Only the lifecycle can be cut down — it takes a phase window on the command
+// line and the command bench takes no such flag — so the stage list belongs to
+// it and appears only under the custom scope.
+
+// Stages that are never offered as a choice.
+//
+// prerequisites is the check that this machine can run anything at all, and
+// the last two are how a run ends: teardown destroys what was made and results
+// writes the evidence. A run that skipped tearing down leaves a cluster
+// somebody pays for, and one that skipped reporting proves nothing — neither
+// is a preference.
+const SCOPE_ALWAYS = { prerequisites: 1, teardown: 1, results: 1 };
+
+// deploy is offered, ticked, and cannot be unticked. Everything after it needs
+// a cluster to exist, so unticking it does not shorten the run — it empties it.
+const SCOPE_LOCKED = {
+  deploy: "Everything after this needs a running cluster. Health, operate and "
+        + "kafka have nothing to test against without it.",
+};
+
+function scopeValue() {
+  const chosen = document.querySelector("input[name=runscope]:checked");
+  return chosen ? chosen.value : "commands";
+}
+
+// The phases a run should skip, from the boxes left unticked.
+//
+// Phases, not stages: the lifecycle's --skip-phase takes phase ids, and a stage
+// is a group of them. Empty for any scope but custom, which is what makes the
+// other two the whole run rather than a filtered one.
+function scopeSkippedPhases() {
+  if (scopeValue() !== "custom") return [];
+  const skip = [];
+  for (const box of document.querySelectorAll("#scope-list input[type=checkbox]")) {
+    if (box.checked || box.disabled) continue;
+    for (const phase of (box.dataset.phases || "").split(",")) {
+      if (phase) skip.push(phase);
+    }
+  }
+  return skip;
+}
+
+function renderScopeStages() {
+  const list = $("scope-list");
+  const stages = (lab.data && lab.data.stages) || [];
+  if (!list || !stages.length) return;
+  clear(list);
+
+  for (const stage of stages) {
+    if (SCOPE_ALWAYS[stage.id]) continue;
+    const phases = (stage.phases || []).map((p) => p.id);
+    const row = el("label", "scope-row");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = true;
+    box.dataset.stage = stage.id;
+    box.dataset.phases = phases.join(",");
+    const locked = SCOPE_LOCKED[stage.id];
+    if (locked) {
+      box.disabled = true;
+      box.title = locked;
+    }
+    box.addEventListener("change", updateScopeCount);
+    row.append(box);
+
+    const text = el("span", "scope-rt");
+    text.append(el("span", "scope-rn", stage.number + "  " + stage.name));
+    text.append(el("span", "scope-rp", phases.join(", ")));
+    if (locked) text.append(el("span", "scope-rw", locked));
+    row.append(text);
+    list.append(row);
+  }
+  updateScopeCount();
+}
+
+function updateScopeCount() {
+  const note = $("scope-count");
+  if (!note) return;
+  const boxes = [...document.querySelectorAll("#scope-list input[type=checkbox]")];
+  const off = boxes.filter((b) => !b.checked && !b.disabled);
+  const skipped = scopeSkippedPhases();
+  if (!off.length) {
+    note.textContent = "Every stage ticked — the same run as \"all stages\".";
+    return;
+  }
+  note.textContent = off.length + " stage(s) left out, skipping "
+    + skipped.length + " phase(s): " + skipped.join(", ");
+}
+
+function renderScope() {
+  const scope = scopeValue();
+  for (const label of document.querySelectorAll("[data-scope]")) {
+    label.classList.toggle("on", label.dataset.scope === scope);
+  }
+  const stages = $("scope-stages");
+  if (stages) stages.classList.toggle("hidden", scope !== "custom");
+  if (scope === "custom") renderScopeStages();
+  try {
+    localStorage.setItem("opencli.runscope", scope);
+  } catch (error) {
+    // A browser refusing storage is not a reason to fail the page.
+  }
+}
+
 // The profile is the mode-by-provider pair, so it is read from the Environment
 // panel rather than chosen a second time. The select stays in the document and
 // hidden: labProfile, labFillSelects and labStart all read its value.
@@ -5074,6 +5245,21 @@ function wireRunMode() {
       setLocalMode(option.getAttribute("data-local"));
     });
   }
+  // What to test. The radio is inside the label, so a click lands before the
+  // browser has moved the selection — hence change on the input rather than
+  // click on the label, which would read the value it had a moment ago.
+  for (const box of document.querySelectorAll("input[name=runscope]")) {
+    box.addEventListener("change", renderScope);
+  }
+  try {
+    const saved = localStorage.getItem("opencli.runscope");
+    const restore = saved && document.querySelector(
+      "input[name=runscope][value=" + JSON.stringify(saved) + "]");
+    if (restore) restore.checked = true;
+  } catch (error) {
+    // A browser refusing storage still gets the default.
+  }
+  renderScope();
   renderRunMode();
   relocateLifecycleControls();
   syncProfileFromEnvironment();
@@ -6330,6 +6516,9 @@ async function labStart(action) {
     from: $("e2e-from").value,
     to: $("e2e-to").value,
     only: action === "phase" ? labSelectedOnly() : [],
+    // The stages left unticked under "What to test". Empty unless the custom
+    // scope is chosen, so the other two scopes stay the whole run.
+    skip: action === "run" ? scopeSkippedPhases() : [],
     run_id: $("e2e-runid").value,
   });
   if (answer.error) {
