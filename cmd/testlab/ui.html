@@ -3976,108 +3976,12 @@ function renderTriageBand(band, report) {
       : (/warn/i.test(lc.verdict || "") ? "warn" : ""), "tsum-ci-lifecycle");
   band.append(benches);
 
-  band.append(sectionHeading("Local results", summary.executed
-    ? "run on this machine, by the buttons below — only the commands actually pressed"
-    : "run on this machine, by the buttons below — nothing pressed yet"));
-
-  // --- can it ship ---------------------------------------------------------
-  const health = summary.executed
-    ? Math.round((summary.passed / summary.executed) * 100) : 0;
-  const verdict = shipVerdict(summary);
-
-  const hero = el("div", "tsum-hero");
-  const dial = el("div", "tsum-health " + verdict.tone);
-  // A dash, not 0%. Nothing has been run is not the same claim as everything
-  // that ran failed, and 0% in red says the second.
-  dial.append(el("div", "tsum-pct", summary.executed ? health + "%" : "—"));
-  dial.append(el("div", "tsum-hk", "build health"));
-  hero.append(dial);
-
-  const right = el("div", "tsum-heroright");
-  right.append(el("div", "tsum-verdict " + verdict.tone, verdict.text));
-
-  // The counters, kept — but as a line under the verdict rather than as the
-  // headline. They are the evidence for it, not the answer.
-  const chips = el("div", "tsum-chips");
-  for (const [label, value, tone, category] of [
-    ["passed", summary.passed, "ok", undefined],
-    ["failed", summary.failed, "bad", null],
-    ["regressions", summary.regressions, "bad", "Regression"],
-    ["product defects", summary.product_defects, "bad", "Product defect"],
-    ["blocked", summary.blocked, "warn", undefined],
-    ["not run", Math.max(0, summary.total - summary.executed), "", undefined],
-    ["took", summary.duration || "0s", "", undefined],
-  ]) {
-    const live = value !== 0 && value !== "0";
-    const chip = el("span", "tsum-chip" + (live && tone ? " " + tone : ""));
-    chip.append(el("b", null, String(value)));
-    chip.append(document.createTextNode(" " + label));
-    if (category !== undefined && live) {
-      chip.classList.add("click");
-      chip.title = "Jump to the failures";
-      chip.addEventListener("click", () => jumpToCategory(category));
-    }
-    chips.append(chip);
-  }
-  right.append(chips);
-  hero.append(right);
-  band.append(hero);
-
-  // Build identity, kept because this band gets screenshotted into tickets and
-  // a result without the binary that produced it is not reproducible. One line,
-  // not the headline it used to be.
-  const build = el("div", "tsum-build");
-  for (const [key, value] of [
-    ["version", report.build.version],
-    ["commit", report.build.commit],
-    ["source", report.build.repo
-      ? report.build.repo.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "")
-        + " @ " + (report.build.branch || "main")
-      : ""],
-    ["platform", report.build.platform],
-  ]) {
-    if (!value) continue;
-    const pair = el("span", "tsum-bp");
-    pair.append(el("span", "tsum-bk", key));
-    pair.append(el("code", "tsum-v", value));
-    build.append(pair);
-  }
-  if (build.children.length) band.append(build);
-
-  // --- where it is broken --------------------------------------------------
-  // Every environment the server reports, including ones with nothing in them
-  // yet. Filtering to those with commands hid Kind entirely on a fresh page,
-  // and an environment missing from the board reads as one that does not exist.
-  const environments = report.environment_statuses || [];
-  if (environments.length) {
-    const section = el("div", "tsum-sec");
-    section.append(el("div", "tsum-sk", "Environments"));
-    const bars = el("div", "tsum-bars");
-    for (const status of environments) {
-      const executed = Number(status.executed) || 0;
-      const passed = Number(status.passed) || 0;
-      const failed = Number(status.failed) || 0;
-      const total = Number(status.total) || 0;
-      const pct = executed ? Math.round((passed / executed) * 100) : 0;
-      const tone = failed ? "bad" : !executed ? "" : pct === 100 ? "ok" : "warn";
-
-      const row = el("div", "tsum-bar");
-      row.append(el("span", "tsum-bn", status.name || status.id || "environment"));
-      const track = el("span", "tsum-track");
-      const fill = el("span", "tsum-fill " + tone);
-      // Width, not a row of blocks: a bar drawn in characters cannot show 82%
-      // and 98% as different lengths at this size.
-      fill.setAttribute("style", "width:" + (executed ? pct : 0) + "%");
-      track.append(fill);
-      row.append(track);
-      row.append(el("span", "tsum-bp2 " + tone, executed ? pct + "%" : "—"));
-      row.append(el("span", "tsum-bd",
-        executed + "/" + total + (failed ? " · " + failed + " failed" : executed ? " · clean" : " · not run")));
-      bars.append(row);
-    }
-    section.append(bars);
-    band.append(section);
-  }
+  // No local-results band.
+  //
+  // The health tile, the counters, the environment bars and the next
+  // actions all restated one line of the bench table above — "Commands,
+  // on this machine, 0/388 not run" — at the cost of a screen. What the
+  // band could not say, and the table does, is that there are two benches.
 
   // --- every command that failed, by name and by syntax --------------------
   //
@@ -4152,43 +4056,12 @@ function renderTriageBand(band, report) {
   listLocal(lcFindings.filter((f) => LAB_SOFT[f.category]),
     "LIFECYCLE WARNING — " + lcFindings.filter((f) => LAB_SOFT[f.category]).length
     + " warning(s)", "warn");
-  // Above everything the band has drawn so far — the health tile, the counts,
-  // the environment bars — because what broke is what the band is read for.
-  if (localHead.childNodes.length) {
-    band.insertBefore(localHead, band.firstChild.nextSibling);
-  }
+  // After the bench table, not before it. This used to insert straight under
+  // the title because the health tile came next and the lists belonged above
+  // it; with the tile gone, that put the failures above the two rows that say
+  // which bench each one came from.
+  if (localHead.childNodes.length) band.append(localHead);
 
-  // --- what is broken, and what to do about it -----------------------------
-  const columns = el("div", "tsum-cols");
-
-  const worst = topFailures(report, 4);
-  if (worst.length) {
-    const box = el("div", "tsum-sec");
-    box.append(el("div", "tsum-sk", "Top failures"));
-    for (const entry of worst) {
-      const row = el("div", "tsum-top click");
-      row.append(el("span", "tsum-topn " + (entry.regression ? "bad" : "warn"), String(entry.count)));
-      row.append(el("span", "tsum-topc", entry.command));
-      if (entry.regression) row.append(el("span", "tsum-tag", "regression"));
-      row.title = "Jump to the failures";
-      row.addEventListener("click", () => jumpToCategory(entry.regression ? "Regression" : null));
-      box.append(row);
-    }
-    columns.append(box);
-  }
-
-  const actions = el("div", "tsum-sec");
-  actions.append(el("div", "tsum-sk", "Next actions"));
-  let number = 0;
-  for (const action of nextActions(report)) {
-    number += 1;
-    const row = el("div", "tsum-act");
-    row.append(el("span", "tsum-actn", String(number)));
-    row.append(document.createTextNode(action));
-    actions.append(row);
-  }
-  columns.append(actions);
-  band.append(columns);
 
   // The second results section, filled in asynchronously. Its host lives
   // inside this band so the two sets of results read as one board.
