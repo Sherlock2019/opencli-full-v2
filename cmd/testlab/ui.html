@@ -793,12 +793,27 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .runmode-note{margin:10px 0 0;font-size:11px;line-height:1.5;color:var(--fg2)}
 .runmode-note b{color:var(--fg)}
 
+/* The second question, indented under the first, because it only exists inside
+   one of its answers. */
+.runmode-sub{margin-top:9px;padding:9px 0 0 12px;border-left:2px solid var(--line,#2a2a2e)}
+.runmode-sub-l{display:block;font-size:10px;font-weight:800;letter-spacing:.09em;
+  text-transform:uppercase;color:var(--fg2);margin-bottom:7px}
+body[data-runmode="github"] .runmode-sub{display:none}
+.runmode-go{margin-top:9px}
+.runmode-go .btn{font-size:12px;padding:7px 14px}
+.runmode-go .why{display:block;margin-top:5px;font-size:10.5px;color:var(--fg2)}
+
 /* In GitHub mode the local Run buttons are dimmed rather than removed. Removed,
    a reader thinks the page broke; dimmed with a reason, they know the work moved
    somewhere else and how to bring it back. */
 body[data-runmode="github"] .runmode-note{color:#5AA9FF}
 body[data-runmode="github"] .btn-run,
 body[data-runmode="github"] #e2e-run{opacity:.45}
+
+/* Full automatic drives the lifecycle, so the per-command buttons are not the
+   route being offered. Dimmed, never disabled — the whole reason manual mode
+   exists is that somebody sometimes needs exactly one of them. */
+body[data-runmode="local"][data-localmode="auto"] .btn-run{opacity:.5}
 
 /* --- environment mode ---------------------------------------------------- */
 .envmode{margin:0 0 12px;padding:12px 14px;border-radius:6px;
@@ -1412,30 +1427,66 @@ tr.colhead th.h-city{color:var(--c)}
       <div class="runmode">
         <div class="runmode-head">
           <span class="runmode-t">How this bench runs</span>
-          <span class="runmode-badge" id="runmode-badge">MANUAL</span>
+          <span class="runmode-badge" id="runmode-badge">LOCAL · MANUAL</span>
         </div>
+
+        <!-- Where first, then how. Two questions, and they are not the same
+             question: whose machine does the work, and whether a person drives
+             it. Asking them as one flat list of three put "GitHub" beside
+             "manual", which are not alternatives to each other. -->
         <div class="runmode-opts">
-          <label class="runmode-opt on" data-mode="manual">
-            <input type="radio" name="runmode" value="manual" checked>
-            <span class="runmode-ot">
-              <span class="runmode-on">Manual — on this machine</span>
-              <span class="runmode-od">You press Run. The binaries in
-                <code>./bin</code> do the work here, against the environment
-                chosen below. Nothing leaves this machine and no repository is
-                touched.</span>
-            </span>
-          </label>
           <label class="runmode-opt" data-mode="github">
             <input type="radio" name="runmode" value="github">
             <span class="runmode-ot">
-              <span class="runmode-on">GitHub Actions — on GitHub's machines</span>
-              <span class="runmode-od">The same code runs on every commit to the
-                openCenter CLI repository: <code>mode: commands</code> for the
-                tables, <code>mode: lifecycle</code> for the twenty-one phases.
-                Set it up in the panel below.</span>
+              <span class="runmode-on">GitHub Actions — full test</span>
+              <span class="runmode-od">On GitHub's machines, on every commit to
+                the openCenter CLI repository. One action, two modes:
+                <code>mode: commands</code> for the tables and
+                <code>mode: lifecycle</code> for the twenty-one phases. Always
+                the whole thing — there is no half a CI run. Set it up in the
+                panel below.</span>
+            </span>
+          </label>
+          <label class="runmode-opt on" data-mode="local">
+            <input type="radio" name="runmode" value="local" checked>
+            <span class="runmode-ot">
+              <span class="runmode-on">Local test — on this machine</span>
+              <span class="runmode-od">The binaries in <code>./bin</code> do the
+                work here, against the environment chosen below. Nothing leaves
+                this machine and no repository is touched. Choose how it is
+                driven →</span>
             </span>
           </label>
         </div>
+
+        <!-- The second question, and only when it applies. A CI run is always
+             the full one, so this appears under Local and nowhere else. -->
+        <div class="runmode-sub" id="runmode-sub">
+          <span class="runmode-sub-l">Local test mode</span>
+          <div class="runmode-opts">
+            <label class="runmode-opt on" data-local="auto">
+              <input type="radio" name="runlocal" value="auto" checked>
+              <span class="runmode-ot">
+                <span class="runmode-on">Full automatic — one button</span>
+                <span class="runmode-od">The twenty-one phases end to end: build
+                  the CLI, configure, validate, generate, deploy, prove healthy,
+                  smoke, break things, tear down, and prove nothing was left.
+                  This is the same run CI does.</span>
+              </span>
+            </label>
+            <label class="runmode-opt" data-local="manual">
+              <input type="radio" name="runlocal" value="manual">
+              <span class="runmode-ot">
+                <span class="runmode-on">Manual — one command at a time</span>
+                <span class="runmode-od">You press Run on each stage and each
+                  command in the tables below, and read the result before moving
+                  on. For working on one command, not for judging a build.</span>
+              </span>
+            </label>
+          </div>
+          <div class="runmode-go" id="runmode-go"></div>
+        </div>
+
         <p class="runmode-note" id="runmode-note"></p>
       </div>
     </section>
@@ -4141,20 +4192,34 @@ function showClusterOutput(text) {
 // still work in GitHub mode, dimmed, because a page that removes controls when
 // you pick a mode reads as broken rather than as focused.
 
+// Two questions, not one. Where the work happens, and — locally only — whether
+// a person drives it. A CI run is always the whole thing, so the second question
+// has no meaning there and is not asked.
+
 const RUNMODE_KEY = "opencli.runmode";
+const LOCALMODE_KEY = "opencli.runmode.local";
 
 function runMode() {
   try {
-    return localStorage.getItem(RUNMODE_KEY) === "github" ? "github" : "manual";
+    return localStorage.getItem(RUNMODE_KEY) === "github" ? "github" : "local";
   } catch (error) {
-    // Private browsing, or storage disabled. Manual is the safe default: it is
+    // Private browsing, or storage disabled. Local is the safe default: it is
     // the one that needs no repository, no token and no setup.
-    return "manual";
+    return "local";
+  }
+}
+
+// localMode is how a local run is driven. Meaningless under GitHub.
+function localMode() {
+  try {
+    return localStorage.getItem(LOCALMODE_KEY) === "manual" ? "manual" : "auto";
+  } catch (error) {
+    return "auto";
   }
 }
 
 function setRunMode(mode) {
-  const chosen = mode === "github" ? "github" : "manual";
+  const chosen = mode === "github" ? "github" : "local";
   try {
     localStorage.setItem(RUNMODE_KEY, chosen);
   } catch (error) {
@@ -4163,21 +4228,66 @@ function setRunMode(mode) {
   renderRunMode();
 }
 
+function setLocalMode(mode) {
+  const chosen = mode === "manual" ? "manual" : "auto";
+  try {
+    localStorage.setItem(LOCALMODE_KEY, chosen);
+  } catch (error) {
+    // Not fatal.
+  }
+  renderRunMode();
+}
+
 function renderRunMode() {
   const mode = runMode();
+  const local = localMode();
   document.body.setAttribute("data-runmode", mode);
+  document.body.setAttribute("data-localmode", local);
 
   const badge = $("runmode-badge");
   if (badge) {
-    badge.textContent = mode === "github" ? "GITHUB ACTIONS" : "MANUAL";
+    badge.textContent = mode === "github"
+      ? "GITHUB ACTIONS · FULL"
+      : (local === "auto" ? "LOCAL · FULL AUTOMATIC" : "LOCAL · MANUAL");
     badge.setAttribute("data-mode", mode);
   }
 
-  for (const option of document.querySelectorAll(".runmode-opt")) {
+  for (const option of document.querySelectorAll(".runmode-opt[data-mode]")) {
     const its = option.getAttribute("data-mode");
     option.classList.toggle("on", its === mode);
     const radio = option.querySelector("input");
     if (radio) radio.checked = its === mode;
+  }
+  for (const option of document.querySelectorAll(".runmode-opt[data-local]")) {
+    const its = option.getAttribute("data-local");
+    option.classList.toggle("on", its === local);
+    const radio = option.querySelector("input");
+    if (radio) radio.checked = its === local;
+  }
+
+  // The one button, when one button is what was asked for.
+  //
+  // It starts the lifecycle rather than anything new. "Run everything locally"
+  // and "run the twenty-one phases" are the same thing — the phases are the
+  // whole job, in order, and the command tables are the manual way through the
+  // same ground.
+  const go = $("runmode-go");
+  if (go) {
+    clear(go);
+    if (mode === "local" && local === "auto") {
+      const button = el("button", "btn primary", "Run the full test now");
+      button.addEventListener("click", () => {
+        const card = $("e2e");
+        if (card && card.scrollIntoView) {
+          card.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        if (typeof labStart === "function") labStart("run");
+      });
+      go.append(button);
+      go.append(el("span", "why",
+        "Starts the twenty-one phases with the profile selected in the Cluster " +
+        "Lifecycle E2E panel. Real-provider profiles are refused from this page."));
+    }
   }
 
   // What the choice means for the buttons the reader can see, said plainly.
@@ -4191,13 +4301,19 @@ function renderRunMode() {
         "its run button. The Run buttons on this page still work — they are " +
         "dimmed because they run here, not there, and a green tick from this " +
         "machine is not evidence about a commit."));
-    } else {
-      note.append(el("b", null, "Runs happen here. "));
+    } else if (local === "auto") {
+      note.append(el("b", null, "One button, the whole job. "));
       note.append(document.createTextNode(
-        "Press Run on any command, or “Run the full lifecycle” for the " +
-        "twenty-one phases. Nothing leaves this machine and no repository is " +
-        "touched. GitHub runs the same code on every commit — switch above to " +
-        "set that up."));
+        "The per-command Run buttons below are dimmed rather than disabled: " +
+        "full automatic is not the route being offered, but somebody sometimes " +
+        "needs exactly one command, and that is what manual mode is for."));
+    } else {
+      note.append(el("b", null, "You drive it. "));
+      note.append(document.createTextNode(
+        "Press Run on each command in the tables below and read the result " +
+        "before moving on. Good for working on one command; not a way to judge " +
+        "a build, because nothing here checks that what setup created got " +
+        "removed again."));
     }
   }
 
@@ -4214,10 +4330,15 @@ function renderRunMode() {
 }
 
 function wireRunMode() {
-  for (const option of document.querySelectorAll(".runmode-opt")) {
+  for (const option of document.querySelectorAll(".runmode-opt[data-mode]")) {
     option.addEventListener("click", () => {
       renderRunMode.userChose = true;
       setRunMode(option.getAttribute("data-mode"));
+    });
+  }
+  for (const option of document.querySelectorAll(".runmode-opt[data-local]")) {
+    option.addEventListener("click", () => {
+      setLocalMode(option.getAttribute("data-local"));
     });
   }
   renderRunMode();
