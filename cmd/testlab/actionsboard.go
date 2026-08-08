@@ -30,6 +30,10 @@ type actionsBoard struct {
 	Configured bool              `json:"configured"`
 	Repository string            `json:"repository,omitempty"`
 	Runs       []actionsBoardRun `json:"runs,omitempty"`
+	// E2ERuns are the lifecycle workflow's runs. A separate list, not merged:
+	// the two benches answer different questions, and a summary that showed
+	// one CI verdict could not say which of them it belonged to.
+	E2ERuns []actionsBoardRun `json:"e2e_runs,omitempty"`
 	// Error is reported rather than swallowed. A board that silently shows no
 	// runs when the token expired is worse than one that says so.
 	Error string `json:"error,omitempty"`
@@ -102,8 +106,8 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
-	runs, err := actionsetup.ListRuns(ctx,
-		gitopsupdate.Config{Repository: repository}, c.redactor, 5)
+	config := gitopsupdate.Config{Repository: repository}
+	runs, err := actionsetup.ListRuns(ctx, config, c.redactor, 5)
 	if err != nil {
 		board.Error = c.redactor.String(err.Error())
 		_ = json.NewEncoder(w).Encode(board)
@@ -139,6 +143,38 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		board.Runs = append(board.Runs, entry)
+	}
+
+	// The lifecycle's own workflow. Failing to read it is not an error on the
+	// board: a repository that runs the command bench and not the lifecycle is
+	// a normal thing to be, and reporting it as a fault would make every such
+	// board red.
+	e2eRuns, e2eErr := actionsetup.ListRunsOf(ctx, config, c.redactor, 3,
+		actionsetup.KindE2E)
+	if e2eErr == nil {
+		asked = 0
+		for _, run := range e2eRuns {
+			entry := actionsBoardRun{
+				Number:   run.Number,
+				Title:    run.Title,
+				Outcome:  run.Outcome(),
+				Commit:   shortCommit(run.Commit),
+				Branch:   run.Branch,
+				Duration: durationWords(run.Seconds),
+				URL:      run.URL,
+			}
+			if !run.Started.IsZero() {
+				entry.Age = ageWords(time.Since(run.Started))
+			}
+			if entry.Outcome == "failure" && asked < 2 {
+				asked++
+				if failures, err := actionsetup.RunFailures(ctx, config,
+					c.redactor, run.ID, 12); err == nil {
+					entry.Failures = failures
+				}
+			}
+			board.E2ERuns = append(board.E2ERuns, entry)
+		}
 	}
 	_ = json.NewEncoder(w).Encode(board)
 }

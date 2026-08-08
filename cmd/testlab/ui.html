@@ -942,6 +942,19 @@ body[data-runmode="local"] #actions-block{display:none}
 .e2e-rowf-c{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:11px;
   color:#FF9E93;word-break:break-all}
 .e2e-rowf-s{display:block;font-size:10.5px;color:var(--fg3)}
+.tsum-bench{width:100%;border-collapse:collapse;margin:0 0 14px}
+.tsum-bench th{text-align:left;font-size:10px;font-weight:800;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--fg3);padding:0 10px 6px 0;
+  border-bottom:1px solid rgba(255,255,255,.12)}
+.tsum-bench td{padding:9px 10px 9px 0;border-bottom:1px solid rgba(255,255,255,.06);
+  vertical-align:top}
+.tsum-bench-n{font-weight:800;font-size:12px;letter-spacing:.03em;text-transform:uppercase}
+.tsum-bench-d{font-size:10.5px;color:var(--fg3)}
+.tsum-bench-v{font-size:12px;font-weight:700;color:var(--fg1);text-decoration:none}
+.tsum-bench-v.bad{color:#FF6B61}
+.tsum-bench-v.warn{color:#FFD60A}
+.tsum-bench-v.ok{color:#30D158}
+a.tsum-bench-v:hover{text-decoration:underline}
 .tsum-fl{margin:12px 0 0;padding:10px 12px;border-radius:8px}
 .tsum-fl.bad{border-left:3px solid #FF453A;background:rgba(255,69,58,.07)}
 .tsum-fl.warn{border-left:3px solid #FFD60A;background:rgba(255,214,10,.06)}
@@ -3555,6 +3568,24 @@ async function renderTriage() {
   // exactly what it did, and it went out in a commit before anyone noticed.
   if (!report || !report.summary) return;
 
+  // The lifecycle's own answer, read here so the summary can carry both
+  // benches. Failing to read it leaves the row saying "not run", which is
+  // true of a console that has never run one.
+  try {
+    const state = await (await fetch("/api/e2e/state")).json();
+    const phases = state.phases || [];
+    app.lifecycle = {
+      verdict: state.verdict || "",
+      total: phases.length,
+      passed: phases.filter((p) => p.state === "passed").length,
+    };
+    const list = await (await fetch("/api/e2e/runs")).json();
+    app.lifecycleRuns = list.runs || [];
+  } catch (error) {
+    app.lifecycle = null;
+    app.lifecycleRuns = [];
+  }
+
   app.triage = report;
   report.categories = report.categories || [];
   report.failures = report.failures || [];
@@ -3731,11 +3762,49 @@ async function refreshActionsBoard() {
   try {
     const response = await fetch("/api/actions-board");
     if (!response.ok) return;
-    renderActionsBoard(host, await response.json());
+    const board = await response.json();
+    fillBenchCI(board);
+    renderActionsBoard(host, board);
   } catch (error) {
     // Silent. This section is additional; the local results above it stand on
     // their own, and an error banner for a panel nobody configured is noise.
   }
+}
+
+// The GitHub half of each bench row, filled in when the board arrives.
+//
+// Drawn as "reading…" first rather than left blank, because a blank cell and a
+// cell that has not answered yet look the same, and one of them is a bug.
+function fillBenchCI(board) {
+  const say = (id, runs, what) => {
+    const cell = $(id);
+    if (!cell) return;
+    clear(cell);
+    if (!board || !board.configured) {
+      cell.append(el("span", "muted", "no repository connected"));
+      return;
+    }
+    if (board.error) {
+      cell.append(el("span", "muted", "could not read"));
+      return;
+    }
+    const run = (runs || [])[0];
+    if (!run) {
+      cell.append(el("span", "muted", "no " + what + " run yet"));
+      return;
+    }
+    const failures = (run.failures || []).length;
+    const text = run.outcome + (failures ? " · " + failures + " problem"
+      + (failures === 1 ? "" : "s") : "");
+    const tone = run.outcome === "failure" ? "bad"
+      : (run.outcome === "success" ? "ok" : "");
+    const link = el("a", "tsum-bench-v " + tone, text);
+    if (run.url) { link.href = run.url; link.target = "_blank"; link.rel = "noopener noreferrer"; }
+    cell.append(link);
+    if (run.age) cell.append(el("span", "tsum-bench-d", " " + run.age));
+  };
+  say("tsum-ci-commands", board && board.runs, "command bench");
+  say("tsum-ci-lifecycle", board && board.e2e_runs, "lifecycle");
 }
 
 function renderActionsBoard(host, board) {
@@ -3860,6 +3929,52 @@ function renderTriageBand(band, report) {
   // a reader was looking at was identified only by one of the two answers
   // inside it.
   band.append(el("h2", "tsum-board-t", "Test Results Summary"));
+
+  // Two benches, four answers.
+  //
+  // The band used to report the command bench only, in two places, while the
+  // lifecycle answered separately three panels down — so a page could say
+  // "nothing has run" above a lifecycle run that had just finished with a
+  // warning. Each bench gets a row and each row says what this machine found
+  // and what CI found, because those are different claims about the same
+  // build.
+  const benches = el("table", "tsum-bench");
+  const bhead = el("tr");
+  for (const title of ["Bench", "On this machine", "On GitHub"]) {
+    bhead.append(el("th", null, title));
+  }
+  benches.append(bhead);
+
+  const benchRow = (name, note, localText, localTone, ciID) => {
+    const row = el("tr");
+    const first = el("td");
+    first.append(el("div", "tsum-bench-n", name));
+    first.append(el("div", "tsum-bench-d", note));
+    row.append(first);
+    const local = el("td");
+    local.append(el("span", "tsum-bench-v " + (localTone || ""), localText));
+    row.append(local);
+    const ci = el("td");
+    ci.id = ciID;
+    ci.append(el("span", "muted", "reading…"));
+    row.append(ci);
+    benches.append(row);
+  };
+
+  const commandsLocal = summary.executed
+    ? summary.executed + "/" + summary.total + " run · " + summary.failed + " failed"
+    : "0/" + summary.total + " not run";
+  benchRow("Commands", "every CLI command, judged",
+    commandsLocal, summary.failed ? "bad" : "", "tsum-ci-commands");
+
+  const lc = app.lifecycle || {};
+  const lcLocal = lc.verdict
+    ? lc.verdict + " · " + (lc.passed || 0) + "/" + (lc.total || 0) + " phases passed"
+    : "not run";
+  benchRow("Lifecycle", "build, deploy, prove healthy, destroy",
+    lcLocal, /fail/i.test(lc.verdict || "") ? "bad"
+      : (/warn/i.test(lc.verdict || "") ? "warn" : ""), "tsum-ci-lifecycle");
+  band.append(benches);
 
   band.append(sectionHeading("Local results", summary.executed
     ? "run on this machine, by the buttons below — only the commands actually pressed"
@@ -4006,10 +4121,36 @@ function renderTriageBand(band, report) {
       environment: b.environment,
     })));
   listLocal(allFailures.filter((f) => !LAB_SOFT[f.category]),
-    "FAIL — " + allFailures.filter((f) => !LAB_SOFT[f.category]).length
+    "COMMANDS FAIL — " + allFailures.filter((f) => !LAB_SOFT[f.category]).length
     + " command(s) failed", "bad");
   listLocal(allFailures.filter((f) => LAB_SOFT[f.category]),
-    "WARNING — " + allFailures.filter((f) => LAB_SOFT[f.category]).length
+    "COMMANDS WARNING — " + allFailures.filter((f) => LAB_SOFT[f.category]).length
+    + " warning(s)", "warn");
+
+  // The lifecycle's failures, as their own list. Two benches, two lists: they
+  // run different things and a merged list could not say which bench a defect
+  // came from, which is the first thing needed to go and reproduce it.
+  const lcFindings = [];
+  const lcSeen = new Set();
+  for (const run of app.lifecycleRuns || []) {
+    for (const f of run.failures || []) {
+      const key = labDefectKey(f);
+      if (lcSeen.has(key)) continue;
+      lcSeen.add(key);
+      lcFindings.push({
+        command: labDefectKey(f).split(" || ")[0] || f.phase,
+        reproduce: f.command,
+        cause: f.cause,
+        category: f.category,
+        environment: run.profile,
+      });
+    }
+  }
+  listLocal(lcFindings.filter((f) => !LAB_SOFT[f.category]),
+    "LIFECYCLE FAIL — " + lcFindings.filter((f) => !LAB_SOFT[f.category]).length
+    + " distinct problem(s)", "bad");
+  listLocal(lcFindings.filter((f) => LAB_SOFT[f.category]),
+    "LIFECYCLE WARNING — " + lcFindings.filter((f) => LAB_SOFT[f.category]).length
     + " warning(s)", "warn");
   // Above everything the band has drawn so far — the health tile, the counts,
   // the environment bars — because what broke is what the band is read for.
