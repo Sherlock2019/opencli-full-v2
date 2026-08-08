@@ -148,17 +148,30 @@ func TestCleanupAlwaysRuns(t *testing.T) {
 	}
 }
 
-// And the evidence upload, which stayed in the workflow.
+// And the evidence upload, which lives in the action rather than the workflow.
+//
+// It was in the workflow, pointing at artifacts/ — the path the bench uses when
+// run by hand, not the one it uses under this action. It found nothing on all
+// four profiles. The action uploads from where it actually put the run.
 func TestEvidenceAlwaysUploads(t *testing.T) {
-	rendered := string(Workflow(Options{Kind: KindE2E, E2E: E2EOptions{Nightly: "kind"}}))
-	uploads := strings.Count(rendered, "uses: actions/upload-artifact@v4")
-	always := strings.Count(rendered, "if: always()")
-	if uploads == 0 {
+	action, err := os.ReadFile(filepath.Join("..", "..", "action.yml"))
+	if err != nil {
+		t.Fatalf("read action.yml: %v", err)
+	}
+	yml := string(action)
+	upload := strings.Index(yml, "uses: actions/upload-artifact@v4")
+	if upload < 0 {
 		t.Fatal("nothing is uploaded, so a run leaves no evidence")
 	}
-	if always < uploads {
-		t.Errorf("%d upload(s) but only %d are unconditional; a failed run's "+
-			"evidence is the evidence that matters", uploads, always)
+	// Unconditional: a failed run's evidence is the evidence that matters.
+	if window := yml[max(0, upload-200) : upload+200]; !strings.Contains(window, "if: always()") {
+		t.Error("the evidence upload is conditional, so a failed run uploads nothing")
+	}
+	// And it must reach the lifecycle's own run directory. It listed runs/,
+	// invocations.jsonl and the log — none of which the lifecycle writes — so
+	// the entire upload came to 702 bytes.
+	if !strings.Contains(yml, ".opencenter-test-bench/artifacts/e2e-*/") {
+		t.Error("the upload does not include the lifecycle's run directory")
 	}
 }
 
@@ -196,29 +209,42 @@ func TestSecretsNeverReachACommandLine(t *testing.T) {
 // as a downloadable artifact, on every commit, to anybody who can read the
 // repository.
 func TestPrivateKeysAreNeverUploaded(t *testing.T) {
+	// The workflow must not upload at all. It did, from artifacts/, which is
+	// where the bench writes when run by hand and not where it writes under the
+	// action — so the steps found nothing and failed the job with
+	// if-no-files-found: error, on all four profiles, after the lifecycle had
+	// already finished and reported.
 	rendered := string(Workflow(Options{Kind: KindE2E, E2E: E2EOptions{
 		Nightly: "kind", RealEnvironment: "e2e-real-provider",
 	}}))
-
-	uploads := strings.Count(rendered, "actions/upload-artifact@v4")
-	if uploads == 0 {
-		t.Fatal("nothing is uploaded, so there is no evidence at all")
+	if strings.Contains(rendered, "actions/upload-artifact@v4") {
+		t.Errorf("the workflow uploads evidence itself, which means guessing "+
+			"where the action keeps its run directory:\n%s", rendered)
 	}
 
-	// Every evidence upload — not the JUnit ones, which are a narrow path —
-	// must carry the exclusions.
-	evidence := strings.Count(rendered, "- name: Upload evidence")
+	// The action is the one uploader, so the exclusions have to be there.
+	action, err := os.ReadFile(filepath.Join("..", "..", "action.yml"))
+	if err != nil {
+		t.Fatalf("read action.yml: %v", err)
+	}
+	yml := string(action)
+	if !strings.Contains(yml, "actions/upload-artifact@v4") {
+		t.Fatal("the action uploads nothing, so there is no evidence at all")
+	}
 	for _, pattern := range secretPaths {
-		if got := strings.Count(rendered, pattern); got < evidence {
-			t.Errorf("%q appears %d time(s) but there are %d evidence uploads",
-				pattern, got, evidence)
+		// The action works from .opencenter-test-bench/, so the same patterns
+		// carry that prefix there.
+		want := "!.opencenter-test-bench/" + strings.TrimPrefix(pattern, "!")
+		if !strings.Contains(yml, want) {
+			t.Errorf("action.yml does not exclude %q, so `cluster init`'s real "+
+				"SSH and age private keys ship as a downloadable artifact", want)
 		}
 	}
 
-	// And the JUnit upload must stay narrow rather than widening to the run
-	// directory, which would reintroduce the same problem by another door.
-	if strings.Contains(rendered, "name: "+"e2e-kind-junit-${{ github.run_id }}\n          path: artifacts/\n") {
-		t.Error("the JUnit upload takes the whole run directory")
+	// And the uploaded name must distinguish the profiles. All four matrix jobs
+	// uploaded opencenter-test-bench-<run id>, one name for four runs.
+	if !strings.Contains(yml, "name: opencenter-test-bench-${{ inputs.profile }}-") {
+		t.Error("every profile uploads under the same artifact name")
 	}
 }
 

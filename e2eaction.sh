@@ -22,7 +22,16 @@ BENCH=./bin/bench
 
 # What the generated workflow will say. All optional — left empty, the schedule
 # and the real-provider job are simply not written, which is the safe default.
-export OPENCLI_E2E_CLI_REPO="${OPENCLI_E2E_CLI_REPO:-opencenter-cloud/openCenter-cli}"
+#
+# OPENCLI_E2E_CLI_REPO is deliberately empty. This workflow is installed *into*
+# the openCenter CLI repository, so actions/checkout has already put the commit
+# that triggered the run on the runner, and blank means "test whoever called
+# me". It used to default to opencenter-cloud/openCenter-cli, which is a
+# different repository from the one being tested and pinned every run to a fixed
+# ref — CI would have gone green against an unchanging upstream commit while the
+# change under review was never built. The action's own documentation calls a
+# concrete default here a trap; this was it.
+export OPENCLI_E2E_CLI_REPO="${OPENCLI_E2E_CLI_REPO:-}"
 export OPENCLI_E2E_NIGHTLY="${OPENCLI_E2E_NIGHTLY:-}"
 export OPENCLI_E2E_REAL_ENVIRONMENT="${OPENCLI_E2E_REAL_ENVIRONMENT:-}"
 export OPENCLI_E2E_TIMEOUT_MINUTES="${OPENCLI_E2E_TIMEOUT_MINUTES:-60}"

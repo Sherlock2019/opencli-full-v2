@@ -511,34 +511,29 @@ var secretPaths = []string{
 	"!artifacts/**/id_*",
 }
 
-// e2eEvidence uploads what the run produced, minus what must not leave the
-// runner.
+// e2eEvidence says where the evidence went. It does not upload it.
+//
+// It used to add two upload-artifact steps pointing at artifacts/ — which is
+// where the bench writes when it is run by hand, and not where it writes under
+// this action. The action puts its run directory in .opencenter-test-bench/
+// and uploads it from there itself. So both steps found nothing, and
+// if-no-files-found: error turned that into a red job on all four profiles
+// after the lifecycle had already finished and reported.
+//
+// One uploader. A workflow that re-uploads what the action already uploaded is
+// guessing at the action's internal layout, and it guessed wrong.
 func e2eEvidence(b *strings.Builder, name string) {
-	b.WriteString("\n      # if: always() — the evidence from a failed run is the evidence\n")
-	b.WriteString("      # that matters, and a conditional upload keeps only the runs\n")
-	b.WriteString("      # nobody needs.\n")
+	b.WriteString("\n      # No upload step here on purpose. The action uploads its own\n")
+	b.WriteString("      # evidence — run directory, JUnit and log — as\n")
+	b.WriteString("      # opencenter-test-bench-<profile>-<run id>, with the cluster's\n")
+	b.WriteString("      # secrets tree, *.key and id_* excluded: `cluster init` generates a\n")
+	b.WriteString("      # real SSH private key and a real age private key in there, and\n")
+	b.WriteString("      # uploading the directory whole would publish both as a\n")
+	b.WriteString("      # downloadable artifact.\n")
 	b.WriteString("      #\n")
-	b.WriteString("      # The exclusions are not tidiness. `cluster init` generates a real\n")
-	b.WriteString("      # SSH private key and a real age private key into the cluster's\n")
-	b.WriteString("      # secrets tree, and that tree is inside the run directory — so\n")
-	b.WriteString("      # uploading it whole would publish both as a downloadable artifact.\n")
-	b.WriteString("      - name: Upload evidence\n")
-	b.WriteString("        if: always()\n")
-	b.WriteString("        uses: actions/upload-artifact@v4\n")
-	b.WriteString("        with:\n")
-	b.WriteString("          name: " + name + "-${{ github.run_id }}\n")
-	b.WriteString("          path: |\n")
-	b.WriteString("            artifacts/\n")
-	for _, pattern := range secretPaths {
-		b.WriteString("            " + pattern + "\n")
-	}
-	b.WriteString("          if-no-files-found: error\n")
-	b.WriteString("\n      - name: Upload JUnit\n")
-	b.WriteString("        if: always()\n")
-	b.WriteString("        uses: actions/upload-artifact@v4\n")
-	b.WriteString("        with:\n")
-	b.WriteString("          name: " + name + "-junit-${{ github.run_id }}\n")
-	b.WriteString("          path: artifacts/*/junit/\n")
+	b.WriteString("      # Adding a second uploader here means guessing where the action\n")
+	b.WriteString("      # keeps its run directory. That guess was artifacts/, the path the\n")
+	b.WriteString("      # bench uses when run by hand, and it was wrong.\n")
 }
 
 // e2eJobName turns a profile name into a YAML key.

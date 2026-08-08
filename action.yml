@@ -429,6 +429,26 @@ runs:
     # --cli-repo points at the checkout above, so the commit that triggered the
     # run is the commit under test. That is the entire point: naming a fixed
     # repository here would pin CI to some other commit and report green on it.
+    # mise, because the lifecycle's build phase builds the CLI the way the CLI's
+    # own repository says to, and that is one of the things under test.
+    #
+    # Without it the run got as far as phase 1 and stopped:
+    #
+    #   prerequisites  BLOCKED  missing required tool(s): mise
+    #   build          BLOCKED  needs prerequisites
+    #   … eight more BLOCKED …
+    #   report         INCONCLUSIVE — blocked by Missing prerequisite
+    #
+    # which is the honest verdict and exit 3, not a pass — but it means all four
+    # profiles measured nothing. The old hand-written workflow installed mise and
+    # the composite action that replaced it did not.
+    - name: Set up mise
+      if: inputs.mode == 'lifecycle'
+      uses: jdx/mise-action@v2
+      with:
+        install: true
+        cache: true
+
     - name: Run the cluster lifecycle
       id: lifecycle
       if: inputs.mode == 'lifecycle'
@@ -458,8 +478,19 @@ runs:
       shell: bash
       working-directory: .opencenter-test-bench
       run: |
-        latest="$(ls artifacts 2>/dev/null | tail -1)"
+        # Directories only, and only ones shaped like a run id.
+        #
+        # `ls artifacts | tail -1` picked invocations.jsonl, because the ledger
+        # sorts after e2e-20260808-020201 and is a file. Cleanup then reported
+        #
+        #   no run state at …/artifacts/invocations.jsonl/state/run.json:
+        #   not a directory
+        #
+        # on every job — so nothing was ever cleaned up, and the message blamed
+        # a missing state file rather than the glob that chose the wrong thing.
+        latest="$(ls -1d artifacts/e2e-*/ 2>/dev/null | tail -1)"
         if [[ -n "${latest}" ]]; then
+          latest="$(basename "${latest}")"
           ./bin/opencenter-e2e e2e cleanup \
             --run-id "${latest}" --report-dir artifacts || true
         fi
@@ -711,10 +742,14 @@ runs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: opencenter-test-bench-${{ github.run_id }}
+        name: opencenter-test-bench-${{ inputs.profile }}-${{ github.run_id }}
         path: |
           .opencenter-test-bench/artifacts/runs/
+          .opencenter-test-bench/artifacts/e2e-*/
           .opencenter-test-bench/artifacts/invocations.jsonl
           .opencenter-test-bench/bench-output.log
+          !.opencenter-test-bench/artifacts/*/config/clusters/secrets/**
+          !.opencenter-test-bench/artifacts/**/*.key
+          !.opencenter-test-bench/artifacts/**/id_*
         if-no-files-found: warn
         retention-days: 30
