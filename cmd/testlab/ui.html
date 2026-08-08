@@ -371,6 +371,12 @@ input:focus{outline:none;border-color:var(--vs-focus)}
  * on the page now, and a band answering half of it was a third place saying the
  * same thing. The blue is worth keeping though: it was the one strong colour in
  * the sidebar, and it belongs on the thing the whole sidebar is. */
+/* A provider the chosen mode cannot reach. Visible, so the reader can see the
+   full set and what it costs to get at the rest, and unusable, so the pair on
+   screen is always one the bench can actually run. */
+.envtab-off{opacity:.32;cursor:not-allowed}
+.envtab-off:hover{background:none}
+
 .rail-title{font-size:13px;letter-spacing:.02em;color:#FFFFFF;font-weight:800;
   margin:0 0 8px;padding:9px 11px;border-radius:4px;
   background:linear-gradient(90deg,#0A84FF,#1B7CFA)}
@@ -1589,14 +1595,26 @@ tr.colhead th.h-city{color:var(--c)}
       <div class="envbar">
         <div class="inner">
           <span id="envtabs" style="display:flex;gap:0;flex-wrap:wrap"></span>
-          <!-- Kept, and now labelled. Almost every command below acts on a
-               cluster definition, and without one they fail with
-               "cluster configuration not found" — which reads as a broken
-               bench rather than a missing fixture. This is the one button
-               that creates it. -->
-          <button class="primary" id="fixture-btn"
-                  title="Runs cluster init to create the test cluster that the commands below act on. Without it most of them have nothing to work with.">Create the test cluster</button>
-          <span class="fixture-why">the commands below act on this</span>
+          <!-- No longer a step you can forget.
+
+               Almost every command below acts on a cluster definition, and
+               without one they fail with "cluster configuration not found" —
+               which reads as a broken bench rather than a missing fixture. It
+               was a button you had to know to press first, so forgetting it
+               produced a failure that said nothing about openCenter.
+
+               A prerequisite is not a decision. The first command that needs a
+               fixture creates one, and says so. The button stays for the case
+               that is a decision: throwing the current one away and starting
+               from a clean definition.
+
+               `cluster init` writes a config into a throwaway sandbox. It
+               creates no infrastructure, spends nothing and needs no
+               credentials — which is why automating it costs nothing. The gate
+               that matters, --allow-mutate on deploy and destroy, is untouched. -->
+          <button id="fixture-btn"
+                  title="Throw away the current test cluster definition and run cluster init again. The commands below create one automatically when they need it, so this is only for starting clean.">Recreate the fixture</button>
+          <span class="fixture-why">created automatically when a command needs it</span>
           <!-- Everything past "generate" needs a cluster that exists. Building
                one by hand before half the table can be pressed is a reason not
                to press it. -->
@@ -2664,6 +2682,22 @@ function githubActionsPanel(commands, note) {
     out.classList.add("on");
     out.textContent = "";
     try {
+      // The fixture, if this environment has not got one yet.
+      //
+      // Almost every command acts on a cluster definition, and without one the
+      // CLI answers "cluster configuration not found" — which reads as a defect
+      // in openCenter and is really a step the reader was expected to know to
+      // press first. Creating it is a prerequisite, not a decision: it writes a
+      // config into a throwaway sandbox, spends nothing, and needs no
+      // credentials.
+      //
+      // Before the request rather than after, or the command it exists for
+      // would still be the one that fails.
+      if (typeof ensureFixture === "function") {
+        out.textContent = "preparing the test cluster…\n";
+        await ensureFixture();
+        out.textContent = "";
+      }
       const response = await fetch("/api/run", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -4088,15 +4122,56 @@ function environment() {
   return app.data.catalogue.environments.find((e) => e.id === app.env);
 }
 
+// Which providers the chosen mode can actually reach.
+//
+// The two controls could disagree, and did: mode said "Local Kind environment"
+// while the Bare metal tab was selected, and the page built
+//
+//     opencenter cluster init tb-baremetal --type baremetal
+//
+// underneath it. Kind is one provider — containers on this machine — and there
+// is no baremetal inside it. The pair had no meaning and nothing refused it.
+//
+// Kind mode offers Kind. Real and emulated offer the three that have a provider
+// behind them. This is also the pair that names a lifecycle profile, which is
+// why they must not be able to contradict each other.
+function providersForMode(mode) {
+  if (mode === "kind") return ["kind"];
+  return ["openstack", "vmware", "baremetal"];
+}
+
+function currentEnvMode() {
+  return ((app.emulation || {}).state || {}).mode || "emulated";
+}
+
 function renderTabs() {
   const tabs = clear($("envtabs"));
+  const allowed = providersForMode(currentEnvMode());
   let index = 0;
+
+  // If the mode just changed out from under the selection, move to the first
+  // provider the mode can reach rather than leaving an impossible pair on
+  // screen.
+  if (!allowed.some((id) => app.env === id || (app.env || "").includes(id))) {
+    const fallback = app.data.catalogue.environments
+      .find((env) => allowed.some((id) => env.id === id || env.id.includes(id)));
+    if (fallback) app.env = fallback.id;
+  }
+
   for (const env of app.data.catalogue.environments) {
-    const tab = el("button", "envtab");
+    const usable = allowed.some((id) => env.id === id || env.id.includes(id));
+    const tab = el("button", "envtab" + (usable ? "" : " envtab-off"));
+    tab.disabled = !usable;
     tab.setAttribute("data-hue", String(index++ % 4));
     tab.setAttribute("aria-selected", String(env.id === app.env));
     tab.append(document.createTextNode(env.name), el("span", "n", String(env.commands.length)));
-    tab.title = env.detail;
+    tab.title = usable ? env.detail
+      : env.name + " is not reachable in " + currentEnvMode() +
+        " mode. Change the environment mode above to select it.";
+    if (!usable) {
+      tabs.append(tab);
+      continue;
+    }
     // The flow is per-environment too: Kind has stages the others do not,
     // and only Kind offers a cluster this bench can build.
     tab.addEventListener("click", () => {
@@ -5160,11 +5235,30 @@ function collectDetailRows() {
   return found;
 }
 
-async function makeFixture() {
+// ensureFixture creates the test cluster if this environment has not got one.
+//
+// Called before a command runs, so a missing fixture is no longer a step
+// somebody forgets and then reads "cluster configuration not found" as a defect
+// in openCenter. Once per environment per session: the flag is what makes it a
+// prerequisite rather than an action repeated before every command.
+async function ensureFixture() {
+  app.fixtureMade = app.fixtureMade || {};
+  if (app.fixtureMade[app.env]) return;
+  app.fixtureMade[app.env] = true;
+  await makeFixture(true);
+}
+
+async function makeFixture(automatic) {
   const button = $("fixture-btn");
   app.running = true;
   button.disabled = true;
-  button.textContent = "Creating…";
+  button.textContent = automatic ? "Creating the fixture…" : "Recreating…";
+  // Pressing it deliberately means starting clean, so a later command must not
+  // decide it already has one.
+  if (!automatic) {
+    app.fixtureMade = app.fixtureMade || {};
+    app.fixtureMade[app.env] = true;
+  }
   const key = app.env + "|fixture";
   try {
     const response = await fetch("/api/fixture", {
@@ -5178,7 +5272,10 @@ async function makeFixture() {
   } finally {
     app.running = false;
     button.disabled = false;
-    button.textContent = "Create fixture";
+    // The label the markup carries, not a third one. It said "Create fixture"
+    // here and "Create the test cluster" in the HTML, so the button renamed
+    // itself the first time it was pressed.
+    button.textContent = "Recreate the fixture";
     renderCommands();
   }
 }
@@ -5257,7 +5354,11 @@ function collectCredentials() {
 
 function wire() {
   $("filter").addEventListener("input", renderCommands);
-  $("fixture-btn").addEventListener("click", makeFixture);
+  // false, explicitly: a click is a deliberate recreate, not the automatic
+  // first-use path. addEventListener passes the event as the first argument,
+  // and a MouseEvent is truthy — so `makeFixture` bare would have every press
+  // report itself as automatic.
+  $("fixture-btn").addEventListener("click", () => makeFixture(false));
   $("kind-btn").addEventListener("click", toggleCluster);
   $("theme").addEventListener("click", toggleTheme);
   // The listing's primary action goes where the listing is for: the table.
