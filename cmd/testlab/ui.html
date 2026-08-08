@@ -770,6 +770,36 @@ td.rd.has-install{white-space:normal;overflow:visible}
   border:1px solid var(--line,#2a2a2e);border-radius:4px;overflow:hidden}
   padding:7px 11px;background:#0d0d10;font-size:11px;line-height:1.45}
 
+/* --- how this bench runs -------------------------------------------------
+   Two options, same shape as the environment modes below it, because it is the
+   same kind of choice made one level up: that one says where the work happens,
+   this one says whose machine does it. */
+.runmode-block{padding:0;border:0;background:none;margin-bottom:12px}
+.runmode{padding:12px 14px;border-radius:6px;
+  background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
+.runmode-head{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.runmode-t{font-size:12px;font-weight:750}
+.runmode-badge{font-size:9px;font-weight:800;letter-spacing:.09em;padding:2px 8px;
+  border-radius:3px;background:rgba(145,143,148,.22);color:var(--fg2)}
+.runmode-badge[data-mode="github"]{background:rgba(27,124,250,.22);color:#5AA9FF}
+.runmode-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:7px}
+.runmode-opt{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:4px;
+  background:#0d0d10;border:1px solid var(--line,#2a2a2e);cursor:pointer}
+.runmode-opt.on{border-color:#1B7CFA}
+.runmode-ot{display:flex;flex-direction:column;min-width:0}
+.runmode-on{font-size:11.5px;font-weight:650;color:var(--fg,#d4d4d4)}
+.runmode-od{font-size:10px;color:var(--fg2);line-height:1.35;margin-top:2px}
+.runmode-od code{color:var(--vs-lightblue)}
+.runmode-note{margin:10px 0 0;font-size:11px;line-height:1.5;color:var(--fg2)}
+.runmode-note b{color:var(--fg)}
+
+/* In GitHub mode the local Run buttons are dimmed rather than removed. Removed,
+   a reader thinks the page broke; dimmed with a reason, they know the work moved
+   somewhere else and how to bring it back. */
+body[data-runmode="github"] .runmode-note{color:#5AA9FF}
+body[data-runmode="github"] .btn-run,
+body[data-runmode="github"] #e2e-run{opacity:.45}
+
 /* --- environment mode ---------------------------------------------------- */
 .envmode{margin:0 0 12px;padding:12px 14px;border-radius:6px;
   background:var(--panel,#1b1b1f);border:1px solid var(--line,#2a2a2e)}
@@ -1366,6 +1396,50 @@ tr.colhead th.h-city{color:var(--c)}
   <main class="main">
     <div id="cluster-output" class="hidden"></div>
 
+    <!-- Where the work happens. The first choice on the page, above everything.
+
+         This is not a new idea, it is an existing one that was never on screen:
+         every run already carries --execution-channel, local or github-actions,
+         and it is recorded in the report so a verdict can be traced to the
+         machine that produced it. The page offered both and said neither, so a
+         reader pressed Run buttons without knowing they were the local half,
+         and set a repository up without knowing it ran the same stages.
+
+         Nothing is disabled by this. Manual is the default because it is what
+         works with no setup at all; choosing GitHub only changes which controls
+         the page puts in front of you. -->
+    <section class="block runmode-block" id="runmode-block">
+      <div class="runmode">
+        <div class="runmode-head">
+          <span class="runmode-t">How this bench runs</span>
+          <span class="runmode-badge" id="runmode-badge">MANUAL</span>
+        </div>
+        <div class="runmode-opts">
+          <label class="runmode-opt on" data-mode="manual">
+            <input type="radio" name="runmode" value="manual" checked>
+            <span class="runmode-ot">
+              <span class="runmode-on">Manual — on this machine</span>
+              <span class="runmode-od">You press Run. The binaries in
+                <code>./bin</code> do the work here, against the environment
+                chosen below. Nothing leaves this machine and no repository is
+                touched.</span>
+            </span>
+          </label>
+          <label class="runmode-opt" data-mode="github">
+            <input type="radio" name="runmode" value="github">
+            <span class="runmode-ot">
+              <span class="runmode-on">GitHub Actions — on GitHub's machines</span>
+              <span class="runmode-od">The same code runs on every commit to the
+                openCenter CLI repository: <code>mode: commands</code> for the
+                tables, <code>mode: lifecycle</code> for the twenty-one phases.
+                Set it up in the panel below.</span>
+            </span>
+          </label>
+        </div>
+        <p class="runmode-note" id="runmode-note"></p>
+      </div>
+    </section>
+
     <!-- GitHub Actions, first of everything.
 
          It was the tenth of eleven stages, which said "do this near the end of
@@ -1797,6 +1871,10 @@ async function start() {
   }
   app.outcomes = info.outcomes || {};
   app.env = info.catalogue.environments[0].id;
+
+  // Before anything is drawn, so the page never flashes the wrong mode and so
+  // a reader's choice survives a reload.
+  wireRunMode();
 
   renderBuildIdentity();
   const host = $("host");
@@ -4052,6 +4130,99 @@ function showClusterOutput(text) {
 // the same place the last one did. "Teardown" describes one lifecycle run's
 // ninth stage; "Reset" describes what the band is for, and it is the last thing
 // anybody does here, which is why it now sits after Results.
+// --- how this bench runs ---------------------------------------------------
+//
+// The choice already existed — every run carries --execution-channel, local or
+// github-actions, and the report records it so a verdict can be traced to the
+// machine that produced it. It was simply never on screen, so a reader pressed
+// Run without knowing they were using the local half.
+//
+// It changes emphasis, not capability. Nothing is disabled: the local buttons
+// still work in GitHub mode, dimmed, because a page that removes controls when
+// you pick a mode reads as broken rather than as focused.
+
+const RUNMODE_KEY = "opencli.runmode";
+
+function runMode() {
+  try {
+    return localStorage.getItem(RUNMODE_KEY) === "github" ? "github" : "manual";
+  } catch (error) {
+    // Private browsing, or storage disabled. Manual is the safe default: it is
+    // the one that needs no repository, no token and no setup.
+    return "manual";
+  }
+}
+
+function setRunMode(mode) {
+  const chosen = mode === "github" ? "github" : "manual";
+  try {
+    localStorage.setItem(RUNMODE_KEY, chosen);
+  } catch (error) {
+    // Not fatal. The page still works for this session.
+  }
+  renderRunMode();
+}
+
+function renderRunMode() {
+  const mode = runMode();
+  document.body.setAttribute("data-runmode", mode);
+
+  const badge = $("runmode-badge");
+  if (badge) {
+    badge.textContent = mode === "github" ? "GITHUB ACTIONS" : "MANUAL";
+    badge.setAttribute("data-mode", mode);
+  }
+
+  for (const option of document.querySelectorAll(".runmode-opt")) {
+    const its = option.getAttribute("data-mode");
+    option.classList.toggle("on", its === mode);
+    const radio = option.querySelector("input");
+    if (radio) radio.checked = its === mode;
+  }
+
+  // What the choice means for the buttons the reader can see, said plainly.
+  const note = $("runmode-note");
+  if (note) {
+    clear(note);
+    if (mode === "github") {
+      note.append(el("b", null, "Runs happen on GitHub. "));
+      note.append(document.createTextNode(
+        "Use “GitHub Action set up” below to connect a repository, then press " +
+        "its run button. The Run buttons on this page still work — they are " +
+        "dimmed because they run here, not there, and a green tick from this " +
+        "machine is not evidence about a commit."));
+    } else {
+      note.append(el("b", null, "Runs happen here. "));
+      note.append(document.createTextNode(
+        "Press Run on any command, or “Run the full lifecycle” for the " +
+        "twenty-one phases. Nothing leaves this machine and no repository is " +
+        "touched. GitHub runs the same code on every commit — switch above to " +
+        "set that up."));
+    }
+  }
+
+  // The Actions panel is the point of GitHub mode, so it opens with it.
+  const actions = $("actions-block");
+  if (actions && mode === "github" && actions.scrollIntoView) {
+    // Only on an explicit switch, never on load: scrolling a page the reader
+    // did not ask to move is how you lose their place.
+    if (renderRunMode.userChose) {
+      actions.scrollIntoView({ behavior: "smooth", block: "start" });
+      renderRunMode.userChose = false;
+    }
+  }
+}
+
+function wireRunMode() {
+  for (const option of document.querySelectorAll(".runmode-opt")) {
+    option.addEventListener("click", () => {
+      renderRunMode.userChose = true;
+      setRunMode(option.getAttribute("data-mode"));
+    });
+  }
+  renderRunMode();
+}
+
 const STAGE_NAMES = {
   teardown: "Reset",
   // Set up, because that is all this band is: wire a repository to the bench,
