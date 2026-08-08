@@ -935,7 +935,8 @@ body[data-runmode="local"] #actions-block{display:none}
 .tsum-dfx-src{color:var(--fg2)}
 .tsum-dfx-n{font-weight:800;white-space:nowrap}
 .tsum-dfx-when{white-space:nowrap;font-size:11px}
-.tsum-dfx-res{font-size:11px;min-width:150px}
+.tsum-dfx-res{font-size:11px;min-width:130px}
+.tsum-dfx-gh{font-size:11px;white-space:nowrap}
 .tsum-dfx-ci{display:block;color:#5AA9FF;text-decoration:none;font-weight:650;
   margin-bottom:3px}
 .tsum-dfx-ci:hover{text-decoration:underline}
@@ -4025,7 +4026,7 @@ function renderDefects(board) {
   const table = el("table", "tri-tbl tsum-dfx");
   const head = el("tr");
   for (const title of ["Where", "What", "Why", "Found by", "Seen", "When",
-                       "Results"]) {
+                       "GitHub run", "Evidence"]) {
     head.append(el("th", null, title));
   }
   table.append(head);
@@ -4082,17 +4083,32 @@ function renderDefects(board) {
     // These were crowded into When, which put twenty-nine run ids under a date
     // and made both unreadable. A CI finding links to its run on GitHub; a
     // local one links to that run's own report on this machine.
-    const results = el("td", "tsum-dfx-res");
-    for (const run of group.ci || []) {
-      const link = el("a", "tsum-dfx-ci", "run #" + (run.number || "?") + " on GitHub");
-      link.href = run.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.title = [run.title, run.branch, run.outcome, run.age]
-        .filter(Boolean).join(" · ");
-      results.append(link);
+    // A column of its own, always drawn.
+    //
+    // Sharing one cell with the local evidence meant a finding CI had not seen
+    // showed dates where another showed a link, and the column read as
+    // inconsistent rather than as "this one was not found there". An em dash
+    // says that outright.
+    const ci = el("td", "tsum-dfx-gh");
+    if ((group.ci || []).length) {
+      for (const run of group.ci) {
+        const link = el("a", "tsum-dfx-ci", "run #" + (run.number || "?"));
+        link.href = run.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.title = [run.title, run.branch, run.outcome, run.age]
+          .filter(Boolean).join(" · ");
+        ci.append(link);
+        if (run.age) ci.append(el("div", "tsum-dfx-pf", run.age));
+      }
+    } else {
+      const dash = el("span", "muted", "—");
+      dash.title = "No CI run has reported this. It was found on this machine.";
+      ci.append(dash);
     }
+    row.append(ci);
 
+    const results = el("td", "tsum-dfx-res");
     const runs = (group.runs || []).slice()
       .sort((a, b) => String(b.id).localeCompare(String(a.id)));
     if (runs.length) {
@@ -4123,6 +4139,10 @@ function renderDefects(board) {
           leaked + " of these left resources behind"));
       }
       results.append(links);
+    } else {
+      const dash = el("span", "muted", "—");
+      dash.title = "Found on GitHub, so there is no report on this machine.";
+      results.append(dash);
     }
     row.append(results);
     table.append(row);
@@ -4132,7 +4152,7 @@ function renderDefects(board) {
   if (theirs.length) {
     const divider = el("tr", "tsum-dfx-div");
     const cell = el("td", null, "not openCenter's fault — " + theirs.length + " item(s)");
-    cell.colSpan = 7;
+    cell.colSpan = 8;
     divider.append(cell);
     table.append(divider);
     for (const group of theirs) draw(group, true);
