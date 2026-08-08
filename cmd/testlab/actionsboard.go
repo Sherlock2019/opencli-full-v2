@@ -133,8 +133,11 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 		// nothing.
 		// The newest few only. Each uncached run costs two or more requests,
 		// and anonymously GitHub allows sixty an hour — a board that spends
-		// them on the tenth-oldest red row cannot draw the newest one.
-		if entry.Outcome == "failure" && asked < 3 {
+		// them on the tenth-oldest row cannot draw the newest one.
+		//
+		// Green runs are asked too: a lifecycle run ending in WARNING exits 0,
+		// so GitHub calls it a success while it carries every finding it made.
+		if entry.Outcome != "" && entry.Outcome != "cancelled" && asked < 3 {
 			asked++
 			failures, err := actionsetup.RunFailures(ctx,
 				gitopsupdate.Config{Repository: repository}, c.redactor, run.ID, 12)
@@ -166,7 +169,7 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 			if !run.Started.IsZero() {
 				entry.Age = ageWords(time.Since(run.Started))
 			}
-			if entry.Outcome == "failure" && asked < 2 {
+			if entry.Outcome != "" && entry.Outcome != "cancelled" && asked < 2 {
 				asked++
 				if failures, err := actionsetup.RunFailures(ctx, config,
 					c.redactor, run.ID, 12); err == nil {

@@ -603,6 +603,37 @@ runs:
           --report-dir artifacts ${approve} "${skips[@]}"
         echo "exit=$?" >> "$GITHUB_OUTPUT"
 
+        # Every lifecycle finding as an annotation.
+        #
+        # The command bench had this and the lifecycle did not, so a CI
+        # lifecycle run reported nothing whatever it found — and because a
+        # WARNING run exits 0, GitHub called it success and there was not even a
+        # red mark to go looking behind. The console reads annotations back
+        # through the checks API, so without these its GitHub column was empty
+        # for the half of the bench that produces most of the findings.
+        #
+        # ::warning:: for the categories that are not openCenter's fault, so a
+        # port clash on a runner does not read as a product defect.
+        for report in artifacts/*/reports/report.json artifacts/reports/report.json; do
+          [[ -f "${report}" ]] || continue
+          python3 - "${report}" <<'PY'
+        import json, sys
+        d = json.load(open(sys.argv[1]))
+        one = lambda v: str(v or "").replace("\n", " ").replace("::", ":")[:220]
+        soft = {"Environment issue", "Provider issue", "Missing prerequisite",
+                "Expected injected failure"}
+        for f in d.get("findings") or []:
+            level = "warning" if f.get("category") in soft else "error"
+            print("::%s title=%s::%s — wanted: %s — got: %s%s" % (
+                level,
+                one(f.get("category") or "openCenter lifecycle"),
+                one(f.get("command") or f.get("phase")),
+                one(f.get("expected")),
+                one(f.get("actual")),
+                " — reproduce: " + one(f.get("reproduce")) if f.get("reproduce") else ""))
+        PY
+        done
+
     # Runs after a lifecycle however it ended, and especially when it failed: a
     # run that died mid-deploy is the one that left a cluster behind.
     - name: Clean up whatever the lifecycle left

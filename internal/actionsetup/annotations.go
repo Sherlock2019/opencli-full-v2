@@ -88,7 +88,13 @@ func RunFailures(ctx context.Context, config gitopsupdate.Config,
 
 	var failures []Annotation
 	for _, job := range jobs.Jobs {
-		if job.Conclusion != "failure" || len(failures) >= limit {
+		// Every finished job, not only the failed ones.
+		//
+		// A lifecycle run that ends in WARNING exits 0, so GitHub calls the job
+		// a success — and skipping successes meant the half of the bench that
+		// produces most of the findings reported none of them. A green job with
+		// annotations on it is exactly the case worth reading.
+		if job.Conclusion == "" || job.Conclusion == "skipped" || len(failures) >= limit {
 			continue
 		}
 		body, err := api(ctx, config, redactor,
@@ -107,7 +113,11 @@ func RunFailures(ctx context.Context, config gitopsupdate.Config,
 			continue
 		}
 		for _, note := range notes {
-			if note.Level != "failure" || len(failures) >= limit {
+			// Warnings too. The lifecycle marks what is not openCenter's fault
+			// as a warning, and dropping those loses the environment issues
+			// that explain a run rather than condemn a build.
+			if (note.Level != "failure" && note.Level != "warning") ||
+				len(failures) >= limit {
 				continue
 			}
 			command, message := splitAnnotation(note.Title, note.Message)
