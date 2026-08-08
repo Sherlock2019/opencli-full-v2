@@ -594,6 +594,11 @@ runs:
           echo "::notice::This lifecycle run skips: ${{ inputs.skip_phases }}. It proves less than a full run."
         fi
 
+        # set +e around the run, because GitHub runs this with `bash -eo
+        # pipefail`: a FAIL verdict exits 2 and the step aborted there, taking
+        # the annotations with it. Every finding was written to the report and
+        # none was ever announced — on precisely the runs that had findings.
+        set +e
         ./bin/opencenter-e2e e2e run \
           --profile "${{ inputs.profile }}" \
           --execution-channel github-actions \
@@ -601,7 +606,9 @@ runs:
           --destroy-after-test="${{ inputs.destroy_after_test }}" \
           --timeout "${{ inputs.timeout }}" \
           --report-dir artifacts ${approve} "${skips[@]}"
-        echo "exit=$?" >> "$GITHUB_OUTPUT"
+        code=$?
+        set -e
+        echo "exit=${code}" >> "$GITHUB_OUTPUT"
 
         # Every lifecycle finding as an annotation.
         #
