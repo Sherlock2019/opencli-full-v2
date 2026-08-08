@@ -121,13 +121,15 @@ var Stages = []Stage{
 		New: true, After: "deploy",
 		// Between deploy's violet and operate's orchid, for the same reason
 		// Build takes cyan: its place in the ramp, not a colour meaning "new".
-		// systemPurple, between deploy and operate.
+		// systemGreen, asked for directly.
 		//
-		// Dark ink, not white: #FFFFFF on this purple measures 3.52:1, under the
-		// 4.5:1 floor — the contrast test caught it, which is what it is for.
-		// systemPurple is bright enough that white fails on it and near-black
-		// does not.
-		Fill: "#BF5AF2", OnFill: "#26003A",
+		// Against the rule the rest of the palette follows — green means PASS on
+		// this page — and worth one line saying so: a green Health band sits a
+		// few inches from a green PASS badge and they mean different things.
+		// The reading that argues for it is stronger here than anywhere else,
+		// though: this band is the one that asks whether the platform is
+		// healthy, and green is what healthy looks like.
+		Fill: "#30D158", OnFill: "#062A11",
 		Phases: []ID{PhaseKubernetes, PhasePlatform},
 	},
 	{

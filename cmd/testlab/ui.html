@@ -882,6 +882,22 @@ body[data-runmode="github"] .runmode-sub{display:none}
    walking. The mode is where it is switched on, and the Local note says so. */
 body[data-runmode="local"] #actions-block{display:none}
 
+/* The lifecycle runner card is gone.
+ *
+ * Everything on it now lives where the decision is made: the profile is the
+ * mode-by-provider pair in "Choose your Test Deployment Env", and the start
+ * button is "Run the full test now" under Run options. Its own copies were a
+ * third place to choose the same thing and a second place to start the same
+ * run.
+ *
+ * Hidden, not deleted: labEnvironment, labFillSelects, labStart and labBoard
+ * read and write these nodes on every refresh, and a null getElementById throws
+ * before the panel draws. The controls that had nowhere else to go — Plan,
+ * Resume, Diagnose, Clean up, and the phase window — are moved into the results
+ * panel at boot, which is where somebody troubleshooting a run is already
+ * looking. */
+#e2e{display:none}
+
 /* "No credentials needed" is an answer, not an empty state, so it reads as one
    rather than as a panel that failed to load. */
 .creds-none{padding:10px 12px;border-radius:8px;border-left:3px solid #40C8E0;
@@ -1177,7 +1193,7 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 [data-stage="validate"]        {--fill:#0A84FF; --on-fill:#00142B}   /* systemBlue */
 [data-stage="generate"]        {--fill:#5E5CE6; --on-fill:#FFFFFF}   /* systemIndigo */
 [data-stage="deploy"]          {--fill:#7D5FE6; --on-fill:#FFFFFF}   /* indigo -> purple */
-[data-stage="operate"]         {--fill:#D07AF0; --on-fill:#2A0830}   /* light purple */
+[data-stage="operate"]         {--fill:#FF453A; --on-fill:#2A0603}   /* systemRed. Dark ink: white on it is 3.41:1, under the floor */
 [data-stage="teardown"]        {--fill:#636366; --on-fill:#F2F2F7}   /* systemGray2 */
 [data-stage="results"]   {--fill:#F2F2F7; --on-fill:#141417}   /* systemGray6 */
 /* GitHub Actions Integration is blue, and sits right after results — the
@@ -4299,6 +4315,7 @@ function renderTabs() {
     tab.addEventListener("click", () => {
       app.env = env.id;
       renderTabs(); renderFlow(); renderCommands();
+      syncProfileFromEnvironment();
       // The panel is per-environment: vSphere's credentials are no use on
       // the OpenStack tab, and vice versa.
       renderCredentials();
@@ -4566,6 +4583,8 @@ function setRunMode(mode) {
     // Not fatal. The page still works for this session.
   }
   renderRunMode();
+  relocateLifecycleControls();
+  syncProfileFromEnvironment();
 }
 
 function setLocalMode(mode) {
@@ -4576,6 +4595,8 @@ function setLocalMode(mode) {
     // Not fatal.
   }
   renderRunMode();
+  relocateLifecycleControls();
+  syncProfileFromEnvironment();
 }
 
 function renderRunMode() {
@@ -4672,6 +4693,46 @@ function renderRunMode() {
   }
 }
 
+// The lifecycle controls that survive the runner card, relocated at boot.
+//
+// Plan, Resume, Diagnose, Clean up and the phase window have no home in the
+// Environment panel or in Run options — they act on a run that already exists,
+// which is what the results panel is about. Moved rather than duplicated:
+// appendChild relocates the same nodes, so every listener and id survives.
+function relocateLifecycleControls() {
+  const results = document.querySelector("#e2e-results .e2e-body");
+  if (!results) return;
+  const run = $("e2e-run");
+  const adv = document.querySelector("#e2e .e2e-adv");
+  if (run && run.parentElement && !run.dataset.moved) {
+    run.dataset.moved = "1";
+    results.insertBefore(run.parentElement, results.firstChild);
+  }
+  if (adv && !adv.dataset.moved) {
+    adv.dataset.moved = "1";
+    results.insertBefore(adv, results.firstChild);
+  }
+}
+
+// The profile is the mode-by-provider pair, so it is read from the Environment
+// panel rather than chosen a second time. The select stays in the document and
+// hidden: labProfile, labFillSelects and labStart all read its value.
+function syncProfileFromEnvironment() {
+  const select = $("e2e-profile");
+  if (!select || !select.options.length) return;
+  const mode = currentEnvMode();
+  const provider = (app.env || "").replace(/^tb-/, "");
+  let want = mode === "kind" ? "kind"
+    : mode === "real" ? provider + "-real"
+    : provider + "-emulated";
+  const has = (name) => Array.from(select.options).some((o) => o.value === name);
+  if (!has(want)) want = has("configuration-only") ? "configuration-only" : select.options[0].value;
+  if (select.value !== want) {
+    select.value = want;
+    if (typeof labEnvironment === "function") labEnvironment();
+  }
+}
+
 function wireRunMode() {
   for (const option of document.querySelectorAll(".runmode-opt[data-mode]")) {
     option.addEventListener("click", () => {
@@ -4685,6 +4746,8 @@ function wireRunMode() {
     });
   }
   renderRunMode();
+  relocateLifecycleControls();
+  syncProfileFromEnvironment();
 }
 
 const STAGE_NAMES = {

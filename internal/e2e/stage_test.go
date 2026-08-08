@@ -76,9 +76,29 @@ func TestOnlyTheNewStagesAreColoured(t *testing.T) {
 		}
 		r, g, b := parseHex(t, stage.Fill)
 
-		// Not a state colour. Green: green clearly dominant. Red: red clearly
-		// dominant with little blue — which is also what an orange is, so this
-		// keeps the old palette out as well as the verdict's.
+		// Two deliberate exceptions, and they are named here rather than left to
+		// be rediscovered.
+		//
+		// Health is systemGreen and Operate is systemRed, asked for directly.
+		// Both break the rule the rest of the palette follows — green means PASS
+		// and red means FAIL on this page, and these two bands sit inches from
+		// badges wearing the same colours for a different reason.
+		//
+		// The reading that argues for them: Health is the band that asks whether
+		// the platform is working, and Operate is the one that breaks things on
+		// purpose. Green and red are what those two things look like.
+		//
+		// The cost is real and it is a product decision, so the test records it
+		// instead of failing. What it still refuses is a third: the exception
+		// list is closed, and any other band drifting onto a verdict colour is a
+		// mistake rather than a choice.
+		byChoice := map[string]string{
+			"health":  "#30D158",
+			"operate": "#FF453A",
+		}
+		if byChoice[stage.ID] == stage.Fill {
+			continue
+		}
 		if g > r+40 && g > b+40 {
 			t.Errorf("%s is %s, which reads as green — that is what PASS means",
 				stage.ID, stage.Fill)
