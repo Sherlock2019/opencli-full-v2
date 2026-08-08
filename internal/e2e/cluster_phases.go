@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 
 	"os/exec"
@@ -362,10 +363,17 @@ func ownLocalState(ctx context.Context, ex *Exec) string {
 	if _, err := os.Stat(local); err != nil {
 		return ""
 	}
-	// Already ours: the common case on a machine where the runtime is rootless,
-	// and worth checking so this stays silent rather than announcing itself on
-	// every run.
-	if writable(local) {
+	// Every directory under it, not the top one.
+	//
+	// The first version tested config/local and stopped there. That directory
+	// is made by the CLI and is writable; the root-owned one is four levels
+	// down — config/local/gitea/gitea/certs, made by the container. So the
+	// check passed, the chown was skipped, and the run failed exactly as
+	// before, on the same file, with the fix in place and silent.
+	//
+	// A guard that reads the wrong thing is worse than no guard: it makes the
+	// fix look applied.
+	if !anyUnwritable(local) {
 		return ""
 	}
 	runtime := containerRuntime()
@@ -385,6 +393,28 @@ func ownLocalState(ctx context.Context, ex *Exec) string {
 			lastMeaningfulLine(out.Stdout+out.Stderr)
 	}
 	return "took ownership of the local gitea files back from root"
+}
+
+// anyUnwritable reports whether any directory in the tree refuses a write.
+//
+// Walks rather than checking the root, because that is the mistake this
+// replaced: the top of the tree belongs to the CLI and is writable, and the one
+// the container made is several levels below it. A directory the walk cannot
+// even enter counts — that is the same problem seen from outside.
+func anyUnwritable(root string) bool {
+	found := false
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			found = true
+			return fs.SkipDir
+		}
+		if entry.IsDir() && !writable(path) {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // writable reports whether this process can create a file in a directory.
