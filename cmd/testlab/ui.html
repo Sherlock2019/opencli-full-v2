@@ -3283,6 +3283,11 @@ async function renderEnvMode() {
   const modes = el("div", "env-modes");
   for (const mode of config.modes) {
     const option = el("label", "env-opt" + (mode.id === state.mode ? " on" : ""));
+    // The id, on the element. currentEnvMode() reads the checked control rather
+    // than app.emulation, which is filled by a later fetch — so on first paint
+    // the tabs were told the mode was "emulated" while the badge beside them
+    // said KIND, and the Kind tab was greyed out in Kind mode.
+    option.dataset.mode = mode.id;
     const radio = el("input", null);
     radio.type = "radio";
     radio.name = "envmode";
@@ -4391,7 +4396,16 @@ function providersForMode(mode) {
   return ["openstack", "vmware", "baremetal"];
 }
 
+// The mode that is actually selected on screen.
+//
+// Read from the chosen control, not from app.emulation. That object is filled
+// by a fetch which finishes after the first paint, so on load it was empty,
+// this returned the "emulated" default, and the tabs greyed out Kind — in Kind
+// mode, with a KIND badge two inches above them. The control is never stale by
+// definition: it is the thing the reader clicked.
 function currentEnvMode() {
+  const chosen = document.querySelector(".env-opt.on[data-mode]");
+  if (chosen) return chosen.dataset.mode;
   return ((app.emulation || {}).state || {}).mode || "emulated";
 }
 

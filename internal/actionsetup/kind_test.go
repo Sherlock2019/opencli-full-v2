@@ -77,14 +77,33 @@ func TestAPullRequestOnlyRunsProfilesThatCreateNothing(t *testing.T) {
 	if !found {
 		t.Fatal("cannot find where the pull-request job ends")
 	}
+	// The line is LiveApproval, not Deploys.
+	//
+	// It used to be Deploys, and that kept Kind off the matrix — so every
+	// automatic run tested everything except standing a cluster up and taking it
+	// down, which is what the bench is for. Kind deploys containers on the
+	// runner's own Docker: GitHub provides it, throws it away when the job ends,
+	// bills nothing and involves no credential.
+	//
+	// What must never appear here is a profile that reaches somebody's real
+	// infrastructure or spends money, and that is exactly what LiveApproval
+	// marks. A fork's pull request runs this matrix, so this test is the whole
+	// safety argument for that.
 	for _, profile := range e2e.Profiles {
-		if !profile.Deploys && !profile.LiveApproval {
+		if !profile.LiveApproval {
 			continue
 		}
 		if strings.Contains(safe, "- "+profile.Name+"\n") {
-			t.Errorf("%s creates infrastructure and is on the pull-request matrix",
-				profile.Name)
+			t.Errorf("%s reaches real infrastructure and is on the pull-request "+
+				"matrix, which a fork can trigger", profile.Name)
 		}
+	}
+
+	// And Kind is on it, because leaving it off is the mistake this rule change
+	// was making.
+	if !strings.Contains(safe, "- kind\n") {
+		t.Error("kind is not on the automatic matrix, so no automatic run ever " +
+			"builds a cluster")
 	}
 	// And the safe ones are all actually there, or CI silently tests less than
 	// it claims to.

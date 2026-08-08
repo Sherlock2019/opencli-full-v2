@@ -238,6 +238,26 @@ func safeProfiles() []string {
 			out = append(out, profile.Name)
 		}
 	}
+	// Kind, on top of the ones that create nothing.
+	//
+	// It deploys, so it does not qualify above — but what it deploys is
+	// containers on the runner's own Docker, which GitHub provides and throws
+	// away when the job ends. Nothing is billed, nothing outlives the job, and
+	// no credential is involved. That is a different kind of "deploys" from the
+	// real-provider profiles, which reach somebody's OpenStack and cost money.
+	//
+	// It is the only profile that proves a cluster can actually be stood up and
+	// taken down, so leaving it out meant every automatic run tested everything
+	// except the thing the bench is named after. It costs about three extra
+	// minutes.
+	//
+	// LiveApproval is still the line nothing crosses: the three *-real profiles
+	// remain dispatch-only, behind an environment with a human on it.
+	for _, profile := range e2e.Profiles {
+		if profile.Infrastructure == e2e.InfraKind && !profile.LiveApproval {
+			out = append(out, profile.Name)
+		}
+	}
 	return out
 }
 
