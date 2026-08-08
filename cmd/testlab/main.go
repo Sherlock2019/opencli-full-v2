@@ -168,6 +168,32 @@ type console struct {
 	runningSince time.Time
 }
 
+// remoteOnly reports whether a command does its work on GitHub rather than on
+// this machine.
+//
+// The single lock exists because everything local shares one docker daemon, one
+// sandbox and one cluster, so two of them at once corrupt each other. None of
+// that is true of the GitHub buttons: they push a commit or read the API, touch
+// no sandbox and no container.
+//
+// Holding them behind the same lock meant a `kind up` — which this bench now
+// starts by itself when a command needs a cluster, and which takes minutes —
+// refused to let anybody trigger a CI run:
+//
+//	kind up is already running (44s so far). Wait for it, or reload the page.
+//
+// Pressing "Run GitHub Action test" then did nothing at all, with a message
+// about a local cluster, and no run appeared on GitHub. The two have nothing to
+// do with each other.
+func remoteOnly(id string) bool {
+	switch id {
+	case "actions-install", "actions-trigger", "actions-results",
+		"actions-preview", "actions-workflow", "actions-config":
+		return true
+	}
+	return strings.HasPrefix(id, "actions-")
+}
+
 // busy reports what is running, for a refusal that names it.
 func (c *console) busy() string {
 	id, since := c.runningID, c.runningSince
@@ -695,7 +721,7 @@ func (c *console) streamContinuation(w http.ResponseWriter, r *http.Request, env
 
 func (c *console) streamResponse(w http.ResponseWriter, r *http.Request, writeHeader bool, env, id, args string, extra ...string) {
 	c.mu.Lock()
-	if c.running {
+	if c.running && !remoteOnly(id) {
 		busy := c.busy()
 		c.mu.Unlock()
 		http.Error(w, busy, http.StatusConflict)
