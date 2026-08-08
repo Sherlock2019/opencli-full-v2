@@ -1502,6 +1502,68 @@ tr.colhead th.h-city{color:var(--c)}
   <main class="main">
     <div id="cluster-output" class="hidden"></div>
 
+
+    <!-- Environment first, above Run options.
+
+         Both orders are defensible and this is the one that was asked for, so
+         it is the one here. The argument for it: what you are testing against
+         is a property of the work, and how it is driven is a property of the
+         session — a reader picks the cluster they care about before deciding
+         whether to press one button or eighty.
+
+         The argument against, recorded because it is the thing to watch: for a
+         GitHub run this panel only matters at the moment the workflow is
+         installed, so a reader who sets it here and then triggers CI may expect
+         it to apply to that run. The panel says so in its own text. -->
+    <section class="block environment-block">
+      <h2 class="block-title">Choose your Test Deployment Env</h2>
+      <p class="block-purpose">Choose where the test bench deploys. The mode and the
+        provider tab together decide what the commands below act on — and they are the
+        same pair that names a lifecycle profile, so <code>emulated + openstack</code>
+        is <code>openstack-emulated</code> and <code>Kind</code> is <code>kind</code>.
+        Credentials here stay on this machine; CI uses the repository's own
+        secrets.</p>
+
+      <!-- The mode, inside the Environment section rather than floating above
+           it. It is the first choice made about an environment, so it belongs
+           with the rest of them. -->
+      <div class="envmode hidden" id="envmode"></div>
+
+      <div class="envbar">
+        <div class="inner">
+          <span id="envtabs" style="display:flex;gap:0;flex-wrap:wrap"></span>
+          <!-- No longer a step you can forget.
+
+               Almost every command below acts on a cluster definition, and
+               without one they fail with "cluster configuration not found" —
+               which reads as a broken bench rather than a missing fixture. It
+               was a button you had to know to press first, so forgetting it
+               produced a failure that said nothing about openCenter.
+
+               A prerequisite is not a decision. The first command that needs a
+               fixture creates one, and says so. The button stays for the case
+               that is a decision: throwing the current one away and starting
+               from a clean definition.
+
+               `cluster init` writes a config into a throwaway sandbox. It
+               creates no infrastructure, spends nothing and needs no
+               credentials — which is why automating it costs nothing. The gate
+               that matters, --allow-mutate on deploy and destroy, is untouched. -->
+          <button id="fixture-btn"
+                  title="Throw away the current test cluster definition and run cluster init again. The commands below create one automatically when they need it, so this is only for starting clean.">Recreate the fixture</button>
+          <span class="fixture-why">created automatically when a command needs it</span>
+          <!-- Everything past "generate" needs a cluster that exists. Building
+               one by hand before half the table can be pressed is a reason not
+               to press it. -->
+          <span id="kind-controls" class="hidden">
+            <button id="kind-btn">Create cluster</button>
+            <span class="pill" id="kind-state"></span>
+          </span>
+          <span class="fix" id="fixture"></span>
+        </div>
+      </div>
+    </section>
+
     <!-- Where the work happens. The first choice on the page, above everything.
 
          This is not a new idea, it is an existing one that was never on screen:
@@ -1600,54 +1662,6 @@ tr.colhead th.h-city{color:var(--c)}
          carries. Reading downwards now states that in order: this is where the
          run happens, and here is what it runs with. -->
 
-    <section class="block environment-block">
-      <h2 class="block-title">Environment</h2>
-      <p class="block-purpose">Choose where the test bench deploys. The mode and the
-        provider tab together decide what the commands below act on — and they are the
-        same pair that names a lifecycle profile, so <code>emulated + openstack</code>
-        is <code>openstack-emulated</code> and <code>Kind</code> is <code>kind</code>.
-        Credentials here stay on this machine; CI uses the repository's own
-        secrets.</p>
-
-      <!-- The mode, inside the Environment section rather than floating above
-           it. It is the first choice made about an environment, so it belongs
-           with the rest of them. -->
-      <div class="envmode hidden" id="envmode"></div>
-
-      <div class="envbar">
-        <div class="inner">
-          <span id="envtabs" style="display:flex;gap:0;flex-wrap:wrap"></span>
-          <!-- No longer a step you can forget.
-
-               Almost every command below acts on a cluster definition, and
-               without one they fail with "cluster configuration not found" —
-               which reads as a broken bench rather than a missing fixture. It
-               was a button you had to know to press first, so forgetting it
-               produced a failure that said nothing about openCenter.
-
-               A prerequisite is not a decision. The first command that needs a
-               fixture creates one, and says so. The button stays for the case
-               that is a decision: throwing the current one away and starting
-               from a clean definition.
-
-               `cluster init` writes a config into a throwaway sandbox. It
-               creates no infrastructure, spends nothing and needs no
-               credentials — which is why automating it costs nothing. The gate
-               that matters, --allow-mutate on deploy and destroy, is untouched. -->
-          <button id="fixture-btn"
-                  title="Throw away the current test cluster definition and run cluster init again. The commands below create one automatically when they need it, so this is only for starting clean.">Recreate the fixture</button>
-          <span class="fixture-why">created automatically when a command needs it</span>
-          <!-- Everything past "generate" needs a cluster that exists. Building
-               one by hand before half the table can be pressed is a reason not
-               to press it. -->
-          <span id="kind-controls" class="hidden">
-            <button id="kind-btn">Create cluster</button>
-            <span class="pill" id="kind-state"></span>
-          </span>
-          <span class="fix" id="fixture"></span>
-        </div>
-      </div>
-    </section>
 
 
     <!-- Environment comes before the Actions panel, and both come after the
