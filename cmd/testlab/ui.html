@@ -873,6 +873,17 @@ body[data-runmode="github"] .runmode-sub{display:none}
    options and the commands, which is the path somebody in Local mode is
    walking. The mode is where it is switched on, and the Local note says so. */
 body[data-runmode="local"] #actions-block{display:none}
+
+/* "No credentials needed" is an answer, not an empty state, so it reads as one
+   rather than as a panel that failed to load. */
+.creds-none{padding:10px 12px;border-radius:8px;border-left:3px solid #40C8E0;
+  background:rgba(64,200,224,.07);font-size:11px;line-height:1.55;color:var(--fg2)}
+.creds-none b{color:var(--fg)}
+/* And the fold stops demanding attention when there is nothing in it to fill. */
+.creds-quiet>summary{opacity:.72}
+
+.fixture-why b{color:var(--fg)}
+.fixture-why code{color:var(--vs-lightblue)}
 .runmode-go{margin-top:9px}
 .runmode-go .btn{font-size:12px;padding:7px 14px}
 .runmode-go .why{display:block;margin-top:5px;font-size:10.5px;color:var(--fg2)}
@@ -1590,8 +1601,11 @@ tr.colhead th.h-city{color:var(--c)}
                that matters, --allow-mutate on deploy and destroy, is untouched. -->
           <button id="fixture-btn"
                   title="Throw away the current test cluster definition and run cluster init again. The commands below create one automatically when they need it, so this is only for starting clean.">Recreate the fixture</button>
-          <span class="fixture-why">both are created automatically when a command
-            needs one — these are for starting clean</span>
+          <span class="fixture-why"><b>Fixture</b> = the cluster <i>definition</i>
+            — <code>cluster init</code> writes a config into a throwaway sandbox.
+            No containers, nothing spent. Almost every command below acts on it,
+            and it is created automatically when one needs it; this button throws
+            the current one away and writes a fresh one.</span>
           <!-- Everything past "generate" needs a cluster that exists. Building
                one by hand before half the table can be pressed is a reason not
                to press it. -->
@@ -1602,6 +1616,33 @@ tr.colhead th.h-city{color:var(--c)}
           <span class="fix" id="fixture"></span>
         </div>
       </div>
+
+      <!-- Credentials, inside the environment they belong to.
+
+           They were their own section below this one, which put "which cloud"
+           and "how to reach it" in two places and let a reader configure the
+           second before choosing the first. They are a property of the
+           environment, so they live in it.
+
+           Only the Real mode needs them. Kind runs containers on this machine
+           and Emulated contacts nothing at all — for those the panel says so
+           instead of showing twenty empty boxes that imply something is
+           missing. -->
+      <!-- Open by default. A panel that has to be found before the provider
+           commands can work is not a panel to hide. -->
+      <details class="fold creds-fold" id="cred-fold" open>
+        <summary>Credentials <span class="muted" id="cred-count"></span></summary>
+        <div class="body">
+          <p class="muted">Only needed by commands that reach a real provider — the badge on each
+            row says which. Stored 0600 in <code>config/credentials.local.yaml</code>,
+            never echoed back, removed from all output.</p>
+          <div class="creds" id="creds"></div>
+          <div style="margin-top:10px">
+            <button class="primary" id="cred-save">Save</button>
+            <span class="muted" id="cred-status"></span>
+          </div>
+        </div>
+      </details>
     </section>
 
     <!-- Where the work happens. The first choice on the page, above everything.
@@ -1713,23 +1754,6 @@ tr.colhead th.h-city{color:var(--c)}
          before choosing what CI would be configured for. -->
     <section class="block actions-block" id="actions-block"></section>
 
-    <section class="block">
-      <!-- Open by default. A panel that has to be found before the provider
-           commands can work is not a panel to hide. -->
-      <details class="fold creds-fold" id="cred-fold" open>
-        <summary>Credentials <span class="muted" id="cred-count"></span></summary>
-        <div class="body">
-          <p class="muted">Only needed by commands that reach a real provider — the badge on each
-            row says which. Stored 0600 in <code>config/credentials.local.yaml</code>,
-            never echoed back, removed from all output.</p>
-          <div class="creds" id="creds"></div>
-          <div style="margin-top:10px">
-            <button class="primary" id="cred-save">Save</button>
-            <span class="muted" id="cred-status"></span>
-          </div>
-        </div>
-      </details>
-    </section>
 
     <section class="block">
       <div class="block-head">
@@ -5455,6 +5479,32 @@ async function makeFixture(automatic) {
 function renderCredentials() {
   const grid = clear($("creds"));
   const saved = app.data.saved || {};
+
+  // Only Real mode needs any of these.
+  //
+  // Kind runs containers on this machine and Emulated contacts nothing at all —
+  // the whole point of it is the real CLI with no provider behind it. Showing
+  // twenty empty boxes under either implies something is missing and that the
+  // reader should go and find it, when the correct number to fill in is zero.
+  const mode = currentEnvMode();
+  const fold = $("cred-fold");
+  if (mode !== "real") {
+    const why = mode === "kind"
+      ? "Kind builds a cluster in containers on this machine. There is no " +
+        "provider to authenticate against, so nothing here is needed."
+      : "Emulated runs the real CLI with no provider contacted. That is what " +
+        "it is for, and it means no credential is required.";
+    const box = el("div", "creds-none");
+    box.append(el("b", null, "No credentials needed in this mode. "));
+    box.append(document.createTextNode(why +
+      " Switch to Real above if you want to reach an actual provider."));
+    grid.append(box);
+    if (fold) fold.classList.add("creds-quiet");
+    const count = $("cred-count");
+    if (count) count.textContent = "— none needed for " + mode;
+    return;
+  }
+  if (fold) fold.classList.remove("creds-quiet");
 
   // Only the fields the selected infrastructure can use. Showing all twenty
   // meant the VMware tab offered OpenStack's credentials and none of
