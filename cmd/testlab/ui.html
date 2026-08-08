@@ -6537,6 +6537,27 @@ async function labRefresh() {
     labTriage();
     labLinks();
     await labRuns();
+    // Again, now that the findings exist.
+    //
+    // labBoard draws the verdict and — since this was asked for — the list of
+    // commands that failed. It runs above, before labDetail has fetched
+    // anything, so on that pass lab.detail is empty and the list is empty with
+    // it. /api/e2e/state carries phases and counts and no findings at all, so
+    // there was never anything for it to print.
+    //
+    // That is why the list was reported as added and kept not appearing: the
+    // code was right and it was being handed nothing.
+    labBoard();
+  }
+
+  // And on a page that opens with a finished run, where the poll never starts
+  // and the branch above never runs.
+  if (!running && !lab.detailLoaded) {
+    lab.detailLoaded = true;
+    await labDetail();
+    labTriage();
+    labLinks();
+    labBoard();
   }
   labStages();
 }
@@ -6608,6 +6629,11 @@ async function labBoot() {
   labTriage();
   labLinks();
   await labRuns();
+  // Last, with everything fetched. Boot draws the board inside labRefresh
+  // before labDetail has run, so the failure list would be empty on the first
+  // paint of a page opened on a finished run — which is every page opened on a
+  // finished run.
+  labBoard();
 }
 
 boot();
