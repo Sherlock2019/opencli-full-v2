@@ -1551,7 +1551,8 @@ tr.colhead th.h-city{color:var(--c)}
                that matters, --allow-mutate on deploy and destroy, is untouched. -->
           <button id="fixture-btn"
                   title="Throw away the current test cluster definition and run cluster init again. The commands below create one automatically when they need it, so this is only for starting clean.">Recreate the fixture</button>
-          <span class="fixture-why">created automatically when a command needs it</span>
+          <span class="fixture-why">both are created automatically when a command
+            needs one — these are for starting clean</span>
           <!-- Everything past "generate" needs a cluster that exists. Building
                one by hand before half the table can be pressed is a reason not
                to press it. -->
@@ -2735,9 +2736,18 @@ function githubActionsPanel(commands, note) {
       // Before the request rather than after, or the command it exists for
       // would still be the one that fails.
       if (typeof ensureFixture === "function") {
-        out.textContent = "preparing the test cluster…\n";
+        out.textContent = "preparing the cluster definition…\n";
         await ensureFixture();
         out.textContent = "";
+      }
+      // And a real cluster, for the commands that talk to one. Announced
+      // because it costs about thirty seconds and real memory — a button that
+      // sits silent that long reads as hung, and somebody presses it again.
+      if (typeof ensureCluster === "function") {
+        out.textContent = "starting a Kind cluster for this command — " +
+          "about 30 seconds…\n";
+        const built = await ensureCluster(command);
+        if (!built) out.textContent = "";
       }
       const response = await fetch("/api/run", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -4325,6 +4335,35 @@ async function refreshCluster() {
     // One node is deliberate and worth saying: three fail on this machine.
     button.title = "Build a single-node kind cluster named " + state.cluster;
   }
+}
+
+// ensureCluster starts a Kind cluster when a command is about to need one.
+//
+// Everything past `generate` needs an API server to talk to: deploy, the health
+// checks, the day-two commands. Without one they fail against nothing, and the
+// error is about a missing cluster rather than about the CLI — the same shape
+// of problem the fixture button had, one size up.
+//
+// Three conditions, all of them narrowing:
+//
+//   Kind only     it is the one environment this bench can build. On OpenStack
+//                 or VMware the cluster is somebody else's and creating one is
+//                 not ours to do.
+//   Not already   toggleCluster inverts on state, so calling it with a cluster
+//                 running would remove the one the command needs.
+//   Needs it      deploy and operate. `cluster init` and `cluster validate`
+//                 work on files and would otherwise pay thirty seconds for a
+//                 Kubernetes cluster they never touch.
+//
+// Unlike the fixture this is not free — real containers, real memory, about
+// half a minute — so it says so while it happens rather than looking hung.
+async function ensureCluster(command) {
+  if (!(app.env || "").includes("kind")) return false;
+  if (app.cluster && app.cluster.running) return false;
+  const stage = command && command.stage;
+  if (stage !== "deploy" && stage !== "operate") return false;
+  await toggleCluster();
+  return true;
 }
 
 async function toggleCluster() {
