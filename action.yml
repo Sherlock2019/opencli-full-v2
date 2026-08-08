@@ -449,6 +449,30 @@ runs:
         install: true
         cache: true
 
+    # OpenTofu, because `cluster destroy` runs it for openstack and vmware.
+    #
+    # Without it those two profiles ran every phase, then:
+    #
+    #   destroy         BLOCKED  cluster destroy failed
+    #   verify-cleanup  FAILED   3 resource(s) survived cleanup
+    #   report          INCONCLUSIVE — 2 resource(s) remain because destroy
+    #                   could not run
+    #
+    # which is the correct verdict — nothing was leaked by the product, the tool
+    # that removes it was absent — but a lifecycle that cannot reach its own
+    # teardown has not tested teardown. The CLI's .mise.toml pins go, kubectl,
+    # kind and helm and does not mention tofu, so mise-action does not bring it.
+    #
+    # Through mise rather than a separate setup action: mise is already here, and
+    # one tool manager is easier to reason about than two.
+    - name: Install OpenTofu for destroy
+      if: inputs.mode == 'lifecycle'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mise use -g opentofu@latest
+        tofu version
+
     - name: Run the cluster lifecycle
       id: lifecycle
       if: inputs.mode == 'lifecycle'
