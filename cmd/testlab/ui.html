@@ -914,6 +914,20 @@ body[data-runmode="local"] #actions-block{display:none}
 .tsum-ci-fails{margin:7px 0 0;padding-left:18px}
 .tsum-ci-fails li{margin:0 0 4px;line-height:1.5}
 .tsum-ci-fails code{color:#FF9F9A;font-size:11px;overflow-wrap:anywhere}
+.tsum-fl{margin:12px 0 0;padding:10px 12px;border-radius:8px}
+.tsum-fl.bad{border-left:3px solid #FF453A;background:rgba(255,69,58,.07)}
+.tsum-fl.warn{border-left:3px solid #FFD60A;background:rgba(255,214,10,.06)}
+.tsum-fl-t{font-size:10px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
+  margin-bottom:8px}
+.tsum-fl.bad .tsum-fl-t{color:#FF6B61}
+.tsum-fl.warn .tsum-fl-t{color:#FFD60A}
+.tsum-fl-i{padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}
+.tsum-fl-i:first-of-type{border-top:0}
+.tsum-fl-n{font-weight:700;color:var(--fg1);font-size:12px}
+.tsum-fl-c{display:block;margin:3px 0;font-family:var(--mono,ui-monospace,monospace);
+  font-size:11.5px;color:#FF9E93;word-break:break-all}
+.tsum-fl-m{font-size:11px;color:var(--fg3)}
+.tsum-fl-tag{margin-left:8px;opacity:.75}
 .tsum-ci-fd{color:var(--fg3)}
 .tsum-ci-fj{color:var(--fg3);opacity:.75;font-size:11px}
 .tsum-ci-open{display:inline-block;margin-top:6px;color:#5AA9FF;text-decoration:none}
@@ -3909,6 +3923,53 @@ function renderTriageBand(band, report) {
     band.append(section);
   }
 
+  // --- every command that failed, by name and by syntax --------------------
+  //
+  // Above the warnings and above "next actions", because the first question a
+  // red board is asked is which command broke — and the answer used to be a
+  // count, with the syntax three screens down in the triage table.
+  //
+  // Nothing here is new data. Each failure already carries the command, the
+  // line that reproduces it, and the probable cause; the board simply never
+  // printed them.
+  const listLocal = (rows, title, cls) => {
+    if (!rows.length) return;
+    const wrap = el("div", "tsum-fl " + cls);
+    wrap.append(el("div", "tsum-fl-t", title));
+    for (const f of rows) {
+      const item = el("div", "tsum-fl-i");
+      item.append(el("div", "tsum-fl-n", f.command || "(unnamed command)"));
+      if (f.reproduce) item.append(el("code", "tsum-fl-c", f.reproduce));
+      const meta = el("div", "tsum-fl-m");
+      if (f.cause) meta.append(document.createTextNode(f.cause));
+      const tail = [f.category, f.environment,
+        f.exit_code !== undefined && f.exit_code !== null ? "exit " + f.exit_code : ""]
+        .filter(Boolean).join(" · ");
+      if (tail) meta.append(el("span", "tsum-fl-tag", tail));
+      item.append(meta);
+      wrap.append(item);
+    }
+    band.append(wrap);
+  };
+  // Both halves of the local bench. A button press is judged by its exit
+  // code; the deep bench asks whether --output json produced JSON and whether
+  // a command answered at all. Those are the failures worth reading, and they
+  // were being written to disk and never shown.
+  const allFailures = (report.failures || []).concat(
+    (report.bench_failures || []).map((b) => ({
+      command: b.command,
+      reproduce: b.command,
+      cause: b.detail,
+      category: "Product defect",
+      environment: b.environment,
+    })));
+  listLocal(allFailures.filter((f) => !LAB_SOFT[f.category]),
+    "FAIL — " + allFailures.filter((f) => !LAB_SOFT[f.category]).length
+    + " command(s) failed", "bad");
+  listLocal(allFailures.filter((f) => LAB_SOFT[f.category]),
+    "WARNING — " + allFailures.filter((f) => LAB_SOFT[f.category]).length
+    + " warning(s)", "warn");
+
   // --- what is broken, and what to do about it -----------------------------
   const columns = el("div", "tsum-cols");
 
@@ -6237,8 +6298,11 @@ function labBoard() {
     }
     box.append(wrap);
   };
-  listFindings(bad, bad.length + " command(s) failed", "bad");
-  listFindings(soft, soft.length + " warning(s)", "warn");
+  // Titled FAIL and WARNING, in those words. "1 command(s) failed" is a
+  // sentence, and a reader scanning for the failures was scanning for the
+  // word — which was not on the page.
+  listFindings(bad, "FAIL — " + bad.length + " command(s) failed", "bad");
+  listFindings(soft, "WARNING — " + soft.length + " warning(s)", "warn");
 
   // A simulated run is never a footnote. It is as loud as a failure, because a
   // footnote is what gets truncated, ignored and cropped out.

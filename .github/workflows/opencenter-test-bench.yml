@@ -378,12 +378,21 @@ jobs:
           import json, sys
           d = json.load(open(sys.argv[1]))
           one = lambda v: str(v or "").replace("\n", " ").replace("::", ":")[:220]
-          for f in d.get("failures") or []:
-              print("::error title=%s::%s — expected: %s — got: %s" % (
-                  one(f.get("cause") or "openCenter CLI failure"),
-                  one(f.get("command")),
-                  one(f.get("expected")),
-                  one(f.get("actual"))))
+          # report.json carries modules, not a flat failures list — the console
+          # derives one and the emitter has to derive the same one. Each failing
+          # assertion is named with the command syntax it ran, which is exactly
+          # what an annotation should say.
+          for m in d.get("modules") or []:
+              for r in m.get("results") or []:
+                  if str(r.get("status", "")).lower() != "fail":
+                      continue
+                  for a in r.get("assertions") or []:
+                      if str(a.get("status", "")).lower() != "fail":
+                          continue
+                      print("::error title=%s::%s — %s" % (
+                          one(m.get("name") or r.get("category") or "openCenter CLI"),
+                          one(a.get("name")),
+                          one(a.get("detail"))))
           PY
           fi
 

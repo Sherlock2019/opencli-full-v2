@@ -265,9 +265,13 @@ type Triage struct {
 	Summary    Summary      `json:"summary"`
 	Categories []CountedCat `json:"categories"`
 	Failures   []Failure    `json:"failures"`
-	Matrix     []MatrixRow  `json:"matrix"`
-	Causes     []CauseCount `json:"causes"`
-	Cleanup    Cleanup      `json:"cleanup"`
+	// BenchFailures are what the deep bench found, kept apart from the button
+	// runs because they are judged differently — an assertion, not an exit
+	// code — and mixing them would make the counters mean two things at once.
+	BenchFailures []benchFailure `json:"bench_failures,omitempty"`
+	Matrix        []MatrixRow    `json:"matrix"`
+	Causes        []CauseCount   `json:"causes"`
+	Cleanup       Cleanup        `json:"cleanup"`
 	// Environments in matrix column order.
 	Environments        []string            `json:"environments"`
 	EnvironmentStatuses []EnvironmentStatus `json:"environment_statuses"`
@@ -431,10 +435,11 @@ func (c *console) triage() *Triage {
 			Binary:   c.binary,
 			Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		},
-		Categories: []CountedCat{},
-		Failures:   []Failure{},
-		Matrix:     []MatrixRow{},
-		Causes:     []CauseCount{},
+		Categories:    []CountedCat{},
+		Failures:      []Failure{},
+		BenchFailures: latestBenchFailures(c.root),
+		Matrix:        []MatrixRow{},
+		Causes:        []CauseCount{},
 	}
 	for _, environment := range c.catalogue.Environments {
 		report.Environments = append(report.Environments, environment.ID)
