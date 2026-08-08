@@ -1713,7 +1713,6 @@ tr.colhead th.h-city{color:var(--c)}
     <section class="block e2e-block" id="e2e">
       <div class="block-head">
         <h2 class="block-title">Cluster Lifecycle E2E</h2>
-        <span class="exp">EXPERIMENTAL</span>
         <span class="spacer"></span>
         <span class="pill" id="e2e-verdict-pill">not run</span>
       </div>
@@ -2500,7 +2499,12 @@ function renderActionsCard(stageID, hostID, title) {
 
   const head = el("div", "block-head");
   head.append(el("h2", "block-title", title));
-  head.append(el("span", "exp", "EXPERIMENTAL"));
+  // No EXPERIMENTAL badge. It was on the Actions panel, the lifecycle card,
+  // the Kafka band and every stage carrying one experimental command — so
+  // it marked most of the page, and a label most things wear says nothing
+  // about any of them. What is actually unfinished is said in the panel
+  // that is unfinished, in words.
+  
   host.append(head);
 
   // The sentence that makes the rail and this panel one idea rather than two
@@ -4623,8 +4627,6 @@ function renderFlow() {
     // The rail row for an added stage carries the same mark as its band.
     if ((environment().commands || []).some(
         (command) => command.stage === stage && command.experimental)) {
-      step.append(el("span", "exp", "EXPERIMENTAL"));
-    }
 
     if (help) {
       step.append(el("span", "do", help.do));
@@ -4695,9 +4697,6 @@ function actionsRailStep(stage) {
   step.setAttribute("data-stage", stage);
   step.append(el("span", "cnt", String(inStage.length)));
   step.append(el("span", "nm", STAGE_NAMES[stage] || stage));
-  if (inStage.some((command) => command.experimental)) {
-    step.append(el("span", "exp", "EXPERIMENTAL"));
-  }
 
   const help = STAGE_HELP[stage];
   if (help) {
@@ -4749,9 +4748,6 @@ function renderCommands() {
     summary.append(document.createTextNode(STAGE_NAMES[stage] || stage));
     // A stage the binary did not declare says so. Someone reading this page
     // should be able to tell the CLI's own structure from ours.
-    if (inStage.some((command) => command.experimental)) {
-      summary.append(el("span", "exp", "EXPERIMENTAL"));
-    }
     summary.append(el("span", "n", inStage.length));
 
     // What this stage is for, on the band itself.
