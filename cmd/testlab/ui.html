@@ -914,6 +914,22 @@ body[data-runmode="local"] #actions-block{display:none}
 .tsum-ci-fails{margin:7px 0 0;padding-left:18px}
 .tsum-ci-fails li{margin:0 0 4px;line-height:1.5}
 .tsum-ci-fails code{color:#FF9F9A;font-size:11px;overflow-wrap:anywhere}
+.e2e-rowfold>summary{cursor:pointer;font-size:11px;color:var(--fg3);padding:2px 0}
+.e2e-rowfold[open]>summary{color:var(--fg2)}
+.e2e-dfx-fold>summary{cursor:pointer;list-style:none}
+.e2e-dfx-fold>summary::-webkit-details-marker{display:none}
+.e2e-dfx-c{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;
+  color:#FF9E93;word-break:break-all}
+.e2e-dfx.soft .e2e-dfx-c{color:#FFD98A}
+.e2e-dfx-w{display:block;font-size:11px;color:var(--fg2);margin-top:2px}
+.e2e-dfx-said{font-size:11px;color:var(--fg3);margin:6px 0 4px;padding-left:8px;
+  border-left:2px solid rgba(255,255,255,.12)}
+.e2e-dfx-runs{font-size:10.5px;color:var(--fg3);padding-left:8px}
+.e2e-dfx-runs a{color:#5AA9FF;text-decoration:none;margin-right:2px}
+.e2e-dfx-runs a:hover{text-decoration:underline}
+.e2e-dfx-n{font-weight:800;white-space:nowrap}
+.e2e-dfx-div td{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--fg3);padding-top:14px;border-bottom:1px solid rgba(255,255,255,.12)}
 .e2e-rowf{margin-top:4px;padding-left:8px;border-left:2px solid rgba(255,69,58,.5)}
 .e2e-rowf-c{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:11px;
   color:#FF9E93;word-break:break-all}
@@ -2070,7 +2086,18 @@ configuration and creates nothing at all.</pre>
           <div class="e2e-scroll"><table class="tri-tbl" id="e2e-triage"></table></div>
         </div>
 
+        <div class="ga-sec">What is broken</div>
+        <p class="e2e-note">One row per distinct problem, not per run. Thirty runs
+          printed fifty-six failure lines and carried fourteen problems between
+          them — the same defect read thirty times is one thing to fix, not
+          thirty. How often and on which profiles is here, because a failure on
+          every profile and a failure on one are different problems.</p>
+        <div class="e2e-scroll"><table class="tri-tbl" id="e2e-defects"></table></div>
+
         <div class="ga-sec">Runs and evidence</div>
+        <p class="e2e-note">What one particular run did, in order. Collapsed,
+          because the detail repeats across runs and the table above is the
+          place to read it once. The newest failing run opens itself.</p>
         <div class="e2e-scroll"><table class="tri-tbl" id="e2e-runs"></table></div>
         <div class="e2e-links" id="e2e-links"></div>
       </div>
@@ -6396,6 +6423,147 @@ function labTriage() {
 
 // --- runs and evidence ----------------------------------------------------
 
+// One row per problem, not per run.
+//
+// Thirty runs printed fifty-six failure lines and carried fourteen problems
+// between them, one of which accounted for twenty-nine. Reading the same defect
+// twenty-nine times is not more information than reading it once, and it buries
+// the thirteen that only appear a handful of times.
+//
+// Grouped in the page rather than the server, because the runs list already
+// carries every finding — a second endpoint would be a second thing to keep in
+// step with the first.
+
+// labDefectKey is what makes two findings the same problem.
+//
+// Run ids, probe numbers and the path to the binary differ on every run and say
+// nothing about what broke, so they are folded away. The cause stays: the same
+// command failing for two different reasons is two problems.
+function labDefectKey(finding) {
+  const command = String(finding.command || "")
+    .replace(/e2e-?\d{8}-?\d{6}/g, "<run>")
+    .replace(/probe-\d+/g, "probe-<n>")
+    .replace(/\S*\/bin\/opencenter/g, "opencenter")
+    .trim();
+  return command + " || " + String(finding.cause || "").trim();
+}
+
+// Categories that are not openCenter's fault, kept out of the main list.
+const LAB_NOT_OURS = {
+  "Environment issue": 1, "Provider issue": 1,
+  "Missing prerequisite": 1, "Expected injected failure": 1,
+};
+
+function labDefects(runs) {
+  const table = labClear($("e2e-defects"));
+  if (!table) return;
+
+  const groups = new Map();
+  for (const run of runs) {
+    for (const finding of run.failures || []) {
+      const key = labDefectKey(finding);
+      let group = groups.get(key);
+      if (!group) {
+        group = { finding: finding, seen: 0, profiles: new Set(), runs: [] };
+        groups.set(key, group);
+      }
+      group.seen += 1;
+      if (run.profile) group.profiles.add(run.profile);
+      group.runs.push(run);
+    }
+  }
+
+  const head = labEl("tr");
+  for (const title of ["What is broken", "Seen", "Profiles", "Category", "Newest run"]) {
+    head.append(labEl("th", null, title));
+  }
+  table.append(head);
+
+  if (!groups.size) {
+    const empty = labEl("tr");
+    const cell = labEl("td", "muted", "No run has reported a problem yet.");
+    cell.colSpan = 5;
+    empty.append(cell);
+    table.append(empty);
+    return;
+  }
+
+  // Ours before not-ours, then by how often. A provider outage between two
+  // product defects is the ordering that makes a release gate useless.
+  const ordered = [...groups.values()].sort((a, b) => {
+    const ours = (g) => (LAB_NOT_OURS[g.finding.category] ? 1 : 0);
+    return ours(a) - ours(b) || b.seen - a.seen;
+  });
+
+  let separated = false;
+  for (const group of ordered) {
+    const notOurs = !!LAB_NOT_OURS[group.finding.category];
+    if (notOurs && !separated) {
+      separated = true;
+      const divider = labEl("tr", "e2e-dfx-div");
+      const cell = labEl("td", null, "not openCenter's fault — "
+        + ordered.filter((g) => LAB_NOT_OURS[g.finding.category]).length + " item(s)");
+      cell.colSpan = 5;
+      divider.append(cell);
+      table.append(divider);
+    }
+
+    const row = labEl("tr", notOurs ? "e2e-dfx soft" : "e2e-dfx");
+
+    // The command and what it did, in one cell, because "what is broken" is
+    // one answer rather than two columns a reader has to join up.
+    const what = labEl("td");
+    const fold = labEl("details", "e2e-dfx-fold");
+    const summary = labEl("summary");
+    summary.append(labEl("code", "e2e-dfx-c",
+      labDefectKey(group.finding).split(" || ")[0] || group.finding.phase || "(no command)"));
+    if (group.finding.cause) summary.append(labEl("span", "e2e-dfx-w", group.finding.cause));
+    fold.append(summary);
+
+    const said = labEl("div", "e2e-dfx-said");
+    if (group.finding.actual) {
+      said.append(labEl("b", null, "got: "));
+      said.append(document.createTextNode(group.finding.actual));
+    }
+    if (group.finding.expected) {
+      said.append(labEl("b", null, "  ·  wanted: "));
+      said.append(document.createTextNode(group.finding.expected));
+    }
+    fold.append(said);
+
+    // Where it happened, so "29 times" can be checked rather than believed.
+    const where = labEl("div", "e2e-dfx-runs");
+    where.append(labEl("b", null, "seen in: "));
+    for (const run of group.runs.slice(0, 12)) {
+      const link = labEl("a", null, run.id);
+      link.href = "#";
+      link.addEventListener("click", async (event) => {
+        event.preventDefault();
+        lab.runId = run.id;
+        await labDetail();
+        labStages();
+        labTriage();
+        labLinks();
+        labBoard();
+      });
+      where.append(link);
+      where.append(document.createTextNode("  "));
+    }
+    if (group.runs.length > 12) {
+      where.append(labEl("span", "muted", "and " + (group.runs.length - 12) + " more"));
+    }
+    fold.append(where);
+    what.append(fold);
+    row.append(what);
+
+    row.append(labEl("td", "e2e-dfx-n", group.seen + "×"));
+    row.append(labEl("td", null, [...group.profiles].sort().join(", ")));
+    row.append(labEl("td", null, group.finding.category || ""));
+    row.append(labEl("td", "muted", group.runs[0] ? group.runs[0].id : ""));
+    table.append(row);
+  }
+}
+
 // Verdicts in the order a reader needs them: what failed, then what warned,
 // then everything that did not. Ranked rather than sorted by time, because a
 // failure four rows below a warning reads as the less urgent of the two.
@@ -6413,12 +6581,16 @@ async function labRuns() {
     return rank(a.verdict) - rank(b.verdict);
   });
 
+  labDefects(runs);
+
   const table = labClear($("e2e-runs"));
   const head = labEl("tr");
   for (const title of ["Run", "Profile", "Verdict", "Why", "Left behind", "Report"]) {
     head.append(labEl("th", null, title));
   }
   table.append(head);
+
+  let openedFirstFailure = false;
 
   for (const run of runs) {
     const row = labEl("tr");
@@ -6443,18 +6615,31 @@ async function labRuns() {
     verdict.append(chip);
     row.append(verdict);
 
-    // The commands, under the count. "1 phase(s) failed" answers "how many",
-    // and the only question anybody asks a red row is "which one".
+    // The commands, behind a toggle. Printed open on every row this became a
+    // wall: thirty runs, fifty-six lines, and the same defect in twenty-nine
+    // of them. The newest failing run opens itself, so the common case still
+    // costs no clicks.
     const why = labEl("td");
     why.append(labEl("div", null, run.why || ""));
-    for (const f of run.failures || []) {
-      const line = labEl("div", "e2e-rowf");
-      line.append(labEl("code", "e2e-rowf-c", f.command || "(no command)"));
-      const said = [f.actual ? "got: " + f.actual : "",
-                    f.expected ? "wanted: " + f.expected : "",
-                    f.cause || ""].filter(Boolean).join("  ·  ");
-      if (said) line.append(labEl("span", "e2e-rowf-s", said));
-      why.append(line);
+    const failures = run.failures || [];
+    if (failures.length) {
+      const fold = labEl("details", "e2e-rowfold");
+      if (!openedFirstFailure && String(run.verdict || "").toLowerCase() === "fail") {
+        fold.open = true;
+        openedFirstFailure = true;
+      }
+      fold.append(labEl("summary", null,
+        failures.length + (failures.length === 1 ? " problem" : " problems")));
+      for (const f of failures) {
+        const line = labEl("div", "e2e-rowf");
+        line.append(labEl("code", "e2e-rowf-c", f.command || "(no command)"));
+        const said = [f.actual ? "got: " + f.actual : "",
+                      f.expected ? "wanted: " + f.expected : "",
+                      f.cause || ""].filter(Boolean).join("  ·  ");
+        if (said) line.append(labEl("span", "e2e-rowf-s", said));
+        fold.append(line);
+      }
+      why.append(fold);
     }
     row.append(why);
 
