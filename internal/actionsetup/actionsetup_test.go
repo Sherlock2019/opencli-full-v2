@@ -41,7 +41,26 @@ func TestWithoutATargetTheWorkflowNamesNoRepository(t *testing.T) {
 	if strings.Contains(rendered, "opencenter_cli_repository") {
 		t.Errorf("a workflow with no target still pins a repository:\n%s", rendered)
 	}
-	if strings.Contains(rendered, "with:") {
+	// The with: block exists now, because mode is always written. What must
+	// never happen is an empty one — that is a syntax error, and it is the
+	// reason the block used to be conditional. Asserted on the content rather
+	// than on the absence of the keyword.
+	if !strings.Contains(rendered, "mode: commands") {
+		t.Errorf("the workflow does not name its mode:\n%s", rendered)
+	}
+	assertWithBlockIsNotEmpty(t, rendered)
+}
+
+// assertWithBlockIsNotEmpty fails if `with:` is written with nothing under it.
+func assertWithBlockIsNotEmpty(t *testing.T, rendered string) {
+	t.Helper()
+	const marker = "        with:\n"
+	index := strings.Index(rendered, marker)
+	if index < 0 {
+		return
+	}
+	first := strings.SplitN(rendered[index+len(marker):], "\n", 2)[0]
+	if !strings.HasPrefix(first, "          ") || strings.TrimSpace(first) == "" {
 		t.Errorf("an empty with: block is a syntax error:\n%s", rendered)
 	}
 }
@@ -96,10 +115,14 @@ func TestRealModeIsNotWrittenIntoTheWorkflow(t *testing.T) {
 }
 
 // Nothing selected must not produce an empty with:, which is a syntax error.
-func TestNoSelectionLeavesNoWithBlock(t *testing.T) {
+//
+// The block is unconditional now — mode is always in it — so the property to
+// hold is that it always has content, not that it is sometimes absent.
+func TestNoSelectionStillLeavesAUsableWithBlock(t *testing.T) {
 	rendered := string(Workflow(Options{}))
-	if strings.Contains(rendered, "with:") {
-		t.Errorf("an empty with: block was written:\n%s", rendered)
+	assertWithBlockIsNotEmpty(t, rendered)
+	if !strings.Contains(rendered, "mode: commands") {
+		t.Errorf("a workflow with nothing selected does not name its mode:\n%s", rendered)
 	}
 }
 

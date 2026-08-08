@@ -34,7 +34,27 @@ import (
 const WorkflowPath = ".github/workflows/test-bench.yml"
 
 // DefaultAction is the published action a generated workflow calls.
-const DefaultAction = "Sherlock2019/opencenterclitest-Simple@main"
+//
+// The same action as the lifecycle workflow, in the same repository, run with a
+// different mode. That is the whole point and it was not true until now.
+//
+// It used to be Sherlock2019/opencenterclitest-Simple@main — a different action
+// in a different repository — while the lifecycle workflow called this one. Two
+// workflows, two actions, two repositories, and the result was a bench that read
+// as two benches because it was two benches. Every fix made here landed on the
+// lifecycle half only: the Node 24 bumps, the cache key four jobs were fighting
+// over, the module cache two setup-go steps could not share. The command half
+// went on running code from a repository nobody is developing any more.
+//
+// One action, one repository, two modes:
+//
+//	mode: commands   every CLI command, on every environment, judged
+//	mode: lifecycle  the twenty-one phases
+//
+// Everything before the mode is shared — stage the bench, build it, resolve and
+// check out the CLI, build that with its own toolchain — which is why this was
+// written as one composite action in the first place.
+const DefaultAction = "Sherlock2019/fullopenclitestbench@main"
 
 // Gate is the environment variable that permits writing to a remote repository.
 //
@@ -261,8 +281,16 @@ func Workflow(o Options) []byte {
 		mode = ""
 	}
 
-	if target != "" || o.promoting() || mode != "" || provider != "" {
-		b.WriteString("        with:\n")
+	// Always a `with:` block now, because mode is always written.
+	//
+	// Said out loud rather than left to the action's default, so the two
+	// workflows read as what they are: one bench, two modes. A reader comparing
+	// them should see `mode: commands` here and `mode: lifecycle` there, not one
+	// file that names a mode and one that says nothing and relies on a default
+	// being what they assumed.
+	b.WriteString("        with:\n")
+	b.WriteString("          mode: commands\n")
+	{
 		if target != "" {
 			b.WriteString("          opencenter_cli_repository: " + target + "\n")
 		}
