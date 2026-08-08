@@ -1334,13 +1334,19 @@ tr.colhead th.h-city{color:var(--c)}
          1, 2, 3 where the work itself goes 1, 3, 4. -->
     <div class="flow rail-top" id="flow-top"></div>
 
-    <h2 class="rail-title">Test Bench Rail</h2>
-    <!-- Named, because it is referred to by name elsewhere now. The GitHub
-         Actions panel says a CI run executes this rail, and "the stages" is
-         not something you can point at; "the Test Bench Rail" is. -->
-    <p class="rail-lead">The order of the work. Pick one to jump to it.<br>
-      <span class="rail-ci">A GitHub Actions run executes this same rail,
-        top to bottom, on GitHub's machines.</span></p>
+    <!-- One bench, and this is its name.
+
+         It was called the Test Bench Rail, which described the widget rather
+         than the thing, and left the cluster lifecycle looking like a second
+         bench parked underneath the first. Every band below belongs to this
+         one: the commands and the twenty-one phases are two ways of asking
+         about the same build, and since both CI workflows now call one action
+         with mode: commands and mode: lifecycle, that is true of GitHub too. -->
+    <h2 class="rail-title">Cluster E2E lifecycle test bench</h2>
+    <p class="rail-lead">Every stage below belongs to this bench. Pick one to jump to it.<br>
+      <span class="rail-ci">GitHub runs the same thing: one action, two modes —
+        <b>commands</b> for the tables, <b>lifecycle</b> for the twenty-one
+        phases.</span></p>
     <div class="flow" id="flow"></div>
 
     <!-- One rail, not two.
@@ -2275,10 +2281,12 @@ function renderActionsCard(stageID, hostID, title) {
   // features. Somebody who does not read it will still see the same stage names
   // in the run output, but they should not have to work it out.
   host.append(el("p", "ga-railnote",
-    "Everything in the Test Bench Rail on the left is what a GitHub Actions "
-    + "run executes. Locally you press the buttons; in CI the same rail runs "
-    + "top to bottom on every commit, and reports what it found. This panel "
-    + "is where you connect a repository to it."));
+    "Everything in the Cluster E2E lifecycle test bench on the left is what a "
+    + "GitHub Actions run executes. Two workflows, one action, two modes: "
+    + "test-bench.yml runs mode: commands — the tables — and "
+    + "opencenter-e2e.yml runs mode: lifecycle, the twenty-one phases. Locally "
+    + "you press the buttons; in CI the same code runs on every commit. This "
+    + "panel is where you connect a repository to it."));
 
   // What does and does not travel. Said here because the alternative is
   // somebody assuming their real-provider run is what CI does, and reading a
@@ -5012,9 +5020,9 @@ function labLegend() {
   labClear(box);
   const added = labNewStages().map((stage) => stage.name).join(" and ");
   box.append(document.createTextNode(
-    "The cluster lifecycle runs on this same rail: " +
-    lab.data.counts.phases + " phases across " + lab.data.counts.stages +
-    " of the stages above. "));
+    "The twenty-one phases are spread across these bands: " +
+    lab.data.counts.phases + " phases in " + lab.data.counts.stages +
+    " of the stages above, beside the commands that share them. "));
   const orange = labEl("span", "rail-orange",
     added + " are orange — the two the command table has no answer for.");
   box.append(orange);
