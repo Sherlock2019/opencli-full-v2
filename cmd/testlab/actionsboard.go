@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,13 +81,50 @@ func (c *console) actionsCredentials() (repository string, ok bool) {
 		if strings.TrimSpace(os.Getenv(gitopsupdate.EnvToken)) != "" {
 			return
 		}
-		token := strings.TrimSpace(saved["OPENCLI_ACTIONS_TOKEN"])
-		if token == "" {
+		if token := strings.TrimSpace(saved["OPENCLI_ACTIONS_TOKEN"]); token != "" {
+			_ = os.Setenv(gitopsupdate.EnvToken, token)
 			return
 		}
-		_ = os.Setenv(gitopsupdate.EnvToken, token)
+		// Failing that, whatever `gh` is already logged in with.
+		//
+		// An SSH key authenticates git and cannot authenticate the REST API —
+		// there is no SSH transport for it — so a repository reached perfectly
+		// well over SSH still reads as "not found" when the API is asked
+		// anonymously and the hourly budget of sixty is spent. Anybody with gh
+		// installed has already answered this question once; asking them to
+		// mint a second credential for the same account is asking twice.
+		//
+		// Read, never stored: it stays in this process's environment and never
+		// reaches the credentials file, so nothing here can leak a token the
+		// operator did not choose to save.
+		if token := ghToken(); token != "" {
+			_ = os.Setenv(gitopsupdate.EnvToken, token)
+		}
 	})
 	return repository, true
+}
+
+// ghToken asks the GitHub CLI for the token it is already using.
+//
+// Short deadline and no error surfaced: gh may be absent, logged out, or slow,
+// and none of those is a fault of this console — the board simply falls back to
+// anonymous requests, which work on a public repository until the hourly limit
+// is spent.
+func ghToken() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
+	if err != nil {
+		return ""
+	}
+	token := strings.TrimSpace(string(out))
+	// A token, not a message. gh prints advice to stdout in some states, and
+	// sending a sentence to GitHub as a bearer token turns a missing login into
+	// an authentication error, which reads as a broken repository.
+	if strings.ContainsAny(token, " \t\n") || len(token) < 20 {
+		return ""
+	}
+	return token
 }
 
 func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
