@@ -513,6 +513,22 @@ runs:
         mise use -g flux2@latest
         flux --version
 
+        # The CLI on PATH, by name.
+        #
+        # openCenter installs a git pre-commit hook into the GitOps repository
+        # it creates, and that hook runs `opencenter` — by name, not by path.
+        # Step 6 of 8 makes a commit, the hook runs, and:
+        #
+        #   .opencenter/hooks/pre-commit: 10: opencenter: not found
+        #   git commit: exit status 1
+        #
+        # The bench builds the CLI at .opencenter-cli/bin/opencenter and calls
+        # it by full path, which is right for the bench and invisible to a hook
+        # the CLI wrote for itself. On a developer's machine the binary is
+        # already on PATH, so this has never shown up anywhere but a clean
+        # runner.
+        echo "${GITHUB_WORKSPACE}/.opencenter-cli/bin" >> "$GITHUB_PATH"
+
         # The container runtime, from what is installed rather than from what a
         # config file wishes for.
         #
