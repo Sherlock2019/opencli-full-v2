@@ -236,8 +236,14 @@ func Workflow(o Options) []byte {
 	b.WriteString("name: Test Bench\n\n")
 
 	b.WriteString("on:\n")
+	// Every commit on every branch, except one that only edits a workflow file:
+	// that changes no openCenter code, so testing it proves nothing and costs a
+	// full run. The trigger button touches .opencenter-test-bench-trigger,
+	// which is outside this filter, so pressing it still starts a run.
 	b.WriteString("  push:                 # every commit on every branch\n")
+	b.WriteString("    paths-ignore: ['.github/workflows/**']\n")
 	b.WriteString("  pull_request:\n")
+	b.WriteString("    paths-ignore: ['.github/workflows/**']\n")
 	b.WriteString("    branches: [main]\n")
 	b.WriteString("  workflow_dispatch:\n")
 	if o.promoting() {

@@ -362,7 +362,17 @@ func e2eWorkflow(o Options) []byte {
 	b.WriteString("        description: Destroy the environment when finished\n")
 	b.WriteString("        type: boolean\n")
 	b.WriteString(fmt.Sprintf("        default: %v\n", e.DestroyAfterTest))
+	// A push that only edits a workflow file tests nothing.
+	//
+	// Editing the workflow changes no openCenter code, so running the suite
+	// against it proves nothing and costs a cluster build. Installing the
+	// workflow started a full run for exactly that reason.
+	//
+	// The trigger button still works: it touches
+	// .opencenter-test-bench-trigger, which is outside this filter — that file
+	// exists only because this filter does.
 	b.WriteString("  pull_request:\n")
+	b.WriteString("    paths-ignore: ['.github/workflows/**']\n")
 	// Every commit, not only every pull request.
 	//
 	// Without this the workflow installs, sits there, and never runs: four
@@ -370,6 +380,7 @@ func e2eWorkflow(o Options) []byte {
 	// workflow and none of this one. "Every commit is tested from then on" is
 	// what the card promises, and a push trigger is what makes that true.
 	b.WriteString("  push:\n")
+	b.WriteString("    paths-ignore: ['.github/workflows/**']\n")
 	if strings.TrimSpace(e.Nightly) != "" {
 		b.WriteString("  schedule:\n")
 		b.WriteString("    # Nightly, on the full lifecycle rather than the cheap subset a\n")

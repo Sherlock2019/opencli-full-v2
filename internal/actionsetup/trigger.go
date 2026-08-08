@@ -3,6 +3,7 @@ package actionsetup
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -28,6 +29,30 @@ import (
 // and pushing a commit to somebody's main to see whether CI works is a cost
 // their history carries forever for a question answered in two minutes.
 const TriggerBranch = "automation/test-bench-trigger"
+
+// TriggerMarkerPath is the one file a trigger commit touches.
+//
+// Outside .github, deliberately: the workflows ignore pushes that only change
+// files under .github/workflows, and a marker living there would be ignored
+// along with them.
+const TriggerMarkerPath = ".opencenter-test-bench-trigger"
+
+// triggerMarker is the file's contents — an explanation, not a timestamp on its
+// own. Somebody finding this in their repository should not have to work out
+// what put it there.
+func triggerMarker(stamp string) string {
+	return "# openCenter test bench — trigger marker\n" +
+		"#\n" +
+		"# This file exists so that pressing \"Run GitHub Action test\" produces a\n" +
+		"# commit that changes something. The workflows ignore pushes that only\n" +
+		"# touch .github/workflows, so a commit changing nothing at all would be\n" +
+		"# skipped and no run would start.\n" +
+		"#\n" +
+		"# It lives on " + TriggerBranch + " and is safe to delete with that branch.\n" +
+		"# Nothing reads it.\n" +
+		"\n" +
+		"last-triggered: " + stamp + "\n"
+}
 
 // TriggerBranchFor is the branch for one kind.
 //
@@ -193,15 +218,34 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	// ---- commit -------------------------------------------------------------
 	stamp := time.Now().UTC().Format(time.RFC3339)
 	message := "ci: trigger the openCenter Test Bench (" + stamp + ")\n\n" +
-		"An empty commit. Nothing in the tree changed; this exists to make the\n" +
+		"Touches one marker file and nothing else. It exists to make the\n" +
 		"pipeline run against the current HEAD.\n"
+
+	// A marker file, not an empty commit.
+	//
+	// An empty commit was the tidier idea and it stopped working the moment the
+	// workflows learned to ignore changes that are only to workflow files. A
+	// path filter asks "did this push change a file I care about", and a push
+	// that changed no file at all matches nothing — so GitHub skips it, the
+	// button goes quiet, and no run appears.
+	//
+	// One line in one file at a known path is the cost of keeping both: the
+	// filter can ignore workflow edits, and this still trips it. The file says
+	// what it is, so nobody has to guess why it is in their repository.
+	marker := filepath.Join(checkout, TriggerMarkerPath)
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		return result.fail(StepCommit, err.Error())
+	}
+	if err := os.WriteFile(marker, []byte(triggerMarker(stamp)), 0o644); err != nil {
+		return result.fail(StepCommit, err.Error())
+	}
 
 	var sha string
 	var commitErr error
 	if reused {
 		sha, commitErr = commitOnto(ctx, repo, branch, parent, message)
 	} else {
-		sha, commitErr = commitEmpty(ctx, repo, message)
+		sha, commitErr = repo.Commit(ctx, message)
 	}
 	if commitErr != nil {
 		return result.fail(StepCommit, commitErr.Error())
