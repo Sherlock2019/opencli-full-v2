@@ -6446,54 +6446,12 @@ function labBoard() {
   chip("left behind", resources.remaining, resources.remaining ? "bad" : "ok");
   box.append(chips);
 
-  // What failed, by name, immediately under the verdict.
+  // No findings list here.
   //
-  // "1 phase(s) failed" is a count, and a count is not an answer — the reader
-  // has to know which command and what it did. That detail was in the triage
-  // table two screens down, and the table only appears once a run has produced
-  // findings, so the first thing anybody saw was a number.
-  //
-  // Failures before warnings, always. A warning under a failure reads as
-  // equally urgent, and the whole point of separating them is that one blocks
-  // a release and the other does not.
-  const findings = (lab.detail && lab.detail.findings) || [];
-  const bad = findings.filter((f) => !LAB_SOFT[f.category]);
-  const soft = findings.filter((f) => LAB_SOFT[f.category]);
-
-  const listFindings = (rows, title, cls) => {
-    if (!rows.length) return;
-    const wrap = labEl("div", "e2e-flist " + cls);
-    wrap.append(labEl("div", "e2e-flist-t", title));
-    for (const f of rows) {
-      const item = labEl("div", "e2e-fitem");
-      if (f.command) {
-        item.append(labEl("code", "e2e-fcmd", f.command));
-      } else {
-        item.append(labEl("span", "e2e-fcmd", f.phase || "(no command)"));
-      }
-      const said = labEl("div", "e2e-fsaid");
-      if (f.actual) {
-        said.append(labEl("b", null, "got: "));
-        said.append(document.createTextNode(f.actual));
-      }
-      if (f.expected) {
-        said.append(labEl("b", null, "  ·  wanted: "));
-        said.append(document.createTextNode(f.expected));
-      }
-      item.append(said);
-      if (f.cause) item.append(labEl("div", "e2e-fwhy", f.cause));
-      wrap.append(item);
-    }
-    head.append(wrap);
-  };
-  // Titled FAIL and WARNING, in those words, and drawn above the verdict
-  // rather than under it. The verdict badge reads WARNING whenever the run
-  // ends in one, so a failure list placed below it sat under the word
-  // WARNING — which is the opposite of the order asked for.
-  const head = document.createDocumentFragment();
-  listFindings(bad, "FAIL — " + bad.length + " command(s) failed", "bad");
-  listFindings(soft, "WARNING — " + soft.length + " warning(s)", "warn");
-  if (head.childNodes.length) box.insertBefore(head, box.firstChild);
+  // There were three copies of it on one page: this one, the two LIFECYCLE
+  // lists in the summary above, and the "What is broken" table immediately
+  // below — which carries the same findings with where, why and when as well.
+  // The verdict and its counts stay; the detail is read once, in the table.
 
   // A simulated run is never a footnote. It is as loud as a failure, because a
   // footnote is what gets truncated, ignored and cropped out.
