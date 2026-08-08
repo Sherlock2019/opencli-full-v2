@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"os/exec"
+	"path/filepath"
 
 	"slices"
 	"strings"
@@ -109,6 +110,27 @@ func phaseDeploy(ctx context.Context, ex *Exec) Outcome {
 			}
 		}
 		ex.Log("    local gitea is up")
+
+		// Give the files gitea just made back to the user who has to write them.
+		//
+		// The container runs as root and writes into a bind mount, so
+		// config/local/gitea ends up owned by root. The next step, attaching
+		// gitea to the kind network, writes a CA certificate into that same
+		// directory as the ordinary user, and cannot:
+		//
+		//   [3/8] ✗ Attach local Gitea to the Kind network failed:
+		//         write …/config/local/gitea/gitea/certs/ca.pem: permission denied
+		//
+		// It works on a developer's machine and fails on a clean runner, which
+		// is the most expensive shape of bug there is — it looks like CI being
+		// difficult rather than a real defect, and it is real.
+		//
+		// Same mechanism as the leftover directories cleanup: what a container
+		// made as root, a container can hand back. No sudo is asked for, and
+		// nothing outside the run's own directory is touched.
+		if fixed := ownLocalState(ctx, ex); fixed != "" {
+			ex.Log("    %s", fixed)
+		}
 
 		// Where it actually ended up.
 		//
@@ -328,6 +350,57 @@ func boundPortIn(output string) string {
 //
 // Until then the Kind profile stops at step 3 of 8, and this bench says so
 // rather than pretending otherwise.
+
+// ownLocalState hands the local gitea directory back to the current user.
+//
+// Returns a line for the log when it did something, and empty when there was
+// nothing to do or no way to do it — a missing container runtime here is not a
+// failure, because a profile without one never started gitea in the first
+// place.
+func ownLocalState(ctx context.Context, ex *Exec) string {
+	local := filepath.Join(ex.Run.Root, "config", "local")
+	if _, err := os.Stat(local); err != nil {
+		return ""
+	}
+	// Already ours: the common case on a machine where the runtime is rootless,
+	// and worth checking so this stays silent rather than announcing itself on
+	// every run.
+	if writable(local) {
+		return ""
+	}
+	runtime := containerRuntime()
+	if runtime == "" {
+		return ""
+	}
+	image := localImage(ctx, ex, runtime)
+	if image == "" {
+		return ""
+	}
+	owner := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+	out := ex.Command(ctx, ex.Run.Root, runtime, "run", "--rm",
+		"-v", local+":/target", "--entrypoint", "/bin/sh", image,
+		"-c", "chown -R "+owner+" /target")
+	if out.ExitCode != 0 {
+		return "could not take ownership of the local gitea files: " +
+			lastMeaningfulLine(out.Stdout+out.Stderr)
+	}
+	return "took ownership of the local gitea files back from root"
+}
+
+// writable reports whether this process can create a file in a directory.
+//
+// Attempted rather than deduced from the mode bits: root-owned 0755 is
+// readable, listable and not writable, and only a write says so.
+func writable(dir string) bool {
+	probe := filepath.Join(dir, ".opencenter-write-probe")
+	file, err := os.OpenFile(probe, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false
+	}
+	file.Close()
+	os.Remove(probe)
+	return true
+}
 
 // giteaBaseURL reads the address out of `local gitea status`.
 //
