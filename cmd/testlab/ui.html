@@ -1577,7 +1577,6 @@ tr.colhead th.h-city{color:var(--c)}
          the credentials chosen underneath are what the generated workflow
          carries. Reading downwards now states that in order: this is where the
          run happens, and here is what it runs with. -->
-    <section class="block actions-block" id="actions-block"></section>
 
     <section class="block environment-block">
       <h2 class="block-title">Environment</h2>
@@ -1609,6 +1608,16 @@ tr.colhead th.h-city{color:var(--c)}
         </div>
       </div>
     </section>
+
+
+    <!-- Environment comes before the Actions panel, and both come after the
+         run-mode header.
+
+         The order is the order of the decisions: where the work runs, what it
+         runs against, then — only if it runs on GitHub — how to wire that up.
+         Environment sat below Actions, which asked a reader to configure CI
+         before choosing what CI would be configured for. -->
+    <section class="block actions-block" id="actions-block"></section>
 
     <section class="block">
       <!-- Open by default. A panel that has to be found before the provider
@@ -1718,11 +1727,26 @@ tr.colhead th.h-city{color:var(--c)}
             <span class="e2e-l">Profile</span>
             <select id="e2e-profile"></select>
           </label>
-          <div class="e2e-field">
+          <!-- Infrastructure and Provider are hidden, not deleted.
+
+               They restate the profile standing beside them: pick
+               openstack-emulated and one box says "emulated" and the next says
+               "openstack". Three controls, one fact.
+
+               Hidden rather than removed because labEnvironment() writes to
+               both on every profile change, and a getElementById that returns
+               null throws before the rest of the panel is drawn. The elements
+               stay, the duplication goes.
+
+               The real fix is still the one waiting on a decision: seven of the
+               eight profiles are exactly the mode-by-provider pair the
+               ENVIRONMENT panel above already asks for, so the profile should
+               be derived from it rather than chosen twice. -->
+          <div class="e2e-field hidden">
             <span class="e2e-l">Infrastructure</span>
             <div class="mono" id="e2e-infra">—</div>
           </div>
-          <div class="e2e-field">
+          <div class="e2e-field hidden">
             <span class="e2e-l">Provider</span>
             <div class="mono" id="e2e-provider">—</div>
           </div>
