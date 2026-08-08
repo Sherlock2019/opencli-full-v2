@@ -1607,17 +1607,6 @@ tr.colhead th.h-city{color:var(--c)}
          for the first time wants the six steps, not the philosophy. -->
     <div class="howto" id="howto"></div>
 
-    <!-- The results, under how to use it — not above.
-
-         It sat first, which is right for a reader coming back to a run that has
-         finished and wrong for everybody else: on a fresh page it is "Nothing
-         has run", a row of zeros and four empty environment bars occupying the
-         top of the screen, ahead of the instructions that would let somebody
-         make it say anything else.
-
-         Results after instructions costs a returning reader one scroll and
-         saves a new one from reading a summary of nothing. -->
-    <div class="tsum hidden" id="tsum"></div>
   </div>
 </div>
 
@@ -2052,6 +2041,15 @@ tr.colhead th.h-city{color:var(--c)}
       </div>
     </section>
 
+    <!-- The summary of everything, at the start of the results.
+
+         It used to sit up under "how to use it", which put the answer to "how
+         did the build do" in the middle of the instructions for producing one,
+         and left the results area starting with a single run's verdict. Both
+         benches report here, so this is the first thing in the results and the
+         per-run detail follows it. -->
+    <div class="tsum hidden" id="tsum"></div>
+
     <!-- The lifecycle's results, as their own panel.
 
          One card used to hold both, and it was two different things stacked:
@@ -2075,6 +2073,18 @@ tr.colhead th.h-city{color:var(--c)}
       <div class="e2e-body">
         <div id="e2e-board"></div>
 
+        <!-- Second, not fifth. This was below the stage list, the output pane
+             and the triage table, which is four scrolls past the verdict it
+             explains — and the first question a red verdict raises is what to
+             fix. -->
+        <div class="ga-sec">What is broken</div>
+        <p class="e2e-note">One row per distinct problem, not per run. Thirty runs
+          printed fifty-six failure lines and carried fourteen problems between
+          them — the same defect read thirty times is one thing to fix, not
+          thirty. Where it broke, what ran, why it probably happened, and when it
+          was last seen.</p>
+        <div class="e2e-scroll"><table class="tri-tbl" id="e2e-defects"></table></div>
+
         <div class="ga-sec">Lifecycle
           <span class="muted" id="e2e-counts" style="text-transform:none;letter-spacing:0"></span>
         </div>
@@ -2093,14 +2103,6 @@ configuration and creates nothing at all.</pre>
             good builds or ship broken ones.</p>
           <div class="e2e-scroll"><table class="tri-tbl" id="e2e-triage"></table></div>
         </div>
-
-        <div class="ga-sec">What is broken</div>
-        <p class="e2e-note">One row per distinct problem, not per run. Thirty runs
-          printed fifty-six failure lines and carried fourteen problems between
-          them — the same defect read thirty times is one thing to fix, not
-          thirty. How often and on which profiles is here, because a failure on
-          every profile and a failure on one are different problems.</p>
-        <div class="e2e-scroll"><table class="tri-tbl" id="e2e-defects"></table></div>
 
         <div class="ga-sec">Runs and evidence</div>
         <p class="e2e-note">What one particular run did, in order. Collapsed,
