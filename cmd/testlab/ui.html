@@ -4711,9 +4711,6 @@ function renderFlow() {
     }
 
     const help = STAGE_HELP[stage];
-    // The rail row for an added stage carries the same mark as its band.
-    if ((environment().commands || []).some(
-        (command) => command.stage === stage && command.experimental)) {
 
     if (help) {
       step.append(el("span", "do", help.do));
