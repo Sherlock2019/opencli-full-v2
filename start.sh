@@ -69,6 +69,64 @@ fi
 mkdir -p bin
 go build -o bin/testlab ./cmd/testlab
 
+# The container runtime, checked here rather than discovered three phases into a
+# deploy.
+#
+# Local runs use this machine's Docker. GitHub runs use GitHub's, on a
+# GitHub-hosted runner where it is preinstalled — the two never share anything,
+# which is worth knowing before reading a green tick from one as evidence about
+# the other.
+#
+# Not fatal. Everything up to `generate` works against files, and the emulated
+# and configuration-only profiles create nothing at all. What a missing runtime
+# blocks is the Kind profile and the Deploy, Health and Operate bands, and this
+# says exactly that instead of letting a run get to phase eleven and stop.
+container_runtime() {
+  local runtime=""
+  for candidate in docker podman; do
+    command -v "$candidate" >/dev/null 2>&1 && { runtime="$candidate"; break; }
+  done
+
+  if [[ -z "$runtime" ]]; then
+    echo
+    echo "No docker or podman on this machine." >&2
+    echo "  The Kind profile and the Deploy, Health and Operate stages need one." >&2
+    echo "  Everything up to Generate works without it, and so do the emulated" >&2
+    echo "  and configuration-only profiles." >&2
+    echo "    sudo apt install -y docker.io && sudo usermod -aG docker \$USER" >&2
+    echo
+    return
+  fi
+
+  if "$runtime" info >/dev/null 2>&1; then
+    echo "container runtime: $runtime, running"
+    return
+  fi
+
+  # Installed but not answering. Try to start it without a password — if the
+  # machine wants one, print the command rather than hanging on a prompt this
+  # script cannot answer.
+  echo "container runtime: $runtime is installed but not responding; starting it..."
+  if sudo -n service "$runtime" start >/dev/null 2>&1 || sudo -n systemctl start "$runtime" >/dev/null 2>&1; then
+    sleep 2
+  fi
+
+  if "$runtime" info >/dev/null 2>&1; then
+    echo "container runtime: $runtime, running"
+  else
+    echo
+    echo "$runtime is installed but the daemon is not running, and starting it" >&2
+    echo "needs a password this script will not ask for. Run one of:" >&2
+    echo "    sudo service $runtime start" >&2
+    echo "    sudo systemctl start $runtime" >&2
+    echo "  Until then the Kind profile and the Deploy, Health and Operate" >&2
+    echo "  stages will report BLOCKED — which is the bench saying this machine" >&2
+    echo "  cannot answer the question, not that openCenter is broken." >&2
+    echo
+  fi
+}
+container_runtime
+
 # The cluster is built before the server starts rather than in the background,
 # so a failure is seen here rather than discovered later by pressing Run on a
 # command that had nothing to talk to. It is not fatal: everything up to

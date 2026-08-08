@@ -790,6 +790,10 @@ td.rd.has-install{white-space:normal;overflow:visible}
 .runmode-on{font-size:11.5px;font-weight:650;color:var(--fg,#d4d4d4)}
 .runmode-od{font-size:10px;color:var(--fg2);line-height:1.35;margin-top:2px}
 .runmode-od code{color:var(--vs-lightblue)}
+/* Whose Docker. Asked directly, and it is the one thing about these two modes
+   that is easy to get wrong in a way that matters: a green tick produced by one
+   machine's containers is not evidence about the other's. */
+.runmode-docker{color:#FFCB30;font-weight:700}
 .runmode-note{margin:10px 0 0;font-size:11px;line-height:1.5;color:var(--fg2)}
 .runmode-note b{color:var(--fg)}
 
@@ -1443,8 +1447,10 @@ tr.colhead th.h-city{color:var(--c)}
                 the openCenter CLI repository. One action, two modes:
                 <code>mode: commands</code> for the tables and
                 <code>mode: lifecycle</code> for the twenty-one phases. Always
-                the whole thing — there is no half a CI run. Set it up in the
-                panel below.</span>
+                the whole thing — there is no half a CI run.
+                <b class="runmode-docker">Uses GitHub's Docker</b>, on a
+                GitHub-hosted runner. Nothing runs on this machine. Set it up in
+                the panel below.</span>
             </span>
           </label>
           <label class="runmode-opt on" data-mode="local">
@@ -1453,8 +1459,10 @@ tr.colhead th.h-city{color:var(--c)}
               <span class="runmode-on">Local test — on this machine</span>
               <span class="runmode-od">The binaries in <code>./bin</code> do the
                 work here, against the environment chosen below. Nothing leaves
-                this machine and no repository is touched. Choose how it is
-                driven →</span>
+                this machine and no repository is touched.
+                <b class="runmode-docker">Uses this machine's Docker</b> — only
+                the Kind profile needs it; the emulated ones create nothing.
+                Choose how it is driven →</span>
             </span>
           </label>
         </div>
