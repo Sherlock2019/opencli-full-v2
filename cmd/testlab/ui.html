@@ -20,9 +20,17 @@
   --panel2:#252526;  /* input and hover surfaces   */
   --line:#2B2B2B;    /* panel.border               */
   --line2:#252526;   /* the quieter row rule       */
-  --fg:#CCCCCC;      /* foreground                 */
-  --fg2:#9D9D9D;     /* descriptionForeground      */
-  --fg3:#6E7681;     /* disabledForeground         */
+  --fg:#E6E6E6;      /* foreground                 */
+  /* The two greys the explanatory text used were #9D9D9D and #6E7681 on
+     #141416 — 5.9:1 and 3.4:1. The second is under the readability floor, and
+     it is the one carrying the sentence under every section heading, so the
+     text that says what a panel is for was the least legible text on the page.
+     Both are a blue-green now: mint for the body, teal for the quietest line.
+     Blue-green rather than green — systemGreen is what PASS wears, and a
+     paragraph the colour of a verdict is a paragraph that looks like a claim
+     about a run. */
+  --fg2:#A8E6E2;     /* mint, for explanatory text */
+  --fg3:#7FCBD4;     /* teal, for the quietest     */
 
   /* The colours are the syntax palette, so anyone who has looked at code in
      this editor already knows what they mean: blue is a keyword, teal a
