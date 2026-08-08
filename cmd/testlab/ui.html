@@ -915,6 +915,7 @@ body[data-runmode="local"] #actions-block{display:none}
 .tsum-ci-fails li{margin:0 0 4px;line-height:1.5}
 .tsum-ci-fails code{color:#FF9F9A;font-size:11px;overflow-wrap:anywhere}
 .tsum-ci-fd{color:var(--fg3)}
+.tsum-ci-fj{color:var(--fg3);opacity:.75;font-size:11px}
 .tsum-ci-open{display:inline-block;margin-top:6px;color:#5AA9FF;text-decoration:none}
 .tsum-ci-open:hover{text-decoration:underline}
 
@@ -3740,8 +3741,10 @@ function renderActionsBoard(host, board) {
         const list = el("ul", "tsum-ci-fails");
         for (const f of failures) {
           const item = el("li");
-          item.append(el("code", null, f.command || f.title || "(command not recorded)"));
-          if (f.detail) item.append(el("span", "tsum-ci-fd", " — " + f.detail));
+          item.append(el("code", null, f.command || "(command not recorded)"));
+          const said = f.message || f.detail;
+          if (said) item.append(el("span", "tsum-ci-fd", " — " + said));
+          if (f.job) item.append(el("span", "tsum-ci-fj", " · " + f.job));
           list.append(item);
         }
         why.append(list);

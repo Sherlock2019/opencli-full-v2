@@ -27,21 +27,30 @@ type actionsBoard struct {
 	// Configured is false when no repository has been connected yet. The page
 	// draws nothing at all in that case rather than an error: not having
 	// connected a repository is a normal state, not a fault.
-	Configured bool   `json:"configured"`
-	Repository string `json:"repository,omitempty"`
-	Runs       []struct {
-		Number   int    `json:"number"`
-		Title    string `json:"title"`
-		Outcome  string `json:"outcome"`
-		Commit   string `json:"commit"`
-		Branch   string `json:"branch"`
-		Age      string `json:"age"`
-		Duration string `json:"duration"`
-		URL      string `json:"url"`
-	} `json:"runs,omitempty"`
+	Configured bool              `json:"configured"`
+	Repository string            `json:"repository,omitempty"`
+	Runs       []actionsBoardRun `json:"runs,omitempty"`
 	// Error is reported rather than swallowed. A board that silently shows no
 	// runs when the token expired is worse than one that says so.
 	Error string `json:"error,omitempty"`
+}
+
+// actionsBoardRun is one CI run as the page draws it.
+//
+// Failures carries the commands that broke, read back from the annotations the
+// action wrote. Without them a red row can only offer a link, which means the
+// answer to "what failed" lives on another site — so the row says nothing that
+// the colour had not already said.
+type actionsBoardRun struct {
+	Number   int                      `json:"number"`
+	Title    string                   `json:"title"`
+	Outcome  string                   `json:"outcome"`
+	Commit   string                   `json:"commit"`
+	Branch   string                   `json:"branch"`
+	Age      string                   `json:"age"`
+	Duration string                   `json:"duration"`
+	URL      string                   `json:"url"`
+	Failures []actionsetup.Annotation `json:"failures,omitempty"`
 }
 
 // tokenOnce copies a saved token into the environment that actionsetup reads.
@@ -90,7 +99,7 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 
 	// Short. This runs on every page render, and a board that blocks for a
 	// minute because GitHub is slow is a board nobody keeps open.
-	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
 	runs, err := actionsetup.ListRuns(ctx,
@@ -102,16 +111,7 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, run := range runs {
-		entry := struct {
-			Number   int    `json:"number"`
-			Title    string `json:"title"`
-			Outcome  string `json:"outcome"`
-			Commit   string `json:"commit"`
-			Branch   string `json:"branch"`
-			Age      string `json:"age"`
-			Duration string `json:"duration"`
-			URL      string `json:"url"`
-		}{
+		entry := actionsBoardRun{
 			Number:   run.Number,
 			Title:    run.Title,
 			Outcome:  run.Outcome(),
@@ -122,6 +122,16 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 		}
 		if !run.Started.IsZero() {
 			entry.Age = ageWords(time.Since(run.Started))
+		}
+		// Only a failed run has annotations, and each one costs two round
+		// trips. Asking about the green ones would double the wait to learn
+		// nothing.
+		if entry.Outcome == "failure" {
+			failures, err := actionsetup.RunFailures(ctx,
+				gitopsupdate.Config{Repository: repository}, c.redactor, run.ID, 12)
+			if err == nil {
+				entry.Failures = failures
+			}
 		}
 		board.Runs = append(board.Runs, entry)
 	}

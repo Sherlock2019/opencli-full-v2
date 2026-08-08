@@ -364,6 +364,29 @@ jobs:
             echo "run_id=$(basename "${run_dir}")" >> "$GITHUB_OUTPUT"
           fi
 
+          # Every failing command as its own annotation.
+          #
+          # Without these the only failure GitHub records is the runner's own
+          # "Process completed with exit code 1", which names nothing. The
+          # console reads annotations through the checks API, so this is what
+          # lets it list the failing commands instead of a link to go and look.
+          #
+          # ::error:: rather than ::warning::: these are commands that did not
+          # do what they say they do.
+          if [[ -f "${run_dir}/reports/report.json" ]]; then
+            python3 - "${run_dir}/reports/report.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          one = lambda v: str(v or "").replace("\n", " ").replace("::", ":")[:220]
+          for f in d.get("failures") or []:
+              print("::error title=%s::%s — expected: %s — got: %s" % (
+                  one(f.get("cause") or "openCenter CLI failure"),
+                  one(f.get("command")),
+                  one(f.get("expected")),
+                  one(f.get("actual"))))
+          PY
+          fi
+
       # ---------------------------------------------------------------- ⑤ → ⑥
       #
       # The image is built here, after the tests pass and before the GitOps

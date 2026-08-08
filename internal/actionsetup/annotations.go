@@ -1,0 +1,132 @@
+package actionsetup
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/opencenter-cloud/opencli-testbench/internal/gitopsupdate"
+)
+
+// Annotation is one thing a run reported as broken.
+//
+// The action writes a ::error:: line per failing command, which GitHub stores
+// as an annotation against the job. Reading them back is what lets the console
+// show the failing command itself instead of a link to go and look for it.
+type Annotation struct {
+	Job     string `json:"job"`
+	Command string `json:"command"`
+	Message string `json:"message"`
+}
+
+// RunFailures returns the annotations a finished run left behind.
+//
+// Two calls per run: the jobs, then the annotations of each job that failed.
+// A run that succeeded has nothing to say, and asking costs a round trip, so
+// the caller is expected to skip those.
+func RunFailures(ctx context.Context, config gitopsupdate.Config,
+	redactor gitopsupdate.Redactor, id int64, limit int) ([]Annotation, error) {
+	slug := gitopsupdate.Slug(config.Repository)
+	if slug == "" {
+		return nil, fmt.Errorf("%q is not a GitHub owner/name",
+			gitopsupdate.StripCredentials(config.Repository))
+	}
+	if limit <= 0 {
+		limit = 12
+	}
+
+	base := strings.TrimSuffix(strings.TrimSpace(config.APIBase), "/")
+	if base == "" {
+		base = gitopsupdate.DefaultAPIBase
+	}
+
+	body, err := api(ctx, config, redactor,
+		fmt.Sprintf("%s/repos/%s/actions/runs/%d/jobs?per_page=30", base, slug, id), "")
+	if err != nil {
+		return nil, err
+	}
+	var jobs struct {
+		Jobs []struct {
+			ID         int64  `json:"id"`
+			Name       string `json:"name"`
+			Conclusion string `json:"conclusion"`
+		} `json:"jobs"`
+	}
+	if err := json.Unmarshal(body, &jobs); err != nil {
+		return nil, err
+	}
+
+	var failures []Annotation
+	for _, job := range jobs.Jobs {
+		if job.Conclusion != "failure" || len(failures) >= limit {
+			continue
+		}
+		body, err := api(ctx, config, redactor,
+			fmt.Sprintf("%s/repos/%s/check-runs/%d/annotations?per_page=50",
+				base, slug, job.ID), "")
+		if err != nil {
+			// One unreadable job should not blank out the others.
+			continue
+		}
+		var notes []struct {
+			Level   string `json:"annotation_level"`
+			Title   string `json:"title"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(body, &notes); err != nil {
+			continue
+		}
+		for _, note := range notes {
+			if note.Level != "failure" || len(failures) >= limit {
+				continue
+			}
+			command, message := splitAnnotation(note.Title, note.Message)
+			failures = append(failures, Annotation{
+				Job:     job.Name,
+				Command: redactor.String(command),
+				Message: redactor.String(message),
+			})
+		}
+	}
+	return withoutRunnerNoise(failures), nil
+}
+
+// withoutRunnerNoise drops GitHub's own "Process completed with exit code 1".
+//
+// The runner writes that against every failed step. It names no command and no
+// cause, so alongside real findings it is padding — but on a run that produced
+// nothing else it is the only thing there is, and an empty list would read as
+// "nothing failed" on a red run. So it is dropped only when something better
+// survives.
+func withoutRunnerNoise(all []Annotation) []Annotation {
+	var kept []Annotation
+	for _, one := range all {
+		if !strings.HasPrefix(one.Command, "Process completed with exit code") {
+			kept = append(kept, one)
+		}
+	}
+	if len(kept) == 0 {
+		return all
+	}
+	return kept
+}
+
+// splitAnnotation pulls the command out of the front of an annotation.
+//
+// The action writes "<command> — <what went wrong>", because a message is only
+// useful if it names the thing that produced it. An annotation written by
+// anything else has no such shape, and is reported whole.
+func splitAnnotation(title, message string) (command, rest string) {
+	text := strings.TrimSpace(message)
+	if text == "" {
+		text = strings.TrimSpace(title)
+	}
+	if head, tail, ok := strings.Cut(text, " — "); ok {
+		return strings.TrimSpace(head), strings.TrimSpace(tail)
+	}
+	if head, tail, ok := strings.Cut(text, ": "); ok && len(head) < 120 {
+		return strings.TrimSpace(head), strings.TrimSpace(tail)
+	}
+	return text, ""
+}
