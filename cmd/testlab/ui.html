@@ -634,25 +634,10 @@ td.rd.has-install{white-space:normal;overflow:visible}
    reading a red one is the log. */
 /* Set off from the local half, because the whole point is that these are a
    different machine's answer to the same question. */
-.tsum-ci{margin:13px -14px -11px;padding:12px 14px 13px;
   border-top:1px solid var(--line);background:rgba(10,132,255,.05)}
-.tsum-ci-row{display:flex;gap:8px;align-items:baseline;font-size:10.5px;padding:2px 0;
   text-decoration:none;color:var(--fg2)}
-.tsum-ci-row:hover .tsum-ci-title{text-decoration:underline;color:var(--fg)}
-.tsum-ci-dot{width:7px;height:7px;border-radius:50%;background:var(--fg3);flex:0 0 auto}
-.tsum-ci-dot.ok{background:#50D267}
-.tsum-ci-dot.bad{background:#FA3C32}
-.tsum-ci-dot.warn{background:#FFCB30}
-.tsum-ci-out{min-width:64px;font-weight:750;text-transform:uppercase;font-size:9px;
   letter-spacing:.06em;color:var(--fg2)}
-.tsum-ci-out.ok{color:#50D267}
-.tsum-ci-out.bad{color:#FA3C32}
-.tsum-ci-out.warn{color:#FFCB30}
-.tsum-ci-sha{color:var(--vs-lightblue);font-size:10px}
-.tsum-ci-title{flex:1 1 200px;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap}
-.tsum-ci-meta{color:var(--fg3);white-space:nowrap}
-.tsum-ci-err,.tsum-ci-none{font-size:10.5px;color:var(--fg3)}
 .tsum-empty{font-size:11px;color:var(--fg2);padding:2px 0}
 .tsum-cell.click,.tri-break-r.click{cursor:pointer}
 .tsum-cell.click:hover{border-color:#D1D1D6}
@@ -906,14 +891,8 @@ body[data-runmode="local"] #actions-block{display:none}
 .tri-head .tri-h{margin:0}
 .tri-export{margin-left:auto;font-size:12px;padding:7px 13px;border-radius:8px}
 
-.tsum-ci-why{display:block;margin:2px 0 8px 22px;padding:8px 11px;border-radius:8px;
   border-left:3px solid #FF453A;background:rgba(255,69,58,.07);
   font-size:11px;line-height:1.55;color:var(--fg2);text-decoration:none}
-.tsum-ci-why:hover{background:rgba(255,69,58,.12)}
-.tsum-ci-why b{color:var(--fg)}
-.tsum-ci-fails{margin:7px 0 0;padding-left:18px}
-.tsum-ci-fails li{margin:0 0 4px;line-height:1.5}
-.tsum-ci-fails code{color:#FF9F9A;font-size:11px;overflow-wrap:anywhere}
 .e2e-rowfold>summary{cursor:pointer;font-size:11px;color:var(--fg3);padding:2px 0}
 .e2e-rowfold[open]>summary{color:var(--fg2)}
 .e2e-dfx-fold>summary{cursor:pointer;list-style:none}
@@ -989,10 +968,6 @@ a.tsum-bench-v:hover{text-decoration:underline}
   font-size:11.5px;color:#FF9E93;word-break:break-all}
 .tsum-fl-m{font-size:11px;color:var(--fg3)}
 .tsum-fl-tag{margin-left:8px;opacity:.75}
-.tsum-ci-fd{color:var(--fg3)}
-.tsum-ci-fj{color:var(--fg3);opacity:.75;font-size:11px}
-.tsum-ci-open{display:inline-block;margin-top:6px;color:#5AA9FF;text-decoration:none}
-.tsum-ci-open:hover{text-decoration:underline}
 
 .creds-none{padding:10px 12px;border-radius:8px;border-left:3px solid #40C8E0;
   background:rgba(64,200,224,.07);font-size:11px;line-height:1.55;color:var(--fg2)}
@@ -3761,8 +3736,6 @@ function nextActions(report) {
 // GitHub delays nothing on the page. A board that blocks on a network call is
 // a board that appears broken every time the network is.
 async function refreshActionsBoard() {
-  const host = $("tsum-ci");
-  if (!host) return;
   try {
     const response = await fetch("/api/actions-board");
     if (!response.ok) return;
@@ -3771,7 +3744,6 @@ async function refreshActionsBoard() {
     // The table was drawn before this answered, so it is drawn again now that
     // the CI half of it exists.
     renderDefects(board);
-    renderActionsBoard(host, board);
   } catch (error) {
     // Silent. This section is additional; the local results above it stand on
     // their own, and an error banner for a panel nobody configured is noise.
@@ -3812,74 +3784,6 @@ function fillBenchCI(board) {
   };
   say("tsum-ci-commands", board && board.runs, "command bench");
   say("tsum-ci-lifecycle", board && board.e2e_runs, "lifecycle");
-}
-
-function renderActionsBoard(host, board) {
-  clear(host);
-  // Nothing connected is a normal state, not a fault: draw nothing.
-  if (!board || !board.configured) return;
-
-  host.append(sectionHeading("GitHub Actions results",
-    "run on GitHub's machines, from " + (board.repository || "the connected repository")
-    + " — the full rail on a clean runner"));
-
-  if (board.error) {
-    host.append(el("div", "tsum-ci-err", "Could not read the runs: " + board.error));
-    return;
-  }
-  if (!board.runs || !board.runs.length) {
-    host.append(el("div", "tsum-ci-none",
-      "No runs yet. Press “Run a GitHub Actions test” in the panel above."));
-    return;
-  }
-
-  for (const run of board.runs) {
-    const tone = run.outcome === "success" ? "ok"
-      : run.outcome === "failure" ? "bad"
-      : run.outcome === "cancelled" ? "warn" : "";
-    const row = el(run.url ? "a" : "div", "tsum-ci-row");
-    if (run.url) {
-      row.href = run.url;
-      row.target = "_blank";
-      row.rel = "noopener noreferrer";
-    }
-    row.append(el("span", "tsum-ci-dot " + tone, ""));
-    row.append(el("span", "tsum-ci-out " + tone, run.outcome || "unknown"));
-    row.append(el("code", "tsum-ci-sha", run.commit || ""));
-    row.append(el("span", "tsum-ci-title", run.title || ""));
-    row.append(el("span", "tsum-ci-meta",
-      [run.branch, run.duration, run.age].filter(Boolean).join(" · ")));
-    host.append(row);
-
-    // A red row that says only "failure" is a dead end: it names no command,
-    // no cause, and nothing to act on. The run's own summary page carries the
-    // table — command, environment, cause, category — so the row says where it
-    // is and that the failures are about the CLI rather than about the bench.
-    if (run.outcome === "failure") {
-      const why = el("div", "tsum-ci-why");
-      why.append(el("b", null, "Findings about the openCenter CLI, not about this bench. "));
-      why.append(document.createTextNode(
-        "A failing run here means the bench worked."));
-
-      // The commands themselves, when the run carried them.
-      //
-      // The row used to say "open it for the table", which is a link where the
-      // answer should be. The action emits one ::error:: per failing command,
-      // so the run carries them and this can print them — command, what was
-      // expected, what happened.
-      // No list of failures here. The table above carries them for both
-      // benches, deduplicated, with where and why and when — this section is
-      // the CI history, which is what it can say that the table cannot.
-      if (run.url) {
-        const link = el("a", "tsum-ci-open", "Open the run for the full table →");
-        link.href = run.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        why.append(link);
-      }
-      host.append(why);
-    }
-  }
 }
 
 // A heading that says what the numbers under it are, and where they came from.
@@ -3999,16 +3903,13 @@ function renderTriageBand(band, report) {
   renderDefects(null);
 
 
-  // The second results section, filled in asynchronously. Its host lives
-  // inside this band so the two sets of results read as one board.
+  // No GitHub section. The run it listed is in the bench table's On GitHub
+  // column, and what those runs found is in the table above — so the section
+  // had become five rows of "a failing run here means the bench worked" over
+  // a link.
   //
-  // With an id, because refreshActionsBoard finds it by one. Built with a class
-  // alone, the lookup returned null and the whole GitHub section silently never
-  // appeared — the failure mode of an optional panel is that nobody can tell it
-  // is missing rather than broken.
-  const ci = el("div", "tsum-ci");
-  ci.id = "tsum-ci";
-  band.append(ci);
+  // The fetch stays: it is what fills that column and the CI half of the
+  // table.
   refreshActionsBoard();
 }
 
