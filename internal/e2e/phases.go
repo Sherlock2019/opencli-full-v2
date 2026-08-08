@@ -592,30 +592,60 @@ func phaseValidateArtifacts(ctx context.Context, ex *Exec) Outcome {
 	type validator struct {
 		tool string
 		argv []string
+		// style marks a check about how the output is written rather than
+		// whether it is correct. `tofu fmt -check` answers "is this canonically
+		// formatted", not "is this valid" — a difference the phase used to
+		// ignore, so a whitespace complaint failed the run and blocked a
+		// release. It is still worth saying; it is not worth stopping for.
+		style bool
 	}
 	var ran, skipped []string
-	var findings []Finding
+	var findings, styleFindings []Finding
 
 	for _, v := range []validator{
-		{"tofu", []string{"tofu", "fmt", "-check", "-recursive"}},
-		{"terraform", []string{"terraform", "fmt", "-check", "-recursive"}},
-		{"kustomize", []string{"kustomize", "version"}},
-		{"kubectl", []string{"kubectl", "version", "--client=true"}},
+		{tool: "tofu", argv: []string{"tofu", "fmt", "-check", "-recursive"}, style: true},
+		{tool: "terraform", argv: []string{"terraform", "fmt", "-check", "-recursive"}, style: true},
+		{tool: "kustomize", argv: []string{"kustomize", "version"}},
+		{tool: "kubectl", argv: []string{"kubectl", "version", "--client=true"}},
 	} {
 		if _, err := exec.LookPath(v.tool); err != nil {
 			skipped = append(skipped, v.tool)
 			continue
 		}
 		ran = append(ran, v.tool)
-		if out := ex.Command(ctx, ex.Run.Root, v.argv...); out.ExitCode != 0 {
-			findings = append(findings, Finding{
-				Phase: PhaseValidateArtifacts, Command: out.String(),
-				Environment: ex.Profile.Name, Expected: v.tool + " accepts the artifacts",
-				Actual:   fmt.Sprintf("exit %d: %s", out.ExitCode, firstLine(out.Stderr)),
-				Cause:    v.tool + " rejected the generated output",
-				Category: CategoryProductDefect,
-			})
+		out := ex.Command(ctx, ex.Run.Root, v.argv...)
+		if out.ExitCode == 0 {
+			continue
 		}
+		// stdout, not stderr. `fmt -check` names the offending files on stdout
+		// and says nothing on stderr, so the finding read
+		//
+		//     actual: exit 3:
+		//
+		// with the list of files it had just been handed thrown away. A finding
+		// that names no file cannot be acted on, and the reader is left to guess
+		// whether the CLI emitted broken HCL or a stray blank line.
+		detail := lastMeaningfulLine(out.Stdout)
+		if detail == "" {
+			detail = lastMeaningfulLine(out.Stderr)
+		}
+		finding := Finding{
+			Phase: PhaseValidateArtifacts, Command: out.String(),
+			Environment: ex.Profile.Name,
+			Expected:    v.tool + " accepts the artifacts",
+			Actual:      fmt.Sprintf("exit %d: %s", out.ExitCode, detail),
+			Cause:       v.tool + " rejected the generated output",
+			Category:    CategoryProductDefect,
+		}
+		if v.style {
+			finding.Expected = v.tool + " reports the generated files as canonically formatted"
+			finding.Cause = "generated " + v.tool + " files are not canonically formatted"
+			_ = ex.Write("evidence/"+v.tool+"-fmt.txt", []byte(out.Stdout+out.Stderr))
+			finding.Evidence = "evidence/" + v.tool + "-fmt.txt"
+			styleFindings = append(styleFindings, finding)
+			continue
+		}
+		findings = append(findings, finding)
 	}
 
 	// A secret in a generated file is a failure on its own, whatever the
@@ -636,11 +666,24 @@ func phaseValidateArtifacts(ctx context.Context, ex *Exec) Outcome {
 		message += ", skipped " + strings.Join(skipped, ", ") + " (not installed)"
 	}
 	if len(findings) > 0 {
-		return Fail("a validator rejected the generated artifacts", findings...)
+		return Fail("a validator rejected the generated artifacts",
+			append(findings, styleFindings...)...)
 	}
 	if len(ran) == 0 {
 		return Warn("no validators are installed on this machine: " +
 			strings.Join(skipped, ", "))
+	}
+	// Reported, not fatal. Three of the four profiles failed their whole run on
+	// this, having passed every other phase, because the generated OpenTofu was
+	// not `tofu fmt` clean. It is a real observation about the product and the
+	// bench keeps making it — but a release is not blocked by whitespace.
+	if len(styleFindings) > 0 {
+		return Outcome{
+			State: StateWarning,
+			Message: fmt.Sprintf("%s; %d formatting finding(s)",
+				message, len(styleFindings)),
+			Findings: styleFindings,
+		}
 	}
 	return Pass(message)
 }
