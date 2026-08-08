@@ -407,10 +407,24 @@ func commitEmpty(ctx context.Context, repo *gitopsupdate.Repo, message string) (
 // the previous trigger, and a parent the remote already has, so the push is an
 // ordinary fast-forward instead of a rejection. commit-tree takes both.
 //
-// The tree is usually identical to the parent's, which is the point — an empty
-// commit is what starts the run.
+// The tree carries the marker file, so the commit changes something the
+// workflows' path filter will not ignore.
 func commitOnto(ctx context.Context, repo *gitopsupdate.Repo, branch, parent, message string) (string, error) {
-	tree, err := repo.Git(ctx, "rev-parse", "HEAD^{tree}")
+	// The index, not HEAD's tree.
+	//
+	// This read `HEAD^{tree}` — the tree as last committed — so the marker file
+	// written moments earlier, which is only on disk, was never in it. The
+	// commit went out carrying nothing of its own, the workflows' path filter
+	// saw a change to workflow files and nothing else, and skipped both runs.
+	// Pressing the button did nothing and said it had worked.
+	//
+	// I fixed the other commit path and not this one, and this is the path a
+	// repository takes every time after the first — the branch already exists.
+	// So the button worked once, on a fresh branch, and never again.
+	if out, err := repo.Git(ctx, "add", "--", TriggerMarkerPath); err != nil {
+		return "", fmt.Errorf("stage the trigger marker: %s", firstLine(out))
+	}
+	tree, err := repo.Git(ctx, "write-tree")
 	if err != nil {
 		return "", fmt.Errorf("read the tree to commit: %w", err)
 	}
