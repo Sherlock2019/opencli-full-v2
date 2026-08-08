@@ -80,7 +80,14 @@ var Stages = []Stage{
 		// a binary somebody else produced. "Build openCenter-cli using mise" is
 		// the first line of the brief and could not be asked here before.
 		New: true, After: "prerequisites",
-		Fill: "#FF922B", OnFill: "#3A1C00",
+		// Its place in the rail's ramp, between prerequisites' grey and init's
+		// light blue — not a colour that means "new". Orange meant that once,
+		// and generate was also orange, and the three (#FF922B here, #FF9A2E
+		// generate, #F76707 health) were within five per cent of one another
+		// while the legend read "Build and Health are orange". The NEW chip
+		// says it in a word instead, which cannot be misread as a neighbouring
+		// hue.
+		Fill: "#64D2FF", OnFill: "#04222E",
 		Phases: []ID{PhaseBuild, PhaseVerifyBinary},
 	},
 	{
@@ -110,7 +117,9 @@ var Stages = []Stage{
 		// zero" and "is this cluster healthy" are different questions, and only
 		// one of them is about a cluster.
 		New: true, After: "deploy",
-		Fill: "#F76707", OnFill: "#331400",
+		// Between deploy's violet and operate's orchid, for the same reason
+		// Build takes cyan: its place in the ramp, not a colour meaning "new".
+		Fill: "#C86FE8", OnFill: "#2A0830",
 		Phases: []ID{PhaseKubernetes, PhasePlatform},
 	},
 	{

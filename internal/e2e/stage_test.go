@@ -45,10 +45,21 @@ func TestStagesFollowLifecycleOrder(t *testing.T) {
 	}
 }
 
-// Orange means "the lifecycle added this". A stage that already exists in the
-// console's rail must not be repainted — that would say the lifecycle replaced
-// it, when the lifecycle joined it — and a new one must be orange, or the
-// single rail gives the reader no way to tell what changed.
+// A colour identifies a band. It does not mean "new", and it never means a
+// state.
+//
+// Orange used to mean "the lifecycle added this", and this test enforced it —
+// while generate, which the lifecycle did not add, was #FF9A2E. Three oranges
+// (#FF922B build, #FF9A2E generate, #F76707 health) within five per cent of one
+// another, and a legend underneath claiming two of them were special. The word
+// NEW carries that now, because a word cannot be confused with a neighbouring
+// hue.
+//
+// What is still true is that a stage the rail already has must not be
+// repainted: that would say the lifecycle replaced it, when the lifecycle
+// joined it. And what is newly true is the rule the whole palette turns on —
+// red, amber and green belong to the verdict. A band coloured like a PASS makes
+// a claim about state that a band has no knowledge of.
 func TestOnlyTheNewStagesAreColoured(t *testing.T) {
 	for _, stage := range Stages {
 		if !stage.New {
@@ -59,20 +70,50 @@ func TestOnlyTheNewStagesAreColoured(t *testing.T) {
 			continue
 		}
 		if stage.Fill == "" {
-			t.Errorf("%s is new and has no colour, so nothing marks it out", stage.ID)
+			t.Errorf("%s is new and has no colour, so it has no place in the rail's ramp",
+				stage.ID)
 			continue
 		}
 		r, g, b := parseHex(t, stage.Fill)
-		if !(r > g && g > b) {
-			t.Errorf("%s is %s, which is not an orange (want red > green > blue)",
+
+		// Not a state colour. Green: green clearly dominant. Red: red clearly
+		// dominant with little blue — which is also what an orange is, so this
+		// keeps the old palette out as well as the verdict's.
+		if g > r+40 && g > b+40 {
+			t.Errorf("%s is %s, which reads as green — that is what PASS means",
+				stage.ID, stage.Fill)
+		}
+		if r > g+40 && r > b+40 {
+			t.Errorf("%s is %s, which reads as red or orange — red is FAIL, and "+
+				"orange is the rule this palette replaced", stage.ID, stage.Fill)
+		}
+		if r > b+60 && g > b+60 {
+			t.Errorf("%s is %s, which reads as amber — that is what WARNING means",
 				stage.ID, stage.Fill)
 		}
 	}
 }
 
-// Dark ink, not light: #FFF4E6 on these mid oranges measures 2.79:1, well under
-// the floor. This is the check that stops somebody "tidying" the two onto one
-// value.
+// The two added bands must not be the same colour as each other.
+//
+// They sit at different points in the rail — Build after prerequisites, Health
+// after deploy — and if they matched, the ramp would say they were the same
+// kind of thing happening twice.
+func TestTheAddedStagesAreDistinguishable(t *testing.T) {
+	added := NewStages()
+	for i := range added {
+		for j := i + 1; j < len(added); j++ {
+			if added[i].Fill == added[j].Fill {
+				t.Errorf("%s and %s are both %s, so the ramp repeats itself",
+					added[i].ID, added[j].ID, added[i].Fill)
+			}
+		}
+	}
+}
+
+// The contrast floor holds whatever the palette is. It was written for two mid
+// oranges and it applies just as much to a cyan and an orchid: the number chip
+// and the NEW badge sit on the band's colour, and 4.5:1 is the floor for both.
 func TestTheNewStagesMeetTheContrastFloor(t *testing.T) {
 	const floor = 4.5
 	for _, stage := range NewStages() {

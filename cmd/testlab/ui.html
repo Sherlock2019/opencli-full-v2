@@ -1294,6 +1294,13 @@ tr.colhead th.h-city{color:var(--c)}
 .e2e-vwhy{font-size:13px;color:var(--fg2);line-height:1.45;flex:1 1 240px;min-width:0}
 .e2e-vchips{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px}
 
+/* The per-row verdict. Red and amber, which now mean only this on the page. */
+.tri-status{display:inline-block;padding:2px 8px;border-radius:3px;
+  font-size:10px;font-weight:800;letter-spacing:.07em;white-space:nowrap}
+.tri-status.failed{background:#CF222E;color:#fff}
+.tri-status.blocked{background:#57606a;color:#fff}
+.tri-sub-n{font-weight:500;color:var(--fg3);letter-spacing:0;text-transform:none}
+
 .e2e-verdict{display:inline-block;padding:7px 16px;border-radius:4px;color:#fff;
   font-weight:800;letter-spacing:.06em;font-size:22px;line-height:1.1}
 .e2e-verdict.PASS{background:#1a7f37} .e2e-verdict.WARNING{background:#9a6700}
@@ -1407,16 +1414,23 @@ tr.colhead th.h-city{color:var(--c)}
 
     <div class="stats" id="stats"></div>
 
-    <!-- The band a developer reads first after a run. Hidden until something
-         has been run, because a row of zeros above an untouched page is noise
-         pretending to be information. -->
-    <div class="tsum hidden" id="tsum"></div>
-
     <div class="strip" id="strip"></div>
 
     <!-- How to use the thing, before any of what it is. Someone opening this
          for the first time wants the six steps, not the philosophy. -->
     <div class="howto" id="howto"></div>
+
+    <!-- The results, under how to use it — not above.
+
+         It sat first, which is right for a reader coming back to a run that has
+         finished and wrong for everybody else: on a fresh page it is "Nothing
+         has run", a row of zeros and four empty environment bars occupying the
+         top of the screen, ahead of the instructions that would let somebody
+         make it say anything else.
+
+         Results after instructions costs a returning reader one scroll and
+         saves a new one from reading a summary of nothing. -->
+    <div class="tsum hidden" id="tsum"></div>
   </div>
 </div>
 
@@ -3708,10 +3722,24 @@ function renderTriagePanel(panel, report) {
 
   // The main developer view.
   if (report.failures.length) {
-    panel.append(el("div", "tri-sub", "Failed commands"));
+    // Says what it holds and what it does not. The payload carries failures and
+    // counts, not a row per passing test, so a reader looking for the other
+    // 384 should be told where they are rather than left to assume this is all
+    // of them.
+    const sub = el("div", "tri-sub");
+    sub.append(document.createTextNode("Every test that did not pass"));
+    sub.append(el("span", "tri-sub-n",
+      "  ·  " + (report.summary.passed || 0) + " passed and are not listed"));
+    panel.append(sub);
     const table = el("table", "tri-tbl");
     const head = el("tr");
-    for (const title of ["Command", "Environment", "Cause", "Category",
+    // Status first, and stated rather than implied by the section heading.
+    //
+    // A row torn out of here — screenshotted, pasted into a ticket, exported to
+    // CSV — carried no verdict of its own. "cluster backup list, az-test-org,
+    // invalid character 'N'" reads as a note, not as a failure, and the word
+    // that made it one was three feet up the page in a heading.
+    for (const title of ["Status", "Command", "Environment", "Cause", "Category",
                          "Regression", "Suggested action", ""]) {
       head.append(el("th", null, title));
     }
@@ -3719,6 +3747,14 @@ function renderTriagePanel(panel, report) {
 
     for (const failure of report.failures) {
       const row = el("tr", "tri-row");
+      const status = el("td");
+      // BLOCKED is not FAILED, and the difference decides whether anybody has
+      // to do anything: blocked means this machine could not run the test, and
+      // says nothing about the CLI.
+      const blocked = (failure.category || "").toLowerCase().indexOf("prerequisite") >= 0;
+      status.append(el("span", "tri-status " + (blocked ? "blocked" : "failed"),
+        blocked ? "BLOCKED" : "FAILED"));
+      row.append(status);
       row.append(el("td", "tri-cmd", failure.command));
       row.append(el("td", null, failure.environment + " · " + failure.mode));
       row.append(el("td", "tri-why", failure.cause));
@@ -3741,7 +3777,9 @@ function renderTriagePanel(panel, report) {
       // the failure without leaving the page.
       const detail = el("tr", "tri-detail hidden");
       const cell = el("td");
-      cell.colSpan = 7;
+      // Eight columns since Status joined them. A colSpan short of the row
+      // leaves the detail panel boxed under part of the table.
+      cell.colSpan = 8;
       cell.append(triageDetail(failure));
       detail.append(cell);
       table.append(detail);
