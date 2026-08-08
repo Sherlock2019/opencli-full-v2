@@ -382,6 +382,14 @@ input:focus{outline:none;border-color:var(--vs-focus)}
   opacity:.82;line-height:1.4}
 
 /* A section's purpose, under its title. Same job one level up. */
+/* A band's own note. Amber-edged, because the one band that has one is the one
+   whose commands do not come back — and amber means "read this" on this page
+   without meaning "this failed", which red would. */
+.stage-note{margin:10px 12px 2px;padding:9px 12px;border-radius:4px;
+  border-left:3px solid #FFCB30;background:rgba(255,203,48,.06);
+  font-size:11px;line-height:1.55;color:var(--fg2);max-width:110ch}
+.stage-note b{color:var(--fg)}
+
 .block-purpose{margin:-2px 0 12px;font-size:11px;line-height:1.5;color:var(--fg2);
   max-width:96ch}
 .block-purpose code{color:var(--vs-lightblue)}
@@ -4240,6 +4248,29 @@ function renderTabs() {
 // What each stage is for, and — the part that was missing — how you know it
 // worked before moving on. Keyed by stage so a stage the catalogue does not
 // have simply does not appear.
+// Bands that need a paragraph, not just a purpose line.
+//
+// One entry so far, and it should stay a short list: a note on every band is a
+// note on none. Reset earns it because its commands are the only ones here that
+// cannot be undone, and because what each of them touches is genuinely easy to
+// get wrong — one deletes cloud infrastructure, one changes a flag, and one
+// resets the CLI's own preferences and nothing else.
+const STAGE_NOTE = {
+  teardown: {
+    title: "What Reset actually removes.",
+    body: "cluster destroy deletes the real infrastructure this cluster " +
+      "created — on a real provider that is machines, networks and volumes, and " +
+      "it does not come back. cluster unlock only removes the mark that blocks " +
+      "changes; it destroys nothing. settings reset restores the CLI's own " +
+      "preferences and leaves every cluster alone. None of the three touches " +
+      "another cluster on this machine, and the destroying ones stay disabled " +
+      "until the console is started with OPENCLI_ALLOW_MUTATE=1. This is also " +
+      "the band that answers the question the others cannot: the lifecycle's " +
+      "verify-cleanup runs here and fails a run that left anything behind, " +
+      "however green the tests were.",
+  },
+};
+
 const STAGE_HELP = {
   // The first band anybody meets, and it had no line — because it is added to
   // the rail rather than declared by the binary, and this table was written
@@ -4815,6 +4846,21 @@ function renderCommands() {
       summary.append(el("span", "stage-purpose", purpose.do));
     }
     block.append(summary);
+
+    // A band that needs more than a purpose line gets one, inside the band.
+    //
+    // Reset is the only one whose commands are not reversible, and the only one
+    // where a reader needs to know what survives and what does not before
+    // pressing anything. Below the heading rather than in it: a warning in a
+    // summary is read while scrolling past and forgotten by the time the button
+    // is under the cursor.
+    const note = STAGE_NOTE[stage];
+    if (note) {
+      const box = el("div", "stage-note");
+      box.append(el("b", null, note.title));
+      box.append(document.createTextNode(" " + note.body));
+      block.append(box);
+    }
 
     // Prerequisites gets its own shape.
     //
