@@ -580,9 +580,23 @@ runs:
         # The environment mode travels in OPENCLI_ENV_MODE, above, rather than on
         # the command line: `run full` has no --environment flag and passing one
         # aborts at flag parsing before a single stage runs.
+        # --continue-on-blocking-failure, in CI only.
+        #
+        # Commands is a blocking module, so two defects in `cluster backup` were
+        # stopping the other twenty-eight modules from running at all: every CI
+        # run reported 1 passed, 1 failed, 28 skipped. That is the correct thing
+        # to do at a desk — do not spend twenty minutes on a CLI whose basics are
+        # broken — and the wrong thing for a build report, where the cost of two
+        # known defects was all coverage of every other subsystem.
+        #
+        # The failures are not softened. A blocking module that fails still
+        # fails, still sets the exit code, and still appears in the results with
+        # its cause; the run simply carries on and finds out what else is wrong.
+        # Nothing is reported as passing that did not run.
         set +e
         bin/bench run full --source "${{ github.workspace }}/.opencenter-cli" \
-          --provider "${{ inputs.provider }}" 2>&1 | tee bench-output.log
+          --provider "${{ inputs.provider }}" \
+          --continue-on-blocking-failure 2>&1 | tee bench-output.log
         code=${PIPESTATUS[0]}
         set -e
 
@@ -600,6 +614,28 @@ runs:
         s = d.get("summary", d)
         print("passed=%s" % s.get("passed", 0))
         print("failed=%s" % s.get("failed", 0))
+        PY
+
+          # Every failing command, by name, on the run's own summary page.
+          #
+          # The counts said "1 failed" and a reader had to download an artifact
+          # and open a JSON file to find out which command and why. A defect
+          # nobody can see is a defect nobody fixes — and these are findings
+          # about the CLI, which is the whole output of this bench.
+          python3 - "$run_dir/reports/report.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+        import json, sys
+        d = json.load(open(sys.argv[1]))
+        rows = d.get("failures") or []
+        if rows:
+            print("### Failing commands\n")
+            print("| Command | Environment | Cause | Category |")
+            print("|---|---|---|---|")
+            for f in rows:
+                cell = lambda v: str(v or "").replace("|", "\\|").replace("\n", " ")[:180]
+                print("| `%s` | %s | %s | %s |" % (
+                    cell(f.get("command")), cell(f.get("environment")),
+                    cell(f.get("cause")), cell(f.get("category"))))
+            print("\nThese are findings about the openCenter CLI, not about the bench.")
         PY
         fi
         exit "${code}"
