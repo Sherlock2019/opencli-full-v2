@@ -408,12 +408,26 @@ runs:
     #
     # Ordered after the bench is already built, so switching the toolchain
     # underneath costs nothing — everything later runs the compiled binary.
+    # cache: false, because the step above already owns the module cache.
+    #
+    # Both setup-go steps write the same GOMODCACHE — /home/runner/go/pkg/mod is
+    # a property of the runner, not of a checkout — so the second one restores an
+    # archive on top of files the first one has already unpacked. tar will not
+    # overwrite, and the job collected ten of these before giving up:
+    #
+    #   /usr/bin/tar: ../../../go/pkg/mod/gopkg.in/yaml.v3@v3.0.1/parserc.go:
+    #   Cannot open: File exists
+    #   Failed to restore: "/usr/bin/tar" failed with exit code 2
+    #
+    # Non-fatal, and it was still forty annotations across a matrix of four on a
+    # run reported as green. Two steps cannot both own one directory; the first
+    # one keeps it, and its post-job save writes the whole cache — the CLI's
+    # modules included, since by then they are in the same place.
     - name: Set up Go for the CLI
       uses: actions/setup-go@v7
       with:
         go-version-file: .opencenter-cli/go.mod
-        cache: true
-        cache-dependency-path: .opencenter-cli/go.sum
+        cache: false
 
     - name: Build the openCenter CLI
       shell: bash
