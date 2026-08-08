@@ -1,234 +1,268 @@
-# openCenter CLI Full cycle Test bench
+# openCenter CLI Test Bench
 
-## Last test run
+**Can this build of `openCenter-cli` create, run and remove the Kubernetes
+platform it claims to manage — and does every command do what it says?**
 
-Build tested: **`openCenter-cli-testDzoan` @ `e7b0ad3`** · 8 August 2026
+Those are two different questions, and a build can pass one while failing the
+other. This bench asks both, on your machine or on GitHub's, and answers with
+evidence rather than a colour.
 
-| Test | Where | Result |
+---
+
+## Table of contents
+
+- [Who it is for](#who-it-is-for)
+- [What it tests](#what-it-tests)
+- [Where it runs](#where-it-runs)
+- [How to run it](#how-to-run-it)
+- [What you give it — inputs](#what-you-give-it--inputs)
+- [What you get back — outputs](#what-you-get-back--outputs)
+- [Reading the results](#reading-the-results)
+- [Choosing a scope](#choosing-a-scope)
+- [Safety](#safety)
+- [Layout](#layout)
+- [Adding a check](#adding-a-check)
+
+---
+
+## Who it is for
+
+| You are | What you want from it | Where to start |
 |---|---|---|
-| **Full cycle** — 21 steps, build to teardown | this machine (Kind) | **PASS** — 1 warning |
-| **Full cycle** — 4 configurations | GitHub Actions | **PASS** — no warnings |
-| **Every command** — 30 groups | GitHub Actions | **FAIL** — 20 groups passed, 9 failed |
+| **Working on the CLI** | Did my change break something, and what exactly | [Run it locally](#how-to-run-it), read *What is broken* |
+| **Deciding whether to ship** | Is this build releasable | The verdict and the count of *product defects* |
+| **Running CI** | Every commit judged, without anybody remembering to | [GitHub Actions](#where-it-runs) |
+| **Handed a red build** | Which command, on which provider, and how to reproduce | The *What is broken* table — every row carries all three |
 
-**The full cycle works.** openCenter-cli builds, creates a cluster definition,
-validates it, generates its files, deploys a real Kubernetes cluster, proves it
-healthy, runs an application on it, recovers from deliberate breakage, tears
-everything down and leaves nothing behind. Every one of the 21 steps ran.
-
-**The command-by-command test found 16 problems in the CLI.** They are written
-up in [docs/findings/opencenter-cli-findings.md](docs/findings/opencenter-cli-findings.md)
-— what you type, what happens, what should happen, and which to fix first.
-
-The one that matters most: **answering "no" to a destroy prompt destroys the
-cluster anyway.** Four more commands report success when they have failed —
-an invalid provider type is accepted, an unknown subcommand returns success,
-encrypting nothing reports success, and an unanswered prompt exits cleanly.
-
-The single warning on the full cycle is the same problem as finding 5.1:
-`cluster generate --render-only` writes 120 files. A preview should write
-nothing.
-
-**None of these are faults in this bench.** A failing command test means the
-bench is doing its job. The full cycle passing and the command test failing is
-the correct picture of this build: it can stand a platform up and take it down,
-and several individual commands do not behave as documented.
+It is deliberately **not** a unit test suite. It runs the real binary, against
+real or emulated providers, and judges what came out.
 
 ---
 
-One button that takes the [openCenter CLI](https://github.com/opencenter-cloud/openCenter-cli)
-from "is this machine ready?" to "here is the report", running thirty test
-modules in order against the real binary.
+## What it tests
 
-```bash
-./start.sh
-```
+### 1. Every CLI command
 
-That builds the bench, opens a console on <http://127.0.0.1:7676>, and checks
-your prerequisites before you press anything.
+Around **388 command invocations across 4 environments**, each checked against
+what the documentation promises — not merely that it exited zero.
 
-<!-- The console is laid out like an editor on purpose: activity bar, side bar,
-     tabbed editor, problems panel, status bar. Anyone who has used VS Code
-     already knows where to look for the thing that failed. -->
+That distinction is the point. `cluster backup list --output json` exits 0 while
+printing an English sentence; an exit-code check calls that a pass. This bench
+parses the JSON and fails it.
 
----
+Grouped into thirty modules: command tree and help, configuration, secrets,
+generation, GitOps, exit codes, documented recovery text, drift, backups,
+diagnostics, cleanup.
 
-## The front screen
+### 2. The cluster lifecycle, end to end
+
+**21 phases** in order, on one of eight profiles:
 
 ```
-Full openCenter CLI Test
-
-This workflow checks the test machine, verifies tools and credentials,
-runs all 30 test modules in order, performs a real disposable deployment,
-cleans up resources and creates a complete report.
-
-            [ Start Full A-to-Z Test ]
-
-Estimated time        about 3 minutes
-Real infrastructure   required for Module 29
-Automatic cleanup     enabled
-Current status        Not started
+ 1 Prerequisites   plan · workspace · prerequisites
+ 2 Build           build · verify-binary
+ 3 Init            configure
+ 4 Validate        validate-config · doctor
+ 5 Generate        render-preview · generate · validate-artifacts
+ 6 Deploy          deploy · infrastructure
+ 7 Health          kubernetes-health · platform-health
+ 8 Operate         smoke · failure-tests
+ 9 Reset           diagnostics · destroy · verify-cleanup
+10 Results         report
 ```
 
-That is the whole front screen. The thirty-row catalogue is still there, under
-**Advanced → Test catalogue**, because someone opening this for the first time
-wants to start a test, not read a specification.
+It builds the CLI from source, makes a cluster definition, validates it,
+generates manifests and Terraform, deploys a real Kubernetes cluster, proves the
+platform services are up, runs an app on it, **deletes a pod on purpose to see
+whether Kubernetes puts it back**, tears the whole thing down, and then proves
+nothing was left behind.
 
-Headless, the same thing:
+That last phase matters more than it sounds. `verify-cleanup` is how the bench
+found that a container was creating root-owned files the run could not delete.
 
-```bash
-bin/bench run full --source /path/to/openCenter-cli
-```
+### Why both
 
----
-
-## What runs, and in what order
-
-Five phases, thirty modules. The order is the checklist's and is not negotiable
-— a module is never moved because it would be quicker somewhere else.
-
-| Phase | Modules |
-|---|---|
-| **0 · Preflight** | not a module: machine, tools, credentials, workspace |
-| **1 · CLI foundation** | 1 Installation · 2 Commands · 3 Arguments and flags · 4 Help · 5 Successful results · 6 Errors · 7 Output formats · 8 stdout and stderr · 9 Configuration · 10 File handling |
-| **2 · Safety, providers, integrations** | 11 Security · 12 Authentication · 13 API communication · 14 External tools · 15 Dry run · 16 Interactive prompts · 17 Cancellation · 18 Retries · 19 Idempotency |
-| **3 · Lifecycle and release** | 20 Lifecycle · 21 Provider support · 22 GitOps files · 23 Secrets · 24 Plugins · 25 Performance · 26 Large inputs · 27 Cross-platform · 28 Upgrade · 29 Real environment |
-| **4 · Cleanup and report** | 30 Cleanup, then HTML, JSON, Markdown, JUnit XML and CSV |
-
-Modules hand work to each other rather than each building its own world.
-Module 5 creates the cluster configuration; 19 generates against it twice and
-compares; 20 runs the whole journey on it; 22 validates what it produced; 30
-removes it and then checks it is gone.
-
-The workflow stops at a blocking module's failure and says so. Everything not
-executed is reported as blocked, locked, skipped or not-run — never as a pass,
-in any of the five formats.
+Every command can pass on its own while the whole cycle fails — ordering, state
+carried between steps, whether teardown removed what setup made. Only the
+lifecycle sees that. And the cycle can pass while individual commands lie about
+their results. Only the command run sees that.
 
 ---
 
-## Running one thing at a time
+## Where it runs
 
-Every command has a Run button in **Commands**, with the real terminal output
-underneath and the shell equivalent above it, so the printed line and the
-output beside it are the same thing.
+| | On this machine | On GitHub Actions |
+|---|---|---|
+| **Runs** | the binaries in `./bin` | one composite action, on a clean runner |
+| **Docker** | yours — only the Kind profile needs it | GitHub's |
+| **Triggered by** | a button, or the CLI | every commit, every pull request, or a button |
+| **Good for** | working on one thing | judging a build nobody has hand-held |
 
-```bash
-bin/bench run full                    # the whole workflow
-bin/bench run full --quick            # skip the checks measured in minutes
-bin/bench preflight                   # read-only prerequisite probes
-bin/bench credentials check           # do the configured credentials work
-bin/bench runs                        # previous runs
-bin/bench report <run-id>             # a previous run's report
-bin/bench cleanup <run-id>            # what a run left, and how to remove it
+Both run the **same** engine. CI is not a second implementation — it invokes the
+same binaries with the same flags, which is why a local result and a CI result
+are comparable.
 
-bin/bench run --env sim               # advanced: one environment
-bin/bench run --env sim --category api
-bin/bench list                        # advanced: coverage matrix
-bin/bench sim                         # advanced: the simulator on its own
-```
+Installing it into a repository writes **one file**:
+`.github/workflows/test-bench.yml` or `.github/workflows/opencenter-e2e.yml`.
 
-`bench run full` exits non-zero when a module fails or a question goes
-unanswered, so it drops into CI unchanged.
+> **Token note.** GitHub refuses writes under `.github/workflows/**` unless the
+> token carries the `workflow` scope, and reports it as a **404, not a 403** — a
+> plain `contents:write` token looks like a missing repository. An SSH deploy key
+> has no scopes and can push what the token cannot.
 
 ---
 
-## Reports
+## How to run it
 
-Every run writes five files into `artifacts/runs/<run-id>/reports/`:
-
-| File | For |
-|---|---|
-| `report.html` | reading and attaching — one self-contained file, no network |
-| `results.csv` | a spreadsheet, a diff, a `grep` — one row per assertion |
-| `report.md` | pasting into a ticket |
-| `report.json` | anything programmatic |
-| `junit.xml` | CI |
-
-The CSV has a row for every module, including the ones that did not run: a row
-saying `blocked, sops missing` is the point. Download it from the console, or
-from `/api/export/<run-id>/results.csv`.
-
----
-
-## The four far ends
-
-| Environment | Far end | Cost | Gate |
-|---|---|---|---|
-| **local** | binary alone | free | — |
-| **sim** | an OpenStack the bench runs itself | free | — |
-| **flex** | a real Rackspace FLEX project | reads a real account | approval + `OPENCLI_ALLOW_MUTATE=1` to deploy |
-| **kind** | a real Kubernetes cluster in containers | free | approval + `OPENCLI_ALLOW_MUTATE=1` |
-
-The A-to-Z workflow uses **sim** throughout, which is what makes
-authentication, API communication and retries answerable in a run that costs
-nothing and touches no account. Module 29 gets its own world.
-
-The simulator is a real HTTP server speaking Keystone, Nova, Glance, Neutron,
-Cinder and Swift. The CLI authenticates, discovers and validates for real — the
-same code path, the same HTTP client, the same parsing — only the far end is
-fabricated. It can also be told to misbehave: 401, 403, 409, 429, 500, 503,
-JSON that does not parse, or a request that stalls until the client gives up.
-Those are the cases a healthy account will never show you and a bad afternoon
-always will.
-
-The same cloud checks run against **sim** and **flex**. If a command passes in
-simulation and fails against FLEX, the difference is real cloud behaviour and
-not test scaffolding.
-
----
-
-## Live infrastructure
-
-Module 29 is the only module that creates something outliving a command. It
-needs both halves of the gate:
-
-```bash
-export OPENCLI_ALLOW_MUTATE=1        # intent, in the environment
-bin/bench run full \
-  --approve-live --approve-cleanup --confirm-disposable   # consent, explicit
-```
-
-In the console, the three confirmations are on the front screen next to the
-button. Ticking them without the environment variable does nothing, and setting
-the variable without ticking them does nothing either.
-
-Everything Module 29 creates is registered before it is created, with both the
-command that removes it and the command that asks whether it is really gone.
-Module 30 walks that registry in dependency order — Kubernetes resources,
-cluster, servers, floating IPs, ports, routers, networks, volumes, security
-groups, then the local files — and asks the provider each time. A delete that
-returned zero is not proof, and cleanup is not reported as passed until the
-provider stops listing the thing.
-
----
-
-## Getting started
-
-Go 1.24 or newer, and a build of the CLI to test. Everything else is optional
-and only gates the module that needs it — the console tells you which.
+### The console
 
 ```bash
 export OPENCLI_BIN=/path/to/openCenter-cli/bin/opencenter
 ./start.sh
 ```
 
-Without `OPENCLI_BIN` the bench looks in `./bin/opencenter`, then in a sibling
-`opencli-benchmark` checkout, then on `PATH`.
+Opens on `127.0.0.1:7700`. Without `OPENCLI_BIN` it looks in `./bin/opencenter`,
+then a sibling checkout, then `PATH`.
 
-The dashboard keeps the detected CLI version, branch, commit, and binary path
-visible at the top. The results export also includes the repository.
+The console is one page: choose where it runs, what to test, and against which
+environment; press one button, or press Run on individual commands.
 
-### Credentials
+### The command line
 
-Every way of reaching a far end is in `config/credentials.yaml` and rendered as
-a form in the console: an existing `clouds.yaml`, an application credential
-(preferred), username and password, a pre-issued token, the simulator, Kind, a
-GitOps repository, and SOPS.
+```bash
+# Every command, judged
+bin/bench run full --source /path/to/openCenter-cli --provider kind
 
-What you type goes to `config/credentials.local.yaml`, written `0600` and
-gitignored. Secrets are never sent back to the browser — the field shows
-"saved" — never appear in a report, and never reach a command line, where they
-would land in shell history. What the CLI actually receives is a `clouds.yaml`
-written inside the run's own workspace and deleted with it.
+# The whole lifecycle
+bin/opencenter-e2e e2e run --profile kind
+
+# One phase again, against a run that already happened
+bin/opencenter-e2e e2e phase --run-id <id> --only-phase kubernetes-health
+```
+
+That last line is printed on **every finding**, filled in — so reproducing a
+failure is a paste, not a reconstruction.
+
+---
+
+## What you give it — inputs
+
+| Input | Required | Where it comes from |
+|---|---|---|
+| **A CLI build** | yes | `OPENCLI_BIN`, or a checkout it builds itself |
+| **A profile** | yes | `configuration-only` (default, creates nothing) … `kind` … `*-real` |
+| **Provider credentials** | only for real providers | the Credentials panel, saved `0600` and gitignored |
+| **A GitOps repository** | only to test promotion | optional; never merges, never deploys |
+| **Scope** | no | *What to test* — all commands, all stages, or chosen stages |
+| **Approval** | for anything live | three separate confirmations, none of which implies another |
+
+**The safe default creates nothing at all.** `configuration-only` generates and
+validates a cluster definition and touches no infrastructure. You have to ask
+for more, in writing, three times.
+
+---
+
+## What you get back — outputs
+
+Every run writes to `artifacts/runs/<run-id>/reports/`:
+
+| File | For |
+|---|---|
+| `report.html` | reading — the whole run, expandable |
+| `report.md` | pasting into a ticket or a pull request |
+| `report.json` | machines; the console and CI both parse this |
+| `results.csv` | a spreadsheet |
+| `junit.xml` | any CI that understands JUnit |
+
+Plus the run's own workspace: `home`, `config`, `state`, `work`, `bin`,
+`evidence`, `logs`.
+
+### The verdict
+
+| Verdict | Exit | Means |
+|---|---|---|
+| **PASS** | 0 | everything asked, everything answered |
+| **WARNING** | 0 | something non-blocking, named |
+| **FAIL** | 2 | a phase or command did not do what it says |
+| **INCONCLUSIVE** | 3 | blocked by the environment — *not* a verdict about the CLI |
+| **SIMULATED** | 4 | a fake provider answered; cannot be read as a pass |
+
+`INCONCLUSIVE` exists so a port conflict on your laptop is never reported as an
+openCenter defect.
+
+### On GitHub
+
+Each failing command becomes a **`::error::` annotation**, so the run's front
+page names the commands rather than saying "Process completed with exit code 1".
+The console reads those back through the checks API and shows them beside the
+local ones.
+
+---
+
+## Reading the results
+
+The results panel is two things.
+
+**Test scope** — did each half run, and what did each conclude:
+
+```
+TEST SCOPE                      ON THIS MACHINE                 ON GITHUB
+Test all CLI commands           0/388 not run                   failure · 10 problems
+Test E2E lifecycle stages only  WARNING · 19/21 phases passed    success
+```
+
+**What is broken** — one row per *distinct problem*, whichever bench found it:
+
+```
+WHERE       WHAT                              WHY               FOUND BY          SEEN  WHEN         GITHUB RUN  EVIDENCE
+5 Generate  cluster generate <run>            --render-only     lifecycle · here  29×   08 Aug 09:15  —          08 Aug 09:15 …
+            --render-only                     has side effects
+—           cluster backup list … --output    not JSON          commands · here+CI 2×   2 min ago    run #61     —
+            json parses
+```
+
+Thirty runs printed fifty-six failure lines and carried **fourteen** problems
+between them. Reading the same defect twenty-nine times is not more information
+than reading it once — so the row is the defect, and the runs hang off it.
+
+**`FOUND BY` is the column that makes merging safe.** `commands · here+CI` means
+reproducible on your machine. `commands · CI` means it needs a clean runner —
+a different investigation.
+
+### Whose fault is it
+
+Findings are classified, and the classification is fixed rather than free text —
+a release gate that cannot tell a provider outage from a product defect will
+either block good builds or ship broken ones:
+
+`Product defect` · `Regression` · `Provider issue` · `Environment issue` ·
+`Missing prerequisite` · `Invalid configuration` · `Expected injected failure` ·
+`Test Bench defect` · `Cleanup defect`
+
+The first two are openCenter's. The rest are separated below a divider so they
+cannot crowd out the ones that block a release.
+
+---
+
+## Choosing a scope
+
+Under **Run options → What to test**:
+
+1. **CLI commands** — all 388.
+2. **E2E lifecycle stages** — all 21 phases.
+3. **E2E lifecycle stages — chosen** — tick the stages you want.
+
+All stages start ticked. Two rules are not preferences:
+
+- **Deploy cannot be unticked.** Everything after it needs a running cluster, so
+  leaving it out does not shorten the run — it empties it.
+- **Reset and Results always run.** A run that skipped tearing down leaves a
+  cluster on somebody's account; one that skipped reporting proves nothing.
+
+The choice travels to CI. A scope that only applied on your laptop is not a
+scope — the console and CI would disagree about what "the lifecycle" means, and
+CI is the answer people quote. A shortened CI run posts a `::notice::` naming
+what it left out.
 
 ---
 
@@ -239,95 +273,88 @@ are not left implicit:
 
 - **A workspace per run**, at `artifacts/runs/<run-id>/`, with its own `home`,
   `config`, `state`, `work`, `bin`, `evidence`, `logs` and `reports`.
-- **The environment is rebuilt, not filtered.** Variables are constructed from
-  an allowlist rather than by deleting known credential names. Deleting is a
-  losing game: it needs updating every time a provider invents a variable, and
-  the cost of missing one is a real credential in a test process.
+- **The environment is rebuilt, not filtered.** Variables are constructed from an
+  allowlist rather than by deleting known credential names. Deleting is a losing
+  game: it needs updating every time a provider invents a variable, and the cost
+  of missing one is a real credential in a test process.
 - **Nothing touches your real configuration.** `OPENCENTER_CONFIG_DIR`,
   `OPENCENTER_STATE_DIR` and the XDG variables all point inside the workspace.
 - **Redaction is one chokepoint and cannot be turned off.** Every value that
   looks like a credential is removed on the way to the console, the log, the
-  evidence files and all five report formats. `internal/redact` has its own
-  test suite, including that redaction never changes the shape of what it
-  redacts.
-- **Canaries, not hope.** Unmistakable fake credentials are injected before
-  each run and hunted for afterwards in every byte of output and every file on
-  disk. If one turns up, a real secret would have too.
+  evidence files and all five report formats. `internal/redact` has its own test
+  suite, including that redaction never changes the shape of what it redacts.
+- **Canaries, not hope.** Unmistakable fake credentials are injected before each
+  run and hunted for afterwards in every byte of output and every file on disk.
+  If one turns up, a real secret would have too.
 - **Every external process has a deadline**, and children run in their own
   process group so a cancellation reaches OpenTofu and Ansible too.
+- **Secrets never reach a command line**, where they would land in shell history.
+  What the CLI receives is a `clouds.yaml` written inside the run's own workspace
+  and deleted with it.
+
+Credentials you type go to `config/credentials.local.yaml`, written `0600` and
+gitignored. They are never sent back to the browser — the field just reads
+"saved".
 
 ---
 
 ## Layout
 
 ```
-config/                  what is tested, where, and what is needed first
-  about.yaml             the What / Why / How the console can show
-  checklist.yaml         the thirty questions, in order
-  workflow.yaml          phases, blocking, live, prerequisites, the agreement
-  environments.yaml      local, sim, flex, kind
-  prerequisites.yaml     read-only probes and install commands
-  credentials.yaml       every authentication option
-  flex-sim.yaml          the tenant the simulator serves
-
+cmd/
+  bench/              the command bench and the GitHub Actions setup
+  opencenter-e2e/     the 21-phase lifecycle engine's CLI
+  testlab/            the console: one Go server, one HTML page
 internal/
-  spec/                  loads and validates config/
-  workflow/              the thirty modules, the state machine, the engine
-  runner/                builds a world (sandbox, binary, far end); runs checks
-  checks/                the checks themselves, one file per concern
-  sandbox/               the throwaway world each run gets
-  cli/                   runs the binary; records streams, exit codes, timing
-  flexsim/               the OpenStack simulator, with fault injection
-  preflight/             prerequisite probing
-  registry/              what a run created, and whether it is really gone
-  redact/                the one place secrets are removed
-  report/                HTML, JSON, Markdown, JUnit XML, CSV
-
-cmd/bench/               the console server, the commands, ui.html
-scripts/                 dev loop, smoke tests, run summaries
+  e2e/                phases, verdicts, findings, stages
+  workflow/           the thirty modules and their order
+  actionsetup/        workflow generation, install, trigger, run reading
+  gitopsupdate/       the eleven promotion steps
+  redact/             the one chokepoint
+  sandbox/            the per-run workspace
+config/               checklists, credentials, stage definitions
+action.yml            the composite action CI calls
 ```
 
-### Adding a check
-
-A check is a function that drives the binary and records what it found. Its
-`Category` is a module id from `checklist.yaml`, and that is what puts it in
-the workflow:
-
-```go
-register(Check{
-    ID:           "errors-missing-cluster-contract",
-    Name:         "A missing cluster returns the documented exit code",
-    Category:     "errors",
-    Environments: []string{"local", "sim", "flex", "kind"},
-    Fn: func(ctx context.Context, t *T) {
-        result := t.Run("cluster", "validate", "no-such-cluster")
-        t.Require("the command fails", !result.OK(), "a missing cluster must not succeed")
-        t.Assertf("exit code is 3, as documented", result.ExitCode == 3,
-            "got exit %d", result.ExitCode)
-    },
-})
-```
-
-The bench's own tests enforce the contract: a check filed under a module nobody
-wrote down fails `go test`, a checklist row claiming to be answerable somewhere
-no check answers it fails `go test`, and so does a module in no phase.
+The lifecycle's phases, assertions, evidence and cleanup live in the binary and
+nowhere else. `action.yml` chooses **when** to run and **what to keep** —
+deliberately not **how** to test. There is one implementation of every gate.
 
 ---
 
-## Developing the bench
+## Adding a check
+
+Checks are data, not code, wherever they can be. A new command check is an entry
+in a checklist under `config/`, with the assertions it must satisfy. A new
+lifecycle phase is a function in `internal/e2e` plus its place in `stage.go`.
+
+Two rules:
+
+- **A finding names its command and how to reproduce it.** A count is not an
+  answer.
+- **A check that cannot fail is not a check.** Assert on output, not on the
+  existence of code.
+
+### Requirements
+
+`internal/e2e/requirements_test.go` holds 60 requirements, each pinned to a file
+and the strings that prove it is met. It fails when a capability is removed —
+including when it is removed by a rename, which is how it should be read: the
+requirement is the behaviour, not the function name.
+
+---
+
+## Getting started
+
+Go 1.24 or newer, and a build of the CLI to test. Everything else is optional
+and gates only the module that needs it — the console says which.
 
 ```bash
-bash scripts/dev.sh                       # everything below, in order
-bash scripts/check-ui.sh                  # parse the console's JavaScript
-bash scripts/smoke-console.sh             # every endpoint, plus a real command run
-bash scripts/inspect.sh sim <check-id>    # one check, assertions and commands in full
-bash scripts/summarise-run.sh <run-id>    # the non-passing modules of a finished run
+git clone git@github.com:Sherlock2019/fullopenclitestbench.git
+cd fullopenclitestbench
+export OPENCLI_BIN=/path/to/openCenter-cli/bin/opencenter
+./start.sh
 ```
 
-`scripts/dev.sh` is what to run before committing. It fails on unformatted
-code, a vet finding, a failing self-test, an endpoint that stopped answering,
-or a syntax error in the page — which would otherwise be a blank browser window
-with nothing in any log.
-
-`FINDINGS.md` records what the last full pass found, including four bugs the
-bench had in itself.
+Then press **Run the full test now**, or connect a repository under *GitHub
+Action set up* and let CI do it on every commit.
