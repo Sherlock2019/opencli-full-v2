@@ -500,6 +500,28 @@ runs:
         mise use -g opentofu@latest
         tofu version
 
+        # The container runtime, from what is installed rather than from what a
+        # config file wishes for.
+        #
+        # The CLI repository's .mise.toml sets CONTAINER_RUNTIME=podman and
+        # KIND_EXPERIMENTAL_PROVIDER=podman in its [env] block, and mise exports
+        # both into this job. GitHub's runners have Docker and no podman, so the
+        # first Kind run on CI was told to build a cluster with a runtime that is
+        # not on the machine, and deploy failed.
+        #
+        # The same mistake was fixed inside the bench months ago for local runs,
+        # for the same reason and with the same sentence in the comment. It came
+        # back here because mise reads the CLI's file, and the CLI is entitled to
+        # pin podman for the people who use podman.
+        for runtime in docker podman; do
+          if command -v "$runtime" >/dev/null 2>&1 && "$runtime" info >/dev/null 2>&1; then
+            echo "CONTAINER_RUNTIME=${runtime}"        >> "$GITHUB_ENV"
+            echo "KIND_EXPERIMENTAL_PROVIDER=${runtime}" >> "$GITHUB_ENV"
+            echo "container runtime: ${runtime}"
+            break
+          fi
+        done
+
     - name: Run the cluster lifecycle
       id: lifecycle
       if: inputs.mode == 'lifecycle'
@@ -838,5 +860,18 @@ runs:
           !.opencenter-test-bench/artifacts/*/config/clusters/secrets/**
           !.opencenter-test-bench/artifacts/**/*.key
           !.opencenter-test-bench/artifacts/**/id_*
+          # The local Gitea's own state, which a container writes as root.
+          #
+          # The upload failed outright on it:
+          #
+          #   EACCES: permission denied, open
+          #   …/config/local/gitea/gitea/certs/key.pem
+          #
+          # One unreadable file and the whole zip is abandoned, so a Kind run
+          # uploaded no evidence at all — including the evidence of why it
+          # failed. These are a throwaway registry's own keys and host keys,
+          # useful to nobody after the job ends, and they are the only files in
+          # the tree the runner cannot read.
+          !.opencenter-test-bench/artifacts/**/config/local/**
         if-no-files-found: warn
         retention-days: 30
