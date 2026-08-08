@@ -325,6 +325,8 @@ stage:
         your default branch. Then press "Show run results".
       metaphor: Ring the bell and see whether anybody comes.
       inputs:
+        - env: OPENCLI_ACTIONS_KIND
+          label: Which workflow
         # Its own approval, not the one install uses.
         #
         # They shared OPENCLI_ACTIONS_APPROVE, and the panel draws each field
@@ -376,6 +378,8 @@ stage:
         with the assertion that did not hold. Read-only; touches nothing.
       metaphor: Read the inspection report that came back from site.
       inputs:
+        - env: OPENCLI_ACTIONS_KIND
+          label: Which workflow
         # Declared so the values typed above reach this command: shell.go's
         # inputEnv() allows a variable only for the command that declares it,
         # and drops anything else in silence. The panel renders each field
