@@ -911,6 +911,12 @@ body[data-runmode="local"] #actions-block{display:none}
   font-size:11px;line-height:1.55;color:var(--fg2);text-decoration:none}
 .tsum-ci-why:hover{background:rgba(255,69,58,.12)}
 .tsum-ci-why b{color:var(--fg)}
+.tsum-ci-fails{margin:7px 0 0;padding-left:18px}
+.tsum-ci-fails li{margin:0 0 4px;line-height:1.5}
+.tsum-ci-fails code{color:#FF9F9A;font-size:11px;overflow-wrap:anywhere}
+.tsum-ci-fd{color:var(--fg3)}
+.tsum-ci-open{display:inline-block;margin-top:6px;color:#5AA9FF;text-decoration:none}
+.tsum-ci-open:hover{text-decoration:underline}
 
 .creds-none{padding:10px 12px;border-radius:8px;border-left:3px solid #40C8E0;
   background:rgba(64,200,224,.07);font-size:11px;line-height:1.55;color:var(--fg2)}
@@ -3648,17 +3654,34 @@ function renderActionsBoard(host, board) {
     // table — command, environment, cause, category — so the row says where it
     // is and that the failures are about the CLI rather than about the bench.
     if (run.outcome === "failure") {
-      const why = el(run.url ? "a" : "div", "tsum-ci-why");
-      if (run.url) {
-        why.href = run.url;
-        why.target = "_blank";
-        why.rel = "noopener noreferrer";
-      }
-      why.append(el("b", null, "Every failing command is listed on this run. "));
+      const why = el("div", "tsum-ci-why");
+      why.append(el("b", null, "Findings about the openCenter CLI, not about this bench. "));
       why.append(document.createTextNode(
-        "Open it for the table: command, environment, probable cause and " +
-        "category. They are findings about the openCenter CLI, not about this " +
-        "bench — a failing run here means the bench worked."));
+        "A failing run here means the bench worked."));
+
+      // The commands themselves, when the run carried them.
+      //
+      // The row used to say "open it for the table", which is a link where the
+      // answer should be. The action emits one ::error:: per failing command,
+      // so the run carries them and this can print them — command, what was
+      // expected, what happened.
+      const failures = run.failures || [];
+      if (failures.length) {
+        const list = el("ul", "tsum-ci-fails");
+        for (const f of failures) {
+          const item = el("li");
+          item.append(el("code", null, f.command || f.title || "(command not recorded)"));
+          if (f.detail) item.append(el("span", "tsum-ci-fd", " — " + f.detail));
+          list.append(item);
+        }
+        why.append(list);
+      } else if (run.url) {
+        const link = el("a", "tsum-ci-open", "Open the run for the full table →");
+        link.href = run.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        why.append(link);
+      }
       host.append(why);
     }
   }
