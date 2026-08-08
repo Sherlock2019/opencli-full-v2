@@ -1,4 +1,39 @@
-# openCenter CLI test bench
+# openCenter CLI Full cycle Test bench
+
+## Last test run
+
+Build tested: **`openCenter-cli-testDzoan` @ `e7b0ad3`** · 8 August 2026
+
+| Test | Where | Result |
+|---|---|---|
+| **Full cycle** — 21 steps, build to teardown | this machine (Kind) | **PASS** — 1 warning |
+| **Full cycle** — 4 configurations | GitHub Actions | **PASS** — no warnings |
+| **Every command** — 30 groups | GitHub Actions | **FAIL** — 20 groups passed, 9 failed |
+
+**The full cycle works.** openCenter-cli builds, creates a cluster definition,
+validates it, generates its files, deploys a real Kubernetes cluster, proves it
+healthy, runs an application on it, recovers from deliberate breakage, tears
+everything down and leaves nothing behind. Every one of the 21 steps ran.
+
+**The command-by-command test found 16 problems in the CLI.** They are written
+up in [docs/findings/opencenter-cli-findings.md](docs/findings/opencenter-cli-findings.md)
+— what you type, what happens, what should happen, and which to fix first.
+
+The one that matters most: **answering "no" to a destroy prompt destroys the
+cluster anyway.** Four more commands report success when they have failed —
+an invalid provider type is accepted, an unknown subcommand returns success,
+encrypting nothing reports success, and an unanswered prompt exits cleanly.
+
+The single warning on the full cycle is the same problem as finding 5.1:
+`cluster generate --render-only` writes 120 files. A preview should write
+nothing.
+
+**None of these are faults in this bench.** A failing command test means the
+bench is doing its job. The full cycle passing and the command test failing is
+the correct picture of this build: it can stand a platform up and take it down,
+and several individual commands do not behave as documented.
+
+---
 
 One button that takes the [openCenter CLI](https://github.com/opencenter-cloud/openCenter-cli)
 from "is this machine ready?" to "here is the report", running thirty test
