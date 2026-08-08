@@ -1085,13 +1085,13 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
    own palette on the edge — systemGray through mint, teal, cyan, blue, indigo
    and purple — so the rail is one ramp and position in it is position in the
    work. Nothing in it is red, amber or green; those belong to the verdict. */
-.step{background:#1C1C1E;color:var(--fg);border:1px solid #2C2C2E;
-  border-left:3px solid var(--fill);
-  border-radius:10px;padding:9px 11px 10px 12px;cursor:pointer;text-align:left;font:inherit;
-  display:block;width:100%;transition:background .12s ease,border-color .12s ease}
-.step:hover{background:#2C2C2E;border-color:#3A3A3C;border-left-color:var(--fill)}
-.step.on{background:#2C2C2E;border-color:var(--fill)}
-.step .no{border-radius:50%}
+.step{background:var(--fill);color:var(--on-fill);border:1px solid transparent;
+  border-radius:10px;padding:10px 12px 11px;cursor:pointer;text-align:left;font:inherit;
+  display:block;width:100%;transition:filter .12s ease,transform .08s ease;
+  box-shadow:0 1px 2px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.13) inset}
+.step:hover{filter:brightness(1.06)}
+.step:active{transform:scale(.988)}
+.step.on{outline:2px solid var(--on-fill);outline-offset:-4px}
 
 /* The strip above the rail. Separated from it by a rule rather than by gap
    alone, so "above the rail" reads as a different kind of thing and not as an
@@ -1127,18 +1127,21 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
  * to nothing else: Deploy used to be #50D267 while PASS is green, and Operate
  * #FA3C32 while FAIL is red, so the rail was making claims about state that it
  * had no knowledge of. */
-[data-stage="prerequisites"] {--fill:#8E8E93; --on-fill:#0D0D10}   /* systemGray   */
-[data-stage="init"]      {--fill:#40C8E0; --on-fill:#04222E}   /* systemTeal   */
-[data-stage="configure"] {--fill:#64D2FF; --on-fill:#04222E}   /* systemCyan   */
-[data-stage="validate"]  {--fill:#0A84FF; --on-fill:#FFFFFF}   /* systemBlue   */
-[data-stage="generate"]  {--fill:#5E5CE6; --on-fill:#FFFFFF}   /* systemIndigo */
-[data-stage="deploy"]    {--fill:#7D5FE6; --on-fill:#FFFFFF}   /* indigo→purple */
-[data-stage="operate"]   {--fill:#D07AF0; --on-fill:#2A0830}   /* light purple */
-[data-stage="teardown"]  {--fill:#636366; --on-fill:#F2F2F7}   /* systemGray2  */
+[data-stage="prerequisites"]   {--fill:#8E8E93; --on-fill:#0D0D10}   /* systemGray */
+[data-stage="init"]            {--fill:#40C8E0; --on-fill:#04222E}   /* systemTeal */
+[data-stage="configure"]       {--fill:#64D2FF; --on-fill:#04222E}   /* systemCyan */
+[data-stage="validate"]        {--fill:#0A84FF; --on-fill:#00142B}   /* systemBlue */
+[data-stage="generate"]        {--fill:#5E5CE6; --on-fill:#FFFFFF}   /* systemIndigo */
+[data-stage="deploy"]          {--fill:#7D5FE6; --on-fill:#FFFFFF}   /* indigo -> purple */
+[data-stage="operate"]         {--fill:#D07AF0; --on-fill:#2A0830}   /* light purple */
+[data-stage="teardown"]        {--fill:#636366; --on-fill:#F2F2F7}   /* systemGray2 */
 [data-stage="results"]   {--fill:#F2F2F7; --on-fill:#141417}   /* systemGray6 */
 /* GitHub Actions Integration is blue, and sits right after results — the
    verdict, then what follows from it. */
-[data-stage="github-actions-gitops"] {--fill:#1B7CFA; --on-fill:#FFFFFF}
+/* Dark ink: white on this blue measures 3.95:1, under the floor. The band no
+   longer appears in the rail, but the rule still styles anything carrying the
+   stage id — and a rule left behind at 3.95:1 is a rule that comes back. */
+[data-stage="github-actions-gitops"] {--fill:#1B7CFA; --on-fill:#00142B}
 /* Added by config/experimental-stages.yaml rather than read out of the
    binary, so it takes a colour outside the seven and says EXPERIMENTAL. */
 [data-stage="kafka"]     {--fill:#AC8E68; --on-fill:#241B10}   /* systemBrown, outside the ramp */
@@ -1152,14 +1155,14 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
  * of one another. The legend said "Build and Health are orange" with Generate
  * sitting between them in the same orange. A word cannot be misread that way. */
 .step .exp{font-size:8.5px;font-weight:800;letter-spacing:.08em;margin-left:6px;
-  padding:1px 5px;border-radius:2px;
-  background:var(--fill);color:#0d0d10}
+  padding:1px 6px;border-radius:5px;
+  background:color-mix(in srgb,var(--on-fill) 22%,transparent);color:var(--on-fill)}
 /* The number carries the band's colour now that the card does not. */
-.step .no{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;
-  border-radius:50%;background:var(--fill);
-  color:#0d0d10;font-size:9.5px;font-weight:800;
+.step .no{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;
+  border-radius:50%;background:color-mix(in srgb,var(--on-fill) 20%,transparent);
+  color:var(--on-fill);font-size:9.5px;font-weight:800;
   margin-right:7px;vertical-align:middle}
-.step .nm{font-size:13px;font-weight:700;color:var(--fg);letter-spacing:.01em}
+.step .nm{font-size:13px;font-weight:700;color:var(--on-fill);letter-spacing:.01em}
 /* In a 236px rail the description would be a wall of text, so it is hidden
    until the step is hovered or opened. The name, number and count are always
    visible, which is what the rail is for. */
@@ -1168,15 +1171,15 @@ details.fold.creds-fold>summary{color:var(--vs-teal)}
 /* Three sizes, not nine. Body 11, subhead 13, title 18 — the page had ten,
    ten-point-five, eleven, eleven-point-five, twelve and thirteen, which is not
    a hierarchy, it is a blur. */
-.step .do{display:block;color:var(--fg2);font-size:11px;
+.step .do{display:block;color:var(--on-fill);opacity:.88;font-size:11px;
   line-height:1.4;margin-top:4px}
-.step .knw{display:none;color:var(--fg2);opacity:.8;font-size:11px;
+.step .knw{display:none;color:var(--on-fill);opacity:.78;font-size:11px;
   line-height:1.4;margin-top:4px}
-.step .knw b{color:var(--fg);font-weight:700}
-.step .cty{display:none;color:var(--fg2);opacity:.75;font-size:11px;line-height:1.4;
+.step .knw b{color:var(--on-fill);opacity:1;font-weight:700}
+.step .cty{display:none;color:var(--on-fill);opacity:.75;font-size:11px;line-height:1.4;
   margin-top:4px;font-style:italic;padding-top:4px;
-  border-top:1px dashed #2a2a30}
-.step .cty b{color:var(--fg);font-weight:700;font-style:normal}
+  border-top:1px dashed color-mix(in srgb,var(--on-fill) 30%,transparent)}
+.step .cty b{color:var(--on-fill);opacity:1;font-weight:700;font-style:normal}
 .step:hover .knw,.step:hover .cty,.step.on .knw,.step.on .cty{display:block}
 @media(max-width:1100px){.step .knw,.step .cty{display:block}}
 
