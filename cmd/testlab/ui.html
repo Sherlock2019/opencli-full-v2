@@ -2996,7 +2996,12 @@ function githubActionsPanel(commands, note) {
           // scope that only applied on this machine would make the console and
           // CI disagree about what "the lifecycle" means.
           inputs: Object.assign(inputsFor(command),
-            { OPENCLI_E2E_SKIP_PHASES: scopeSkippedPhases().join(",") },
+            { OPENCLI_E2E_SKIP_PHASES: scopeSkippedPhases().join(","),
+              // And which workflow this is about. Without it every actions
+              // command took the default kind, so choosing the lifecycle and
+              // pressing run triggered the command bench as well.
+              OPENCLI_ACTIONS_KIND: scopeValue() === "commands"
+                ? "test-bench" : "opencenter-e2e" },
             extra ? extra() : {}),
         }),
       });

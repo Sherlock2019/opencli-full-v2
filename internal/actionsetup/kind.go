@@ -382,8 +382,17 @@ func e2eWorkflow(o Options) []byte {
 	// The trigger button still works: it touches
 	// .opencenter-test-bench-trigger, which is outside this filter — that file
 	// exists only because this filter does.
+	// And the other bench's trigger marker.
+	//
+	// Both workflows ran on every trigger press, whichever button was pushed:
+	// the branch was per-kind but the marker file was not, and a workflow
+	// decides from the paths a push touched, not from its branch. Ignoring the
+	// other's marker makes a commit that touches only it a push this workflow
+	// has no reason to care about. A real commit still runs both, which is the
+	// point of installing both.
+	ignore := "['.github/workflows/**', '" + otherTriggerMarker(KindE2E) + "']"
 	b.WriteString("  pull_request:\n")
-	b.WriteString("    paths-ignore: ['.github/workflows/**']\n")
+	b.WriteString("    paths-ignore: " + ignore + "\n")
 	// Every commit, not only every pull request.
 	//
 	// Without this the workflow installs, sits there, and never runs: four
@@ -391,7 +400,7 @@ func e2eWorkflow(o Options) []byte {
 	// workflow and none of this one. "Every commit is tested from then on" is
 	// what the card promises, and a push trigger is what makes that true.
 	b.WriteString("  push:\n")
-	b.WriteString("    paths-ignore: ['.github/workflows/**']\n")
+	b.WriteString("    paths-ignore: " + ignore + "\n")
 	if strings.TrimSpace(e.Nightly) != "" {
 		b.WriteString("  schedule:\n")
 		b.WriteString("    # Nightly, on the full lifecycle rather than the cheap subset a\n")

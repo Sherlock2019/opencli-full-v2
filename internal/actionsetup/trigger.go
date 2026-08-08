@@ -37,6 +37,31 @@ const TriggerBranch = "automation/test-bench-trigger"
 // along with them.
 const TriggerMarkerPath = ".opencenter-test-bench-trigger"
 
+// E2ETriggerMarkerPath is the lifecycle's own marker.
+//
+// One file for both kinds meant pressing either button started both workflows:
+// the branch was already per-kind, but the file was not, and a workflow decides
+// whether to run from the paths a push touched — not from its branch. So each
+// workflow now ignores the other's marker, and a trigger commit that touches
+// only the other's is a push that changed nothing it cares about.
+const E2ETriggerMarkerPath = ".opencenter-e2e-trigger"
+
+// TriggerMarkerPathFor is the marker one kind writes.
+func TriggerMarkerPathFor(kind Kind) string {
+	if kind.resolved() == KindE2E {
+		return E2ETriggerMarkerPath
+	}
+	return TriggerMarkerPath
+}
+
+// otherTriggerMarker is the marker this kind must ignore.
+func otherTriggerMarker(kind Kind) string {
+	if kind.resolved() == KindE2E {
+		return TriggerMarkerPath
+	}
+	return E2ETriggerMarkerPath
+}
+
 // triggerMarker is the file's contents — an explanation, not a timestamp on its
 // own. Somebody finding this in their repository should not have to work out
 // what put it there.
@@ -232,7 +257,7 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	// One line in one file at a known path is the cost of keeping both: the
 	// filter can ignore workflow edits, and this still trips it. The file says
 	// what it is, so nobody has to guess why it is in their repository.
-	marker := filepath.Join(checkout, TriggerMarkerPath)
+	marker := filepath.Join(checkout, TriggerMarkerPathFor(request.Options.Kind))
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 		return result.fail(StepCommit, err.Error())
 	}
@@ -243,7 +268,8 @@ func Trigger(ctx context.Context, request Request) *TriggerResult {
 	var sha string
 	var commitErr error
 	if reused {
-		sha, commitErr = commitOnto(ctx, repo, branch, parent, message)
+		sha, commitErr = commitOnto(ctx, repo, branch, parent, message,
+			TriggerMarkerPathFor(request.Options.Kind))
 	} else {
 		sha, commitErr = repo.Commit(ctx, message)
 	}
@@ -409,7 +435,7 @@ func commitEmpty(ctx context.Context, repo *gitopsupdate.Repo, message string) (
 //
 // The tree carries the marker file, so the commit changes something the
 // workflows' path filter will not ignore.
-func commitOnto(ctx context.Context, repo *gitopsupdate.Repo, branch, parent, message string) (string, error) {
+func commitOnto(ctx context.Context, repo *gitopsupdate.Repo, branch, parent, message, marker string) (string, error) {
 	// The index, not HEAD's tree.
 	//
 	// This read `HEAD^{tree}` — the tree as last committed — so the marker file
@@ -421,7 +447,7 @@ func commitOnto(ctx context.Context, repo *gitopsupdate.Repo, branch, parent, me
 	// I fixed the other commit path and not this one, and this is the path a
 	// repository takes every time after the first — the branch already exists.
 	// So the button worked once, on a fresh branch, and never again.
-	if out, err := repo.Git(ctx, "add", "--", TriggerMarkerPath); err != nil {
+	if out, err := repo.Git(ctx, "add", "--", marker); err != nil {
 		return "", fmt.Errorf("stage the trigger marker: %s", firstLine(out))
 	}
 	tree, err := repo.Git(ctx, "write-tree")

@@ -190,6 +190,8 @@ stage:
         # the install step below.
         - env: OPENCLI_E2E_SKIP_PHASES
           label: Lifecycle phases to skip
+        - env: OPENCLI_ACTIONS_KIND
+          label: Which workflow
         - env: OPENCLI_ACTIONS_SSH_KEY
           label: SSH deploy key (recommended)
           kind: secret
@@ -281,6 +283,8 @@ stage:
         # ask somebody to spell.
         - env: OPENCLI_E2E_SKIP_PHASES
           label: Lifecycle phases to skip
+        - env: OPENCLI_ACTIONS_KIND
+          label: Which workflow
         - env: OPENCLI_ACTIONS_SSH_KEY
           label: SSH deploy key
           kind: secret

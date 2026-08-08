@@ -240,10 +240,14 @@ func Workflow(o Options) []byte {
 	// that changes no openCenter code, so testing it proves nothing and costs a
 	// full run. The trigger button touches .opencenter-test-bench-trigger,
 	// which is outside this filter, so pressing it still starts a run.
+	// And the lifecycle's trigger marker, so pressing its button does not also
+	// start this one. The branch was per-kind and the marker was not, so both
+	// workflows ran whichever button was pressed.
+	ignore := "['.github/workflows/**', '" + otherTriggerMarker(KindTestBench) + "']"
 	b.WriteString("  push:                 # every commit on every branch\n")
-	b.WriteString("    paths-ignore: ['.github/workflows/**']\n")
+	b.WriteString("    paths-ignore: " + ignore + "\n")
 	b.WriteString("  pull_request:\n")
-	b.WriteString("    paths-ignore: ['.github/workflows/**']\n")
+	b.WriteString("    paths-ignore: " + ignore + "\n")
 	b.WriteString("    branches: [main]\n")
 	b.WriteString("  workflow_dispatch:\n")
 	if o.promoting() {
