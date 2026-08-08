@@ -1207,6 +1207,16 @@ tr.colhead th.h-city{color:var(--c)}
   color:var(--fg);border-radius:4px;padding:9px 12px;font-size:12px;margin:9px 0;
   line-height:1.5}
 .e2e-warnbox b,.e2e-badbox b{color:var(--fg)}
+
+/* How to configure it. Ordinary prose weight — this is the part somebody reads
+   once, and a box that shouts competes with the two above that mean something. */
+.e2e-howto{font-size:12px;line-height:1.6;color:var(--fg);margin:6px 0 4px}
+.e2e-howto p{margin:0 0 8px}
+.e2e-howto ol{margin:0 0 8px 18px;padding:0}
+.e2e-howto li{margin:0 0 6px}
+.e2e-howto code{font-family:var(--mono,ui-monospace,monospace);color:var(--vs-lightblue)}
+.e2e-howto b{color:var(--fg)}
+.e2e-howto-note{color:var(--muted);border-left:2px solid var(--line);padding-left:10px}
 </style>
 </head>
 <body>
@@ -1445,6 +1455,50 @@ tr.colhead th.h-city{color:var(--c)}
           workflow calls.</p>
 
         <div id="e2e-missing"></div>
+
+        <!-- How to configure it.
+
+             Asked for directly, and the gap was real: the card offered eleven
+             controls and never said which of them a first-time reader has to
+             touch. The answer is one — the profile. Everything else has a
+             working default, and saying so is the difference between a panel
+             somebody uses and a panel somebody scrolls past. -->
+        <div class="ga-sec">How to configure it</div>
+        <div class="e2e-howto">
+          <p><b>One setting matters: the profile.</b> Everything else on this card
+            already has a working default, and a first run should change nothing else.
+            The profile decides two things — what infrastructure the run stands up, and
+            which provider the CLI is configured for — and the eight of them are the
+            whole matrix this bench covers.</p>
+          <ol>
+            <li><b>Pick a profile.</b>
+              <code>configuration-only</code> builds, configures, validates and generates,
+              and creates nothing — start here, it needs only git, go and mise.
+              <code>kind</code> is the one that actually deploys Kubernetes on this
+              machine, and needs docker or podman, kubectl, kind, helm, flux and tofu.
+              The <code>*-emulated</code> three answer the provider-shaped questions
+              against a stand-in API. The <code>*-real</code> three cost money and are
+              refused from this page on purpose.</li>
+            <li><b>Read “Needs on this machine”.</b> Those pills are the tools the profile
+              requires. Anything missing makes the run stop at <code>prerequisites</code>
+              with <b>BLOCKED</b> and a verdict of INCONCLUSIVE — which is the bench
+              saying “this machine cannot answer the question”, not “openCenter is
+              broken”.</li>
+            <li><b>Leave the phase window alone</b> unless you are troubleshooting one
+              part. Empty means all twenty-one, in order. It exists to rerun a single
+              phase against a run that already happened.</li>
+            <li><b>Press <span class="mono">Run the full lifecycle</span>.</b> Or tick
+              <span class="mono">simulate</span> first to watch every phase, including
+              deploy and health, against a built-in fake — a simulated run can never
+              reach PASS and is labelled SIMULATED so it cannot be mistaken for one.</li>
+          </ol>
+          <p class="e2e-howto-note">There is nothing to configure for credentials or
+            endpoints. The bench generates its own throwaway secrets per run, gives the
+            run its own HOME and config directory, and never reads or writes the
+            openCenter configuration you use yourself. A real provider is the only case
+            that needs anything from you, and it is refused here rather than made
+            configurable.</p>
+        </div>
 
         <div class="ga-sec">Environment</div>
         <div class="e2e-grid">
@@ -2089,7 +2143,11 @@ async function streamInto(response, node) {
 // "nothing to save" button. A panel showing blanks for values that are set
 // reads as broken, and it was.
 function renderActionsPanel() {
-  renderActionsCard("github-actions-gitops", "actions-block", "GitHub Actions");
+  // "Set up", because that is what this panel is: the one-time wiring that
+  // points a repository at this bench. It is not where runs are watched and it
+  // is not what a run is called — "GitHub Actions" alone had people looking
+  // here for results that live in the rail and in the lifecycle card.
+  renderActionsCard("github-actions-gitops", "actions-block", "GitHub Action set up");
 }
 
 function renderActionsCard(stageID, hostID, title) {
@@ -3775,8 +3833,8 @@ const STAGE_HELP = {
     known: "the run totals and detailed results are ready to export.",
   },
   teardown: {
-    do: "Remove everything that was built, and prove it is gone.",
-    known: "destroy exits 0 and the provider lists nothing left behind.",
+    do: "Put the machine back the way you found it, and prove nothing is left.",
+    known: "destroy exits 0, the provider lists nothing, and the next run starts clean.",
   },
   kafka: {
     do: "Enable Kafka, check the config holds, render the files, turn it off.",
@@ -3881,6 +3939,25 @@ function showClusterOutput(text) {
 
 // The order of work, stated at the top of the page. Clicking a step opens
 // that stage and scrolls to it.
+// What a band is called, where that differs from the id the catalogue uses.
+//
+// The id stays. It is the key the command tree, the lifecycle stages, the help
+// text and the language file all agree on, and renaming it would mean renaming
+// it in five places to change one word on screen.
+//
+// teardown is called Reset because that is what the band does to this machine:
+// cluster destroy, cluster unlock, settings reset — the next run starts from
+// the same place the last one did. "Teardown" describes one lifecycle run's
+// ninth stage; "Reset" describes what the band is for, and it is the last thing
+// anybody does here, which is why it now sits after Results.
+const STAGE_NAMES = {
+  teardown: "Reset",
+  // Set up, because that is all this band is: wire a repository to the bench,
+  // once. Runs are read in the rail below it and in the lifecycle card, not
+  // here, and the bare name "GitHub Actions" sent people here looking for them.
+  "github-actions-gitops": "GitHub Action set up",
+};
+
 function renderFlow() {
   const flow = clear($("flow"));
   const top = clear($("flow-top"));
@@ -3930,7 +4007,7 @@ function renderFlow() {
     const count_ = el("span", "cnt", String(count));
     step.append(count_);
     step.append(el("span", "no", String(number)));
-    step.append(el("span", "nm", added ? added.name : stage));
+    step.append(el("span", "nm", added ? added.name : (STAGE_NAMES[stage] || stage)));
 
     // What the lifecycle contributes to this band. Shown beside the command
     // count rather than replacing it: a band can hold both, and a reader
@@ -4025,7 +4102,7 @@ function actionsRailStep(stage) {
   const step = el("button", "step step-actions");
   step.setAttribute("data-stage", stage);
   step.append(el("span", "cnt", String(inStage.length)));
-  step.append(el("span", "nm", stage));
+  step.append(el("span", "nm", STAGE_NAMES[stage] || stage));
   if (inStage.some((command) => command.experimental)) {
     step.append(el("span", "exp", "EXPERIMENTAL"));
   }

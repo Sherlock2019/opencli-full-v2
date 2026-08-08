@@ -119,7 +119,17 @@ var Stages = []Stage{
 		Phases:  []ID{PhaseSmoke, PhaseFailureTests},
 	},
 	{
-		ID: "teardown", Number: 9, Name: "Teardown",
+		// Named Reset, like the rail band it lands in. The word describes what
+		// it leaves behind — a machine in the state the run found it — rather
+		// than the act of dismantling, and this bench's whole claim about
+		// cleanup is about the state afterwards.
+		//
+		// Its phases still run here, before report: the verdict depends on what
+		// verify-cleanup found, so it cannot be computed any earlier. The rail
+		// shows Reset last because resetting is the last thing a person does,
+		// and the band says so rather than leaving the two orders to collide
+		// silently.
+		ID: "teardown", Number: 9, Name: "Reset",
 		Purpose: "Collect diagnostics, destroy everything, and prove nothing was left behind.",
 		Phases:  []ID{PhaseDiagnostics, PhaseDestroy, PhaseVerifyCleanup},
 	},

@@ -400,13 +400,25 @@ func loadCatalogue(path string) (*Catalogue, error) {
 // rail shows it and clicking it goes to the triage panel; the command table
 // skips it, because a band with nothing in it would be a heading over a gap.
 //
-// After teardown, and it used to be before. The old reason was that teardown
-// removes the evidence, so reading the results afterwards was the wrong order.
-// That stopped being true when the cluster lifecycle joined this rail: its
-// report phase is the last of the twenty-one, and it cannot run any earlier,
-// because the verdict depends on whether verify-cleanup found anything left
-// behind. A rail that showed results above teardown would state an order of
-// work that the lifecycle cannot perform.
+// Before the teardown band, which the rail calls Reset and shows last.
+//
+// This has now been both ways round and the reason it settled here is that the
+// band is two different things depending on which bench you mean, and only one
+// of them is "teardown".
+//
+// To the lifecycle it is teardown: diagnostics, destroy, verify-cleanup, and
+// they run before report, because the verdict depends on whether anything was
+// left behind. That order is fixed in internal/e2e and this function does not
+// touch it.
+//
+// To the command bench it is reset: cluster destroy, cluster unlock, settings
+// reset — put the machine back the way you found it so the next run starts from
+// the same place. That is something you do after reading the results, not
+// before, and it is the last thing anybody does here.
+//
+// So the rail reads results-then-reset, and the band's own help says that a
+// lifecycle run tears down before it reports. Stating it is better than a rail
+// that quietly implies one order while the engine performs another.
 //
 // The evidence is not lost either way. Every run writes its report to disk
 // before anything is destroyed, and the report is what the band opens.
@@ -419,11 +431,11 @@ func insertResultsStage(catalogue *Catalogue) {
 	out := make([]string, 0, len(catalogue.StageOrder)+1)
 	placed := false
 	for _, stage := range catalogue.StageOrder {
-		out = append(out, stage)
 		if stage == "teardown" && !placed {
 			out = append(out, "results")
 			placed = true
 		}
+		out = append(out, stage)
 	}
 	if !placed {
 		out = append(out, "results")
