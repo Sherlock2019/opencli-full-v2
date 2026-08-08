@@ -150,7 +150,12 @@ var requirements = []requirement{
 		[]string{"e2e-safe", "e2e-kind", "e2e-emulated"}},
 	{55, "Lifecycle dashboard", "internal/e2e/stage.go", []string{"var Stages"}},
 	{56, "Developer summary dashboard", "cmd/testlab/ui.html", []string{"labBoard"}},
-	{57, "Failure triage dashboard", "cmd/testlab/ui.html", []string{"labTriage"}},
+	// renderDefects, not labTriage. The triage table used to be the lifecycle
+	// panel's own, beside four other lists of the same findings; it is now one
+	// table fed by both benches, and the requirement is that failures are
+	// triaged by category and named — not that a particular function draws it.
+	{57, "Failure triage dashboard", "cmd/testlab/ui.html",
+		[]string{"renderDefects", "LAB_NOT_OURS", "tsum-dfx-cat"}},
 	{58, "Provider coverage dashboard", "cmd/testlab/e2elifecycle.go",
 		[]string{"coverage"}},
 	{59, "Release gate result", "internal/e2e/run.go",

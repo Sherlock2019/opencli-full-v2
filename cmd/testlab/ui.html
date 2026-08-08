@@ -942,6 +942,26 @@ body[data-runmode="local"] #actions-block{display:none}
 .e2e-rowf-c{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:11px;
   color:#FF9E93;word-break:break-all}
 .e2e-rowf-s{display:block;font-size:10.5px;color:var(--fg3)}
+.tsum-dfx{width:100%;margin-top:6px}
+.tsum-dfx-r td{vertical-align:top;padding:8px 10px 8px 0}
+.tsum-dfx-where{white-space:nowrap}
+.tsum-dfx-stage{font-weight:700;font-size:11.5px;color:var(--fg1)}
+.tsum-dfx-ph{font-size:10.5px;color:var(--fg3);font-family:var(--mono,ui-monospace,monospace)}
+.tsum-dfx-c{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;
+  color:#FF9E93;word-break:break-all}
+.tsum-dfx-r.soft .tsum-dfx-c{color:#FFD98A}
+.tsum-dfx-said{font-size:10.5px;color:var(--fg3);margin-top:3px}
+.tsum-dfx-why{font-size:11px;max-width:260px}
+.tsum-dfx-cat{display:inline-block;margin-top:4px;font-size:10px;font-weight:700;
+  letter-spacing:.04em;text-transform:uppercase;color:var(--fg3)}
+.tsum-dfx-r.soft .tsum-dfx-cat{color:#FFD60A}
+.tsum-dfx-by{white-space:nowrap;font-size:11px}
+.tsum-dfx-src{color:var(--fg2)}
+.tsum-dfx-n{font-weight:800;white-space:nowrap}
+.tsum-dfx-when{white-space:nowrap;font-size:11px}
+.tsum-dfx-pf{font-size:10px;color:var(--fg3)}
+.tsum-dfx-div td{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--fg3);padding-top:14px;border-bottom:1px solid rgba(255,255,255,.12)}
 .tsum-bench{width:100%;border-collapse:collapse;margin:0 0 14px}
 .tsum-bench th{text-align:left;font-size:10px;font-weight:800;letter-spacing:.08em;
   text-transform:uppercase;color:var(--fg3);padding:0 10px 6px 0;
@@ -2086,17 +2106,9 @@ tr.colhead th.h-city{color:var(--c)}
       <div class="e2e-body">
         <div id="e2e-board"></div>
 
-        <!-- Second, not fifth. This was below the stage list, the output pane
-             and the triage table, which is four scrolls past the verdict it
-             explains — and the first question a red verdict raises is what to
-             fix. -->
-        <div class="ga-sec">What is broken</div>
-        <p class="e2e-note">One row per distinct problem, not per run. Thirty runs
-          printed fifty-six failure lines and carried fourteen problems between
-          them — the same defect read thirty times is one thing to fix, not
-          thirty. Where it broke, what ran, why it probably happened, and when it
-          was last seen.</p>
-        <div class="e2e-scroll"><table class="tri-tbl" id="e2e-defects"></table></div>
+        <!-- No defect table and no triage table here.
+             Both were this panel's copy of what the one table in the summary
+             now says for both benches, with where, why, found-by and when. -->
 
         <div class="ga-sec">Lifecycle
           <span class="muted" id="e2e-counts" style="text-transform:none;letter-spacing:0"></span>
@@ -2109,18 +2121,10 @@ tr.colhead th.h-city{color:var(--c)}
 The safe default, configuration-only, generates and validates a cluster
 configuration and creates nothing at all.</pre>
 
-        <div class="hidden" id="e2e-triage-block">
-          <div class="ga-sec">Failure triage</div>
-          <p class="e2e-note">Whose fault each failure is, kept apart on purpose. A release
-            gate that cannot tell a provider outage from a product defect will either block
-            good builds or ship broken ones.</p>
-          <div class="e2e-scroll"><table class="tri-tbl" id="e2e-triage"></table></div>
-        </div>
-
         <div class="ga-sec">Runs and evidence</div>
         <p class="e2e-note">What one particular run did, in order. Collapsed,
-          because the detail repeats across runs and the table above is the
-          place to read it once. The newest failing run opens itself.</p>
+          because the detail repeats across runs and the table in the summary is
+          the place to read it once. The newest failing run opens itself.</p>
         <div class="e2e-scroll"><table class="tri-tbl" id="e2e-runs"></table></div>
         <div class="e2e-links" id="e2e-links"></div>
       </div>
@@ -3764,6 +3768,9 @@ async function refreshActionsBoard() {
     if (!response.ok) return;
     const board = await response.json();
     fillBenchCI(board);
+    // The table was drawn before this answered, so it is drawn again now that
+    // the CI half of it exists.
+    renderDefects(board);
     renderActionsBoard(host, board);
   } catch (error) {
     // Silent. This section is additional; the local results above it stand on
@@ -3860,19 +3867,10 @@ function renderActionsBoard(host, board) {
       // answer should be. The action emits one ::error:: per failing command,
       // so the run carries them and this can print them — command, what was
       // expected, what happened.
-      const failures = run.failures || [];
-      if (failures.length) {
-        const list = el("ul", "tsum-ci-fails");
-        for (const f of failures) {
-          const item = el("li");
-          item.append(el("code", null, f.command || "(command not recorded)"));
-          const said = f.message || f.detail;
-          if (said) item.append(el("span", "tsum-ci-fd", " — " + said));
-          if (f.job) item.append(el("span", "tsum-ci-fj", " · " + f.job));
-          list.append(item);
-        }
-        why.append(list);
-      } else if (run.url) {
+      // No list of failures here. The table above carries them for both
+      // benches, deduplicated, with where and why and when — this section is
+      // the CI history, which is what it can say that the table cannot.
+      if (run.url) {
         const link = el("a", "tsum-ci-open", "Open the run for the full table →");
         link.href = run.url;
         link.target = "_blank";
@@ -3983,84 +3981,22 @@ function renderTriageBand(band, report) {
   // on this machine, 0/388 not run" — at the cost of a screen. What the
   // band could not say, and the table does, is that there are two benches.
 
-  // --- every command that failed, by name and by syntax --------------------
+  // --- one table, whichever bench found it ---------------------------------
   //
-  // Above the warnings and above "next actions", because the first question a
-  // red board is asked is which command broke — and the answer used to be a
-  // count, with the syntax three screens down in the triage table.
+  // There were four lists: the command bench here, the command bench on
+  // GitHub, and the lifecycle's failures and warnings. Four things to scan for
+  // nineteen problems, and the two benches turned out to share none of them —
+  // so the reason to fuse was never duplication, it was that four lists is
+  // four lists.
   //
-  // Nothing here is new data. Each failure already carries the command, the
-  // line that reproduces it, and the probable cause; the board simply never
-  // printed them.
-  const listLocal = (rows, title, cls) => {
-    if (!rows.length) return;
-    const wrap = el("div", "tsum-fl " + cls);
-    wrap.append(el("div", "tsum-fl-t", title));
-    for (const f of rows) {
-      const item = el("div", "tsum-fl-i");
-      item.append(el("div", "tsum-fl-n", f.command || "(unnamed command)"));
-      if (f.reproduce) item.append(el("code", "tsum-fl-c", f.reproduce));
-      const meta = el("div", "tsum-fl-m");
-      if (f.cause) meta.append(document.createTextNode(f.cause));
-      const tail = [f.category, f.environment,
-        f.exit_code !== undefined && f.exit_code !== null ? "exit " + f.exit_code : ""]
-        .filter(Boolean).join(" · ");
-      if (tail) meta.append(el("span", "tsum-fl-tag", tail));
-      item.append(meta);
-      wrap.append(item);
-    }
-    localHead.append(wrap);
-  };
-  const localHead = document.createDocumentFragment();
-  // Both halves of the local bench. A button press is judged by its exit
-  // code; the deep bench asks whether --output json produced JSON and whether
-  // a command answered at all. Those are the failures worth reading, and they
-  // were being written to disk and never shown.
-  const allFailures = (report.failures || []).concat(
-    (report.bench_failures || []).map((b) => ({
-      command: b.command,
-      reproduce: b.command,
-      cause: b.detail,
-      category: "Product defect",
-      environment: b.environment,
-    })));
-  listLocal(allFailures.filter((f) => !LAB_SOFT[f.category]),
-    "COMMANDS FAIL — " + allFailures.filter((f) => !LAB_SOFT[f.category]).length
-    + " command(s) failed", "bad");
-  listLocal(allFailures.filter((f) => LAB_SOFT[f.category]),
-    "COMMANDS WARNING — " + allFailures.filter((f) => LAB_SOFT[f.category]).length
-    + " warning(s)", "warn");
-
-  // The lifecycle's failures, as their own list. Two benches, two lists: they
-  // run different things and a merged list could not say which bench a defect
-  // came from, which is the first thing needed to go and reproduce it.
-  const lcFindings = [];
-  const lcSeen = new Set();
-  for (const run of app.lifecycleRuns || []) {
-    for (const f of run.failures || []) {
-      const key = labDefectKey(f);
-      if (lcSeen.has(key)) continue;
-      lcSeen.add(key);
-      lcFindings.push({
-        command: labDefectKey(f).split(" || ")[0] || f.phase,
-        reproduce: f.command,
-        cause: f.cause,
-        category: f.category,
-        environment: run.profile,
-      });
-    }
-  }
-  listLocal(lcFindings.filter((f) => !LAB_SOFT[f.category]),
-    "LIFECYCLE FAIL — " + lcFindings.filter((f) => !LAB_SOFT[f.category]).length
-    + " distinct problem(s)", "bad");
-  listLocal(lcFindings.filter((f) => LAB_SOFT[f.category]),
-    "LIFECYCLE WARNING — " + lcFindings.filter((f) => LAB_SOFT[f.category]).length
-    + " warning(s)", "warn");
-  // After the bench table, not before it. This used to insert straight under
-  // the title because the health tile came next and the lists belonged above
-  // it; with the tile gone, that put the failures above the two rows that say
-  // which bench each one came from.
-  if (localHead.childNodes.length) band.append(localHead);
+  // What a merged list would have destroyed is which bench found a thing, and
+  // that is the first thing needed to reproduce it: bin/bench run full and
+  // e2e phase are different commands. So it is a column instead.
+  const host = el("div");
+  host.id = "tsum-defects";
+  band.append(host);
+  app.defectReport = report;
+  renderDefects(null);
 
 
   // The second results section, filled in asynchronously. Its host lives
@@ -4074,6 +4010,153 @@ function renderTriageBand(band, report) {
   ci.id = "tsum-ci";
   band.append(ci);
   refreshActionsBoard();
+}
+
+// One table, fed by everything that reports a problem.
+//
+// Called twice: once when the local results render, and again when the GitHub
+// board answers, because that arrives seconds later and the table must not sit
+// there missing half its rows in the meantime.
+function renderDefects(board) {
+  const host = $("tsum-defects");
+  if (!host) return;
+  const report = app.defectReport || {};
+  clear(host);
+
+  const groups = new Map();
+  const add = (source, when, order, profile, f) => {
+    const key = labDefectKey(f);
+    let group = groups.get(key);
+    if (!group) {
+      group = { finding: f, seen: 0, sources: new Set(), profiles: new Set(),
+                when: when || "", order: order || "" };
+      groups.set(key, group);
+    }
+    group.seen += 1;
+    group.sources.add(source);
+    if (profile) group.profiles.add(profile);
+    // Newest wins. Ordered by a sortable string rather than by the words shown,
+    // because "1h ago" and "08 Aug 09:15" do not compare.
+    if (order && order > group.order) { group.order = order; group.when = when; }
+    // A finding that names a phase is worth more than one that does not, and
+    // the annotations coming back from GitHub carry no phase at all.
+    if (!group.finding.phase && f.phase) group.finding = f;
+  };
+
+  // 1 — the command bench, here. Two shapes: the deep bench's assertions and
+  // whatever the buttons recorded.
+  const localWhen = (report.build && report.build.run_at) || "";
+  for (const f of report.bench_failures || []) {
+    add("commands · here", localWhen, localWhen, f.environment,
+        { command: f.command, cause: f.detail, category: "Product defect" });
+  }
+  for (const f of report.failures || []) {
+    add("commands · here", localWhen, localWhen, f.environment,
+        { command: f.command, cause: f.cause, category: f.category,
+          expected: f.expected, actual: f.actual });
+  }
+
+  // 2 and 4 — both benches on GitHub, newest run of each.
+  const fromCI = (runs, label) => {
+    const run = (runs || [])[0];
+    for (const f of (run && run.failures) || []) {
+      add(label, run.age || "", String(run.number || "").padStart(8, "0"), "",
+          { command: f.command, cause: f.message, category: "Product defect" });
+    }
+  };
+  fromCI(board && board.runs, "commands · CI");
+  fromCI(board && board.e2e_runs, "lifecycle · CI");
+
+  // 3 — the lifecycle, here. Every stored run, so "29×" means something.
+  for (const run of app.lifecycleRuns || []) {
+    for (const f of run.failures || []) {
+      add("lifecycle · here", labRunWhen(run.id), String(run.id), run.profile, f);
+    }
+  }
+
+  if (!groups.size) {
+    host.append(el("p", "tri-note", "No bench has reported a problem."));
+    return;
+  }
+
+  const ours = [...groups.values()].filter((g) => !LAB_NOT_OURS[g.finding.category]);
+  const theirs = [...groups.values()].filter((g) => LAB_NOT_OURS[g.finding.category]);
+  const by = (a, b) => b.seen - a.seen;
+  ours.sort(by);
+  theirs.sort(by);
+
+  host.append(sectionHeading("What is broken",
+    ours.length + " openCenter problem(s) and " + theirs.length
+    + " that are not, across both benches — one row each, however many runs "
+    + "found them"));
+
+  const table = el("table", "tri-tbl tsum-dfx");
+  const head = el("tr");
+  for (const title of ["Where", "What", "Why", "Found by", "Seen", "When"]) {
+    head.append(el("th", null, title));
+  }
+  table.append(head);
+
+  const draw = (group, soft) => {
+    const row = el("tr", soft ? "tsum-dfx-r soft" : "tsum-dfx-r");
+
+    const place = labWhere(group.finding.phase);
+    const where = el("td", "tsum-dfx-where");
+    where.append(el("div", "tsum-dfx-stage", place.stage || "—"));
+    if (place.stage && place.phase) where.append(el("div", "tsum-dfx-ph", place.phase));
+    row.append(where);
+
+    const what = el("td");
+    what.append(el("code", "tsum-dfx-c",
+      labDefectKey(group.finding).split(" || ")[0] || group.finding.phase || "(no command)"));
+    if (group.finding.actual) {
+      what.append(el("div", "tsum-dfx-said", "got: " + group.finding.actual));
+    }
+    row.append(what);
+
+    const why = el("td", "tsum-dfx-why");
+    why.append(el("div", null, group.finding.cause || "no cause recorded"));
+    why.append(el("span", "tsum-dfx-cat", group.finding.category || "Unknown"));
+    row.append(why);
+
+    // here+CI rather than two rows: the same defect on this machine and on a
+    // clean runner is one problem, and "reproducible locally" is the useful
+    // part of knowing both.
+    const found = {};
+    for (const source of group.sources) {
+      const [bench, place2] = source.split(" · ");
+      (found[bench] = found[bench] || []).push(place2);
+    }
+    const byCell = el("td", "tsum-dfx-by");
+    for (const bench of Object.keys(found)) {
+      byCell.append(el("div", "tsum-dfx-src",
+        bench + " · " + found[bench].sort().reverse().join("+")));
+    }
+    row.append(byCell);
+
+    row.append(el("td", "tsum-dfx-n", group.seen + "×"));
+
+    const when = el("td", "tsum-dfx-when");
+    when.append(el("div", null, group.when || "—"));
+    if (group.profiles.size) {
+      when.append(el("div", "tsum-dfx-pf", [...group.profiles].sort().join(", ")));
+    }
+    row.append(when);
+    table.append(row);
+  };
+
+  for (const group of ours) draw(group, false);
+  if (theirs.length) {
+    const divider = el("tr", "tsum-dfx-div");
+    const cell = el("td", null, "not openCenter's fault — " + theirs.length + " item(s)");
+    cell.colSpan = 6;
+    divider.append(cell);
+    table.append(divider);
+    for (const group of theirs) draw(group, true);
+  }
+  const scroll = el("div", "e2e-scroll");
+  scroll.append(table);
+  host.append(scroll);
 }
 
 // A findings report you can hand to somebody, built from what is on screen.
@@ -6364,45 +6447,6 @@ const LAB_OURS = {
   "Cleanup defect": 1, "Test Bench defect": 1,
 };
 
-function labTriage() {
-  const findings = (lab.detail && lab.detail.findings) || [];
-  const block = $("e2e-triage-block");
-  if (!block) return;
-  if (!findings.length) {
-    block.classList.add("hidden");
-    return;
-  }
-  block.classList.remove("hidden");
-
-  const table = labClear($("e2e-triage"));
-  const head = labEl("tr");
-  for (const title of ["Phase", "Command", "Expected", "Actual", "Cause", "Category",
-                       "What to do"]) {
-    head.append(labEl("th", null, title));
-  }
-  table.append(head);
-
-  for (const finding of findings) {
-    const row = labEl("tr");
-    row.append(labEl("td", null, finding.phase || ""));
-    const command = labEl("td");
-    if (finding.command) command.append(labEl("code", null, finding.command));
-    row.append(command);
-    row.append(labEl("td", null, finding.expected || ""));
-    row.append(labEl("td", null, finding.actual || ""));
-    row.append(labEl("td", null, finding.cause || ""));
-
-    const category = labEl("td");
-    const tag = labEl("span", "tri-cat", finding.category || "Unknown");
-    tag.dataset.act = LAB_OURS[finding.category] ? "1" : "0";
-    category.append(tag);
-    if (finding.regression) category.append(labEl("span", "tri-flag", "regression"));
-    row.append(category);
-    row.append(labEl("td", null, finding.remediation || ""));
-    table.append(row);
-  }
-}
-
 // --- runs and evidence ----------------------------------------------------
 
 // One row per problem, not per run.
@@ -6469,148 +6513,6 @@ const LAB_NOT_OURS = {
   "Missing prerequisite": 1, "Expected injected failure": 1,
 };
 
-function labDefects(runs) {
-  const table = labClear($("e2e-defects"));
-  if (!table) return;
-
-  const groups = new Map();
-  for (const run of runs) {
-    for (const finding of run.failures || []) {
-      const key = labDefectKey(finding);
-      let group = groups.get(key);
-      if (!group) {
-        group = { finding: finding, seen: 0, profiles: new Set(), runs: [] };
-        groups.set(key, group);
-      }
-      group.seen += 1;
-      if (run.profile) group.profiles.add(run.profile);
-      group.runs.push(run);
-    }
-  }
-  // Newest first. The runs list is ordered by verdict, not by time, so first
-  // and last seen have to be taken from the clock — and a run id is
-  // e2e-YYYYMMDD-HHMMSS, so sorting the text sorts the time.
-  for (const group of groups.values()) {
-    group.runs.sort((a, b) => String(b.id).localeCompare(String(a.id)));
-  }
-
-  // Three questions, in the order a developer asks them: where do I look, what
-  // exactly broke, and what is likely behind it. Seen and profiles come last —
-  // they say how much to care, once the first three are answered.
-  const head = labEl("tr");
-  for (const title of ["Where", "What — the command that failed",
-                       "Why — likely cause", "Seen", "When", "Profiles"]) {
-    head.append(labEl("th", null, title));
-  }
-  table.append(head);
-
-  if (!groups.size) {
-    const empty = labEl("tr");
-    const cell = labEl("td", "muted", "No run has reported a problem yet.");
-    cell.colSpan = 6;
-    empty.append(cell);
-    table.append(empty);
-    return;
-  }
-
-  // Ours before not-ours, then by how often. A provider outage between two
-  // product defects is the ordering that makes a release gate useless.
-  const ordered = [...groups.values()].sort((a, b) => {
-    const ours = (g) => (LAB_NOT_OURS[g.finding.category] ? 1 : 0);
-    return ours(a) - ours(b) || b.seen - a.seen;
-  });
-
-  let separated = false;
-  for (const group of ordered) {
-    const notOurs = !!LAB_NOT_OURS[group.finding.category];
-    if (notOurs && !separated) {
-      separated = true;
-      const divider = labEl("tr", "e2e-dfx-div");
-      const cell = labEl("td", null, "not openCenter's fault — "
-        + ordered.filter((g) => LAB_NOT_OURS[g.finding.category]).length + " item(s)");
-      cell.colSpan = 6;
-      divider.append(cell);
-      table.append(divider);
-    }
-
-    const row = labEl("tr", notOurs ? "e2e-dfx soft" : "e2e-dfx");
-
-    // 1 — WHERE. The stage and phase, so there is somewhere to go and look.
-    const where = labEl("td", "e2e-dfx-where");
-    const place = labWhere(group.finding.phase);
-    where.append(labEl("div", "e2e-dfx-stage", place.stage || "—"));
-    if (place.phase) where.append(labEl("div", "e2e-dfx-phase", place.phase));
-    row.append(where);
-
-    // 2 — WHAT. The command, and what it did instead of what was wanted.
-    const what = labEl("td");
-    const fold = labEl("details", "e2e-dfx-fold");
-    const summary = labEl("summary");
-    summary.append(labEl("code", "e2e-dfx-c",
-      labDefectKey(group.finding).split(" || ")[0] || group.finding.phase || "(no command)"));
-    if (group.finding.cause) summary.append(labEl("span", "e2e-dfx-w", group.finding.cause));
-    fold.append(summary);
-
-    const said = labEl("div", "e2e-dfx-said");
-    if (group.finding.actual) {
-      said.append(labEl("b", null, "got: "));
-      said.append(document.createTextNode(group.finding.actual));
-    }
-    if (group.finding.expected) {
-      said.append(labEl("b", null, "  ·  wanted: "));
-      said.append(document.createTextNode(group.finding.expected));
-    }
-    fold.append(said);
-
-    // Every run it happened in, so "29 times" can be checked rather than
-    // believed. Each one loads that run.
-    const seenIn = labEl("div", "e2e-dfx-runs");
-    seenIn.append(labEl("b", null, "seen in: "));
-    for (const run of group.runs.slice(0, 12)) {
-      const link = labEl("a", null, run.id);
-      link.href = "#";
-      link.addEventListener("click", async (event) => {
-        event.preventDefault();
-        lab.runId = run.id;
-        await labDetail();
-        labStages();
-        labTriage();
-        labLinks();
-        labBoard();
-      });
-      seenIn.append(link);
-      seenIn.append(document.createTextNode("  "));
-    }
-    if (group.runs.length > 12) {
-      seenIn.append(labEl("span", "muted", "and " + (group.runs.length - 12) + " more"));
-    }
-    fold.append(seenIn);
-    what.append(fold);
-    row.append(what);
-
-    // 3 — WHY. The cause the bench worked out, and whose fault it makes it.
-    const why = labEl("td", "e2e-dfx-why");
-    why.append(labEl("div", null, group.finding.cause || "no cause recorded"));
-    why.append(labEl("span", "e2e-dfx-cat", group.finding.category || "Unknown"));
-    row.append(why);
-
-    row.append(labEl("td", "e2e-dfx-n", group.seen + "×"));
-
-    // 4 — WHEN. Newest and oldest, because a defect seen once yesterday and one
-    // still failing an hour ago are not the same news.
-    const when = labEl("td", "e2e-dfx-when");
-    const newest = group.runs[0], oldest = group.runs[group.runs.length - 1];
-    if (newest) when.append(labEl("div", null, labRunWhen(newest.id)));
-    if (oldest && oldest.id !== (newest || {}).id) {
-      when.append(labEl("div", "muted", "first " + labRunWhen(oldest.id)));
-    }
-    row.append(when);
-
-    row.append(labEl("td", null, [...group.profiles].sort().join(", ")));
-    table.append(row);
-  }
-}
-
 // Verdicts in the order a reader needs them: what failed, then what warned,
 // then everything that did not. Ranked rather than sorted by time, because a
 // failure four rows below a warning reads as the less urgent of the two.
@@ -6628,7 +6530,6 @@ async function labRuns() {
     return rank(a.verdict) - rank(b.verdict);
   });
 
-  labDefects(runs);
 
   const table = labClear($("e2e-runs"));
   const head = labEl("tr");
@@ -6649,7 +6550,6 @@ async function labRuns() {
       lab.runId = run.id;
       await labDetail();
       labStages();
-      labTriage();
       labLinks();
     });
     id.append(link);
@@ -6872,7 +6772,6 @@ async function labRefresh() {
     clearInterval(lab.poll);
     lab.poll = null;
     await labDetail();
-    labTriage();
     labLinks();
     await labRuns();
     // Again, now that the findings exist.
@@ -6893,7 +6792,6 @@ async function labRefresh() {
   if (!running && !lab.detailLoaded) {
     lab.detailLoaded = true;
     await labDetail();
-    labTriage();
     labLinks();
     labBoard();
   }
@@ -6964,7 +6862,6 @@ async function labBoot() {
   await labRefresh();
   await labDetail();
   labStages();
-  labTriage();
   labLinks();
   await labRuns();
   // Last, with everything fetched. Boot draws the board inside labRefresh
