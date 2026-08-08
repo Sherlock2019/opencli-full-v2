@@ -900,6 +900,13 @@ body[data-runmode="local"] #actions-block{display:none}
 
 /* "No credentials needed" is an answer, not an empty state, so it reads as one
    rather than as a panel that failed to load. */
+/* Under a failed CI row: where its detail is, and whose fault it is. */
+.tsum-ci-why{display:block;margin:2px 0 8px 22px;padding:8px 11px;border-radius:8px;
+  border-left:3px solid #FF453A;background:rgba(255,69,58,.07);
+  font-size:11px;line-height:1.55;color:var(--fg2);text-decoration:none}
+.tsum-ci-why:hover{background:rgba(255,69,58,.12)}
+.tsum-ci-why b{color:var(--fg)}
+
 .creds-none{padding:10px 12px;border-radius:8px;border-left:3px solid #40C8E0;
   background:rgba(64,200,224,.07);font-size:11px;line-height:1.55;color:var(--fg2)}
 .creds-none b{color:var(--fg)}
@@ -3624,6 +3631,25 @@ function renderActionsBoard(host, board) {
     row.append(el("span", "tsum-ci-meta",
       [run.branch, run.duration, run.age].filter(Boolean).join(" · ")));
     host.append(row);
+
+    // A red row that says only "failure" is a dead end: it names no command,
+    // no cause, and nothing to act on. The run's own summary page carries the
+    // table — command, environment, cause, category — so the row says where it
+    // is and that the failures are about the CLI rather than about the bench.
+    if (run.outcome === "failure") {
+      const why = el(run.url ? "a" : "div", "tsum-ci-why");
+      if (run.url) {
+        why.href = run.url;
+        why.target = "_blank";
+        why.rel = "noopener noreferrer";
+      }
+      why.append(el("b", null, "Every failing command is listed on this run. "));
+      why.append(document.createTextNode(
+        "Open it for the table: command, environment, probable cause and " +
+        "category. They are findings about the openCenter CLI, not about this " +
+        "bench — a failing run here means the bench worked."));
+      host.append(why);
+    }
   }
 }
 
