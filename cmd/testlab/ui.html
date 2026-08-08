@@ -2090,12 +2090,6 @@ tr.colhead th.h-city{color:var(--c)}
              run that skipped one. What ran is the bench table's business
              and what broke is the table under it. -->
 
-        <div class="ga-sec">Output</div>
-        <pre class="term" id="e2e-out">Nothing has run yet. Pick a profile and press "Run the full lifecycle".
-
-The safe default, configuration-only, generates and validates a cluster
-configuration and creates nothing at all.</pre>
-
         <div class="ga-sec">Runs and evidence</div>
         <p class="e2e-note">What one particular run did, in order. Collapsed,
           because the detail repeats across runs and the table in the summary is
@@ -6530,14 +6524,10 @@ async function labRefresh() {
   labBoard();
   labEnvironment();
 
-  const out = $("e2e-out");
-  if (lab.state.output) {
-    // Only follow the tail if the reader was already at it. Yanking the view
-    // down while somebody reads an earlier line makes a live log unusable.
-    const stuck = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
-    out.textContent = lab.state.output;
-    if (stuck) out.scrollTop = out.scrollHeight;
-  }
+  // No output pane. It held the live log of a run in flight and, once one had
+  // finished, a sentence saying nothing had run — directly under a verdict
+  // saying otherwise. Every run's full output is in its evidence, under the
+  // runs table.
 
   $("e2e-running").textContent = running ? "running…" : "";
   for (const id of ["e2e-run", "e2e-plan", "e2e-resume", "e2e-onlyphase",
