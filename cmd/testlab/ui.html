@@ -1948,6 +1948,7 @@ tr.colhead th.h-city{color:var(--c)}
             care about against a run that already exists — which is exactly what the
             <b>Reproduce</b> line in every finding does:
             <code>e2e phase --run-id … --only-phase smoke</code>.</p>
+          <div id="e2e-adv-actions"></div>
           <p class="e2e-note">Diagnostics, destroy, verify-cleanup and report run anyway,
             and the seven required phases cannot be skipped:
             <code>--skip-phase destroy</code> is exactly the flag somebody reaches for when
@@ -4829,14 +4830,32 @@ function renderRunMode() {
 function relocateLifecycleControls() {
   const results = document.querySelector("#e2e-results .e2e-body");
   if (!results) return;
-  const run = $("e2e-run");
+  // The run buttons are not moved here.
+  //
+  // They were, and it was wrong twice over: "Run the full lifecycle" duplicates
+  // "Run the full test now" in Run options, which is where starting a run
+  // belongs — and a row of seven buttons at the top of a results panel invites
+  // somebody to start a new run while reading the last one's verdict. Results
+  // are for reading.
+  //
+  // Plan, Resume, Diagnose and Clean up went with them because they shared a
+  // row, and they do act on a finished run — but not often enough to earn the
+  // top of the panel. They are inside the Troubleshooting fold below, with the
+  // phase window, which is the one place on this page for acting on a run that
+  // already happened.
   const adv = document.querySelector("#e2e .e2e-adv");
-  if (run && run.parentElement && !run.dataset.moved) {
-    run.dataset.moved = "1";
-    results.insertBefore(run.parentElement, results.firstChild);
-  }
   if (adv && !adv.dataset.moved) {
     adv.dataset.moved = "1";
+    // The four that act on a finished run go inside the fold, not above the
+    // verdict. Plan is left behind with the hidden card: it describes a run
+    // that has not happened, which is not troubleshooting.
+    const slot = adv.querySelector("#e2e-adv-actions");
+    if (slot) {
+      for (const id of ["e2e-resume", "e2e-onlyphase", "e2e-diagnose", "e2e-cleanup"]) {
+        const button = $(id);
+        if (button) slot.append(button);
+      }
+    }
     results.insertBefore(adv, results.firstChild);
   }
 }
