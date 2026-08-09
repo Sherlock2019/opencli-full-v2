@@ -1027,6 +1027,12 @@ body[data-runmode="local"][data-localmode="auto"] .btn-run{opacity:.5}
 /* The warning. Yellow, full width, never collapsed. */
 .env-warn{margin-top:12px;padding:11px 13px;border-radius:5px;
   background:rgba(255,203,48,.07);border:1px solid rgba(255,203,48,.35)}
+/* The simplified provider form: seven boxes, the rest folded. */
+.creds-auth{display:flex;flex-direction:column;gap:3px}
+.creds-more{grid-column:1/-1;margin-top:8px;border-top:1px solid var(--line);padding-top:9px}
+.creds-more>summary{cursor:pointer;font-size:11px;color:var(--fg2);line-height:1.45}
+.creds-more[open]>summary{color:var(--fg,#d4d4d4);margin-bottom:9px}
+.creds-more-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
 /* The openrc import, above the boxes it fills. */
 .creds-rc{grid-column:1/-1;padding:10px 12px;border-radius:5px;margin-bottom:6px;
   background:rgba(90,169,255,.06);border:1px solid rgba(90,169,255,.3)}
@@ -6396,9 +6402,10 @@ function renderCredentials() {
     grid.append(openrcImport(fields));
   }
 
-  for (const field of fields) {
+  // One field, drawn the same wherever it is put.
+  const drawField = (field, title) => {
     const label = el("label");
-    label.append(el("span", "n", field.env));
+    label.append(el("span", "n", title || field.env));
     const input = el("input");
     input.type = field.secret ? "password" : "text";
     input.placeholder = field.placeholder || "";
@@ -6417,9 +6424,89 @@ function renderCredentials() {
       input.classList.add("prefilled");
       input.title = "Prefilled with the default. Change it if you need to.";
     }
-
     label.append(input);
-    grid.append(label);
+    return label;
+  };
+
+  // The seven that answer "which cloud, as whom", and the rest folded away.
+  //
+  // Nineteen boxes in one grid is a form that looks like it needs nineteen
+  // answers. It needs about five: where Keystone is, who you are, which project
+  // and which region. The others have defaults, or belong to GitOps and SOPS
+  // rather than to the provider, and putting them behind a fold says so.
+  const PRIMARY = [
+    ["OS_AUTH_URL", "Auth URL"],
+    ["OS_USERNAME", "Username"],
+    ["OS_PASSWORD", "Password"],
+    ["OS_APPLICATION_CREDENTIAL_ID", "Application credential ID"],
+    ["OS_APPLICATION_CREDENTIAL_SECRET", "Application credential secret"],
+    ["OS_PROJECT_ID", "Project ID"],
+    ["OS_USER_DOMAIN_NAME", "Domain"],
+    ["OS_REGION_NAME", "Target region"],
+  ];
+  const byEnv = new Map(fields.map((f) => [f.env, f]));
+  const simple = PRIMARY.some(([env]) => byEnv.has(env));
+
+  if (!simple) {
+    for (const field of fields) grid.append(drawField(field));
+    return;
+  }
+
+  // How you authenticate decides which half of the credentials is even
+  // answerable. Showing both at once is what makes this look complicated:
+  // a password and an application credential are alternatives, not a pair.
+  const auth = el("label", "creds-auth");
+  auth.append(el("span", "n", "Type of auth"));
+  const pick = el("select", "env-sel");
+  for (const [value, text] of [["password", "Username / password"],
+                               ["appcred", "Application credential"]]) {
+    const option = el("option", null, text);
+    option.value = value;
+    pick.append(option);
+  }
+  // Whichever is already filled in decides what opens, so a saved application
+  // credential does not open on a password form with two empty boxes.
+  const hasAppCred = ["OS_APPLICATION_CREDENTIAL_ID", "OS_APPLICATION_CREDENTIAL_SECRET"]
+    .some((env) => saved[env] || (byEnv.get(env) || {}).default);
+  pick.value = hasAppCred && !saved.OS_USERNAME ? "appcred" : "password";
+  auth.append(pick);
+
+  const PASSWORD_ONLY = new Set(["OS_USERNAME", "OS_PASSWORD"]);
+  const APPCRED_ONLY = new Set(["OS_APPLICATION_CREDENTIAL_ID",
+                                "OS_APPLICATION_CREDENTIAL_SECRET"]);
+  const drawn = new Map();
+
+  for (const [env, title] of PRIMARY) {
+    const field = byEnv.get(env);
+    if (!field) continue;
+    const node = drawField(field, title);
+    drawn.set(env, node);
+    if (env === "OS_USERNAME") grid.append(auth);
+    grid.append(node);
+  }
+
+  const applyAuth = () => {
+    for (const [env, node] of drawn) {
+      const hide = (pick.value === "password" && APPCRED_ONLY.has(env))
+        || (pick.value === "appcred" && PASSWORD_ONLY.has(env));
+      node.classList.toggle("hidden", hide);
+    }
+  };
+  pick.addEventListener("change", applyAuth);
+  applyAuth();
+
+  // Everything else, folded. Still rendered, because Save reads every input on
+  // the page — a field hidden by not existing is a field silently cleared.
+  const rest = fields.filter((f) => !drawn.has(f.env));
+  if (rest.length) {
+    const more = el("details", "creds-more");
+    more.append(el("summary", null,
+      "Everything else — " + rest.length + " field(s), all with defaults or "
+      + "belonging to GitOps and SOPS rather than the provider"));
+    const inner = el("div", "creds-more-grid");
+    for (const field of rest) inner.append(drawField(field));
+    more.append(inner);
+    grid.append(more);
   }
 }
 
