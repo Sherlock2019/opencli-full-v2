@@ -3020,9 +3020,11 @@ function githubActionsPanel(commands, note) {
   panel.append(el("div", "ga-sec", "Your repository"));
   if (generate) {
     panel.append(el("p", "ga-why", generate.plain || ""));
-    addFields(panel, generate, [
-      "OPENCLI_ACTIONS_REPOSITORY", "OPENCLI_ACTIONS_SSH_KEY", "OPENCLI_ACTIONS_TOKEN",
-    ]);
+    // The repository here; the two credentials in the Credentials section
+    // below, beside the line that says whether each is set and the button that
+    // saves them. They were up here, three screens above their own heading,
+    // which left that section reporting on fields nobody could see from it.
+    addFields(panel, generate, ["OPENCLI_ACTIONS_REPOSITORY"]);
     // The install controls belong beside the repository they act on, not in a
     // section of their own two screens down.
     addFields(panel, byId["actions-install"],
@@ -3041,7 +3043,69 @@ function githubActionsPanel(commands, note) {
     // disagreeing.
     const bar = el("div", "pq-bar");
     const out = el("pre", "pq-out", "");
-    const button = el("button", "pq-run go", "Generate workflow");
+
+    // One button for the whole sequence.
+    //
+    // Print, then install. They were three buttons pressed in an order nobody
+    // was told, and pressing the wrong one first is how somebody ends up
+    // reading a diff they have already sent, or sending one they have not read.
+    // The steps still exist beside it for doing them singly.
+    const whole = el("button", "pq-run go", "Generate GitHub Action workflow on GitHub");
+    whole.setAttribute("data-risk", "root");
+    whole.title = "Prints the workflow, then opens a pull request adding it to "
+      + "the repository. Needs the approval box below.";
+    whole.addEventListener("click", async (event) => {
+      event.preventDefault();
+      const install = byId["actions-install"];
+      // Checked first, not after printing. Refusing at the end of a sequence
+      // means the reader watched two steps succeed before being told the third
+      // was never going to run.
+      const approved = (inputsFor(install) || {}).OPENCLI_ACTIONS_APPROVE === "yes";
+      out.classList.add("on");
+      if (!install || !approved) {
+        out.textContent = "Tick \"I approve opening a pull request on that "
+          + "repository\" below, then press this again.\n\nNothing was printed "
+          + "and nothing was sent: the sequence ends by writing to your "
+          + "repository, so it asks before it starts rather than after.";
+        return;
+      }
+      whole.disabled = true;
+      const was = whole.textContent;
+      try {
+        for (const [step, command] of [["1 of 2 — printing the workflow", generate],
+                                       ["2 of 2 — installing it", install]]) {
+          if (!command) continue;
+          whole.textContent = step;
+          out.textContent += (out.textContent ? "\n\n" : "") + "── " + step + " ──\n";
+          const response = await fetch("/api/run", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              env: app.env, command: command.id, args: command.ready,
+              inputs: Object.assign(inputsFor(command),
+                { OPENCLI_E2E_SKIP_PHASES: scopeSkippedPhases().join(","),
+                  OPENCLI_ACTIONS_KIND: scopeValue() === "commands"
+                    ? "test-bench" : "opencenter-e2e" }),
+            }),
+          });
+          await streamInto(response, out);
+          // A failed step stops the sequence. Installing on top of a render
+          // that did not happen is how a half-written file reaches somebody
+          // else's repository.
+          if (!response.ok) {
+            out.textContent += "\n\nStopped: that step did not succeed.\n";
+            break;
+          }
+        }
+      } catch (error) {
+        out.textContent += "\n" + String(error);
+      } finally {
+        whole.disabled = false;
+        whole.textContent = was;
+      }
+    });
+    bar.append(whole);
+
+    const button = el("button", "pq-run", "Generate workflow");
     button.setAttribute("data-risk", "safe");
     button.addEventListener("click", runner(generate, button, out));
     bar.append(button);
@@ -3082,6 +3146,11 @@ function githubActionsPanel(commands, note) {
   // A field that says whether a token exists is useful; one that says what it
   // is is a leak with a tidy interface.
   panel.append(el("div", "ga-sec", "Credentials"));
+  // The fields themselves, here rather than beside the repository. Typing a
+  // key and then hunting for the button that saves it is the shape this had.
+  if (generate) {
+    addFields(panel, generate, ["OPENCLI_ACTIONS_SSH_KEY", "OPENCLI_ACTIONS_TOKEN"]);
+  }
   const cred = el("div", "ga-cred");
   const credLine = (label, control) => {
     const span = el("span");
