@@ -3072,8 +3072,16 @@ function githubActionsPanel(commands, note) {
       whole.disabled = true;
       const was = whole.textContent;
       try {
-        for (const [step, command] of [["1 of 2 — printing the workflow", generate],
-                                       ["2 of 2 — installing it", install]]) {
+        // Print, then dry-run against the repository, then install. The middle
+        // step is why the three buttons could go: it is the one that shows the
+        // exact diff without sending it, and a single button that skipped it
+        // would install something nobody had seen.
+        for (const [step, command, extraInputs] of [
+          ["1 of 3 — printing the workflow", generate, null],
+          ["2 of 3 — comparing against the repository, sending nothing", install,
+           { OPENCLI_ACTIONS_APPROVE: "no" }],
+          ["3 of 3 — installing it", install, null],
+        ]) {
           if (!command) continue;
           whole.textContent = step;
           out.textContent += (out.textContent ? "\n\n" : "") + "── " + step + " ──\n";
@@ -3084,7 +3092,8 @@ function githubActionsPanel(commands, note) {
               inputs: Object.assign(inputsFor(command),
                 { OPENCLI_E2E_SKIP_PHASES: scopeSkippedPhases().join(","),
                   OPENCLI_ACTIONS_KIND: scopeValue() === "commands"
-                    ? "test-bench" : "opencenter-e2e" }),
+                    ? "test-bench" : "opencenter-e2e" },
+                extraInputs || {}),
             }),
           });
           await streamInto(response, out);
@@ -3105,28 +3114,12 @@ function githubActionsPanel(commands, note) {
     });
     bar.append(whole);
 
-    const button = el("button", "pq-run", "Generate workflow");
-    button.setAttribute("data-risk", "safe");
-    button.addEventListener("click", runner(generate, button, out));
-    bar.append(button);
-
-    // The two that reach the repository, beside the one that only prints —
-    // in increasing order of consequence, left to right.
-    const install = byId["actions-install"];
-    if (install) {
-      const dry = el("button", "pq-run", "Preview against the repo");
-      dry.title = "Clone it, work out what would change, and send nothing.";
-      dry.addEventListener("click", runner(install, dry, out,
-        () => ({ OPENCLI_ACTIONS_APPROVE: "no" })));
-      bar.append(dry);
-
-      const real = el("button", "pq-run go", "Install into the repo");
-      real.setAttribute("data-risk", "root");
-      real.title = "Push a branch and open a pull request on that repository. "
-        + "Needs the approval box below.";
-      real.addEventListener("click", runner(install, real, out));
-      bar.append(real);
-    }
+    // No separate Generate, Preview and Install buttons.
+    //
+    // They were three presses in an order nobody was told, and the sequence
+    // above does all three — print, compare without sending, then install. The
+    // preview is inside it rather than dropped, because it is the step that
+    // shows the diff before anything reaches the repository.
 
     const copy = el("button", "pq-run", "Copy output");
     copy.addEventListener("click", (event) => {
