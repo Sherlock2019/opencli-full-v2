@@ -2843,6 +2843,11 @@ function githubActionsPanel(commands, note) {
   // so they are collected once rather than duplicated per command.
   const fields = {};
 
+  // Where the Credentials section lands: under the repository field, above the
+  // approvals and the button. Declared here because it is filled in much
+  // further down, and appended at the point it belongs.
+  const credSlot = el("div");
+
   // What is typed here survives, because re-typing a repository URL and a
   // manifest path on every visit is how people stop using a page.
   //
@@ -3025,6 +3030,10 @@ function githubActionsPanel(commands, note) {
     // saves them. They were up here, three screens above their own heading,
     // which left that section reporting on fields nobody could see from it.
     addFields(panel, generate, ["OPENCLI_ACTIONS_REPOSITORY"]);
+    // Credentials go here, directly under the repository they authenticate to.
+    // Built further down where the rest of that section is written; this is
+    // only the place it lands.
+    panel.append(credSlot);
     // The install controls belong beside the repository they act on, not in a
     // section of their own two screens down.
     addFields(panel, byId["actions-install"],
@@ -3138,11 +3147,11 @@ function githubActionsPanel(commands, note) {
   // Presence, never the value — the same rule `bench gitops config` follows.
   // A field that says whether a token exists is useful; one that says what it
   // is is a leak with a tidy interface.
-  panel.append(el("div", "ga-sec", "Credentials"));
-  // The fields themselves, here rather than beside the repository. Typing a
-  // key and then hunting for the button that saves it is the shape this had.
+  // Into credSlot, which sits under the repository field — not appended here,
+  // which is three screens below it.
+  credSlot.append(el("div", "ga-sec", "Credentials"));
   if (generate) {
-    addFields(panel, generate, ["OPENCLI_ACTIONS_SSH_KEY", "OPENCLI_ACTIONS_TOKEN"]);
+    addFields(credSlot, generate, ["OPENCLI_ACTIONS_SSH_KEY", "OPENCLI_ACTIONS_TOKEN"]);
   }
   const cred = el("div", "ga-cred");
   const credLine = (label, control) => {
@@ -3168,8 +3177,8 @@ function githubActionsPanel(commands, note) {
   // and they never were.
   cred.append(credLine("SSH deploy key", fields["OPENCLI_ACTIONS_SSH_KEY"]));
   cred.append(credLine("GitHub token", fields["OPENCLI_ACTIONS_TOKEN"]));
-  panel.append(cred);
-  panel.append(el("p", "ga-note",
+  credSlot.append(cred);
+  credSlot.append(el("p", "ga-note",
     "Either credential installs the workflow. A key pushes the branch and you "
     + "open the request with one click; a token also opens it for you, but only "
     + "if it carries the workflow permission — a plain contents:write token is "
@@ -3221,7 +3230,7 @@ function githubActionsPanel(commands, note) {
   });
   saveBar.append(save);
   saveBar.append(saveState);
-  panel.append(saveBar);
+  credSlot.append(saveBar);
 
   panel.append(el("p", "ga-note",
     "Settings are remembered in this browser. Credentials are not — they stay "
