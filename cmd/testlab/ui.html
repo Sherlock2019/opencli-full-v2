@@ -3633,6 +3633,12 @@ async function setEnvMode(change) {
     });
   } catch (error) { /* the panel redraws from the server below regardless */ }
   await renderEnvMode();
+  // And the credentials, which are the one panel whose whole content depends on
+  // the mode. Redrawing the cards and not this left the fields latched to
+  // whatever was selected when they were last drawn: picking Kind replaced them
+  // with "none needed for kind", and switching back to Real never brought them
+  // back — so a real provider looked like it needed no credentials at all.
+  if (typeof renderCredentials === "function") renderCredentials();
   // Changing the mode drops the sandboxes, so the outcomes shown are no
   // longer about the environment now selected.
   renderTriage();
