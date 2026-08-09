@@ -147,9 +147,15 @@ func (c *console) handleActionsBoard(w http.ResponseWriter, r *http.Request) {
 	config := gitopsupdate.Config{Repository: repository}
 	runs, err := actionsetup.ListRuns(ctx, config, c.redactor, 5)
 	if err != nil {
+		// Reported, not fatal.
+		//
+		// A repository can carry one workflow and not the other — installing
+		// the lifecycle alone is a normal thing to do, and this bench now sends
+		// the kind so that is exactly what happens. Returning here on the
+		// command bench's 404 blanked the lifecycle half as well, so a console
+		// with a perfectly good set of lifecycle runs showed nothing at all and
+		// blamed the token.
 		board.Error = c.redactor.String(err.Error())
-		_ = json.NewEncoder(w).Encode(board)
-		return
 	}
 
 	asked := 0
