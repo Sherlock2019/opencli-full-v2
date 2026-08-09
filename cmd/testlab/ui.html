@@ -1027,6 +1027,15 @@ body[data-runmode="local"][data-localmode="auto"] .btn-run{opacity:.5}
 /* The warning. Yellow, full width, never collapsed. */
 .env-warn{margin-top:12px;padding:11px 13px;border-radius:5px;
   background:rgba(255,203,48,.07);border:1px solid rgba(255,203,48,.35)}
+/* The openrc import, above the boxes it fills. */
+.creds-rc{grid-column:1/-1;padding:10px 12px;border-radius:5px;margin-bottom:6px;
+  background:rgba(90,169,255,.06);border:1px solid rgba(90,169,255,.3)}
+.creds-rc-l{display:block;font-size:11.5px;margin-bottom:7px}
+.creds-rc-d{display:block;font-size:10.5px;color:var(--fg2);line-height:1.45;margin-top:3px}
+.creds-rc input[type=file]{font-size:11px;color:var(--fg2)}
+.creds-rc-said{font-size:10.5px;margin-top:6px;line-height:1.45;color:var(--fg2)}
+.creds-rc-said.ok{color:#50D267}
+.creds-rc-said.warn{color:#FFCB30}
 .env-warn-t{font-size:9.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;
   color:#FFCB30;margin-bottom:6px}
 .env-warn-l{font-size:11px;color:var(--fg,#d4d4d4);margin:0 0 9px;line-height:1.5;max-width:78ch}
@@ -6215,6 +6224,108 @@ async function makeFixture(automatic) {
   }
 }
 
+// parseOpenRC turns an openrc file into the values it sets.
+//
+// Deliberately not a shell interpreter. An openrc is a handful of `export
+// NAME=value` lines, sometimes quoted, and — the one that matters — a password
+// line that reads the terminal instead of carrying a value:
+//
+//     read -sr OS_PASSWORD_INPUT
+//     export OS_PASSWORD=$OS_PASSWORD_INPUT
+//
+// A value that is only a reference to another variable is not a password, and
+// filling the box with "$OS_PASSWORD_INPUT" would look like success and fail at
+// the provider. Those are skipped and reported, so the one field that still
+// needs typing is named.
+function parseOpenRC(text) {
+  const values = {};
+  const deferred = [];
+  for (const raw of String(text || "").split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const match = line.match(/^(?:export\s+)?([A-Z][A-Z0-9_]*)=(.*)$/);
+    if (!match) continue;
+    let value = match[2].trim();
+    // Quotes first, then the comment — not the other way round.
+    //
+    // OS_PROJECT_NAME="dzoan-project"   # the display name
+    //
+    // starts with a quote and does not end with one, so a starts-and-ends test
+    // leaves the quotes on and the value reaches the provider as
+    // "dzoan-project" with them. Taking up to the closing quote handles both,
+    // and an unquoted value still loses its trailing comment.
+    const quoted = value.match(/^(['"])([\s\S]*?)\1/);
+    value = quoted ? quoted[2] : value.split(" #")[0].trim();
+    if (!value) continue;
+    if (/^\$\{?[A-Za-z_]/.test(value)) {
+      deferred.push(match[1]);
+      continue;
+    }
+    values[match[1]] = value;
+  }
+  return { values: values, deferred: deferred };
+}
+
+function openrcImport(fields) {
+  const box = el("div", "creds-rc");
+  const label = el("label", "creds-rc-l");
+  label.append(el("b", null, "Import an openrc file"));
+  label.append(el("span", "creds-rc-d",
+    "The file your provider's dashboard gives you. Every OS_ value in it fills "
+    + "the matching box below. Read here in the browser — nothing is uploaded, "
+    + "and nothing is stored until you press Save."));
+  const input = el("input");
+  input.type = "file";
+  input.accept = ".sh,.rc,text/plain";
+  const said = el("div", "creds-rc-said");
+
+  input.addEventListener("change", async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    let text = "";
+    try {
+      text = await file.text();
+    } catch (error) {
+      said.textContent = "Could not read that file: " + error;
+      return;
+    }
+    const parsed = parseOpenRC(text);
+    const known = new Set(fields.map((f) => f.env));
+    let filled = 0;
+    const unknown = [];
+    for (const [name, value] of Object.entries(parsed.values)) {
+      // data-env, which is what the fields below actually carry. A selector
+      // that matches nothing fills nothing and says "0 fields" — true, and
+      // useless.
+      const control = document.querySelector(
+        '#creds [data-env="' + name + '"]');
+      if (!control || !known.has(name)) {
+        if (name.startsWith("OS_")) unknown.push(name);
+        continue;
+      }
+      control.value = value;
+      // The same event typing raises, so whatever tracks "changed" sees it.
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+      filled += 1;
+    }
+    const parts = [filled + " field(s) filled from " + file.name];
+    if (parsed.deferred.length) {
+      parts.push(parsed.deferred.join(", ") + " is read from the terminal by "
+        + "that file rather than set in it — type it below");
+    }
+    if (unknown.length) {
+      parts.push("not used by this bench: " + unknown.join(", "));
+    }
+    said.textContent = parts.join(". ") + ".";
+    said.className = "creds-rc-said" + (filled ? " ok" : " warn");
+  });
+
+  box.append(label);
+  box.append(input);
+  box.append(said);
+  return box;
+}
+
 function renderCredentials() {
   const grid = clear($("creds"));
   const saved = app.data.saved || {};
@@ -6269,6 +6380,20 @@ function renderCredentials() {
       "already running as you.");
     grid.append(note);
     return;
+  }
+
+  // The file the provider already gave you, instead of nineteen boxes.
+  //
+  // Everybody with an OpenStack account has an openrc — it is what the
+  // dashboard hands out — and every value in it is one of these fields under
+  // exactly this name. Retyping them is transcription, and transcription is
+  // where a wrong region or a truncated project id comes from.
+  //
+  // Read in the browser and never uploaded: the file goes into the same boxes
+  // a person would have typed into, and nothing is stored until Save is
+  // pressed, which is the existing path.
+  if ((app.data.credentials || []).some((f) => f.env.startsWith("OS_"))) {
+    grid.append(openrcImport(fields));
   }
 
   for (const field of fields) {
