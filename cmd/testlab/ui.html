@@ -6332,6 +6332,15 @@ function openrcImport(fields) {
   return box;
 }
 
+// Credentials that are not the provider's.
+//
+// Where a passing build gets promoted, and how secrets are encrypted. They are
+// the same wherever the work runs, and listing them beside OS_PASSWORD makes a
+// GitOps token look like something OpenStack asked for.
+function isSharedCredential(env) {
+  return /^OPENCLI_GIT_/.test(env) || /^SOPS_/.test(env);
+}
+
 function renderCredentials() {
   const grid = clear($("creds"));
   const saved = app.data.saved || {};
@@ -6398,7 +6407,10 @@ function renderCredentials() {
   // Read in the browser and never uploaded: the file goes into the same boxes
   // a person would have typed into, and nothing is stored until Save is
   // pressed, which is the existing path.
-  if ((app.data.credentials || []).some((f) => f.env.startsWith("OS_"))) {
+  // Only where an openrc means something. The guard read every credential the
+  // bench knows rather than this environment's, so vCenter and bare metal were
+  // offered an OpenStack file they have no field to put anywhere.
+  if (fields.some((f) => f.env.startsWith("OS_"))) {
     grid.append(openrcImport(fields));
   }
 
@@ -6447,8 +6459,24 @@ function renderCredentials() {
   const byEnv = new Map(fields.map((f) => [f.env, f]));
   const simple = PRIMARY.some(([env]) => byEnv.has(env));
 
+  // VMware, bare metal and Kind keep a plain grid — their field shapes differ
+  // and an ordering for them would be a guess. They still get the split, so a
+  // GitOps token is not presented as something vCenter wants.
   if (!simple) {
-    for (const field of fields) grid.append(drawField(field));
+    for (const field of fields) {
+      if (!isSharedCredential(field.env)) grid.append(drawField(field));
+    }
+    const shared = fields.filter((f) => isSharedCredential(f.env));
+    if (shared.length) {
+      const more = el("details", "creds-more");
+      more.append(el("summary", null, "GitOps and secrets — " + shared.length
+        + " field(s). Not provider credentials: where a passing build is "
+        + "promoted, and how secrets are encrypted. The same wherever you run."));
+      const inner = el("div", "creds-more-grid");
+      for (const field of shared) inner.append(drawField(field));
+      more.append(inner);
+      grid.append(more);
+    }
     return;
   }
 
@@ -6495,19 +6523,39 @@ function renderCredentials() {
   pick.addEventListener("change", applyAuth);
   applyAuth();
 
-  // Everything else, folded. Still rendered, because Save reads every input on
-  // the page — a field hidden by not existing is a field silently cleared.
+  // The rest, split by what they are actually for.
+  //
+  // A field with no environments listed applies everywhere, and that is how
+  // OPENCLI_GIT_* and SOPS_* ended up under OpenStack looking like provider
+  // credentials. They are not: one is where a passing build gets promoted, the
+  // other is how secrets are encrypted, and neither has anything to do with
+  // authenticating to a cloud. Under one heading called "everything else" they
+  // read as more of the same form.
+  //
+  // Still rendered, both of them. Save reads every input on the page, so a
+  // field hidden by not existing is a field silently cleared on the next save.
+  // By what they are, not by whether they declare environments. They all
+  // declare every environment — which is why splitting on that put GitOps and
+  // SOPS back in with the provider, and the check said so.
   const rest = fields.filter((f) => !drawn.has(f.env));
-  if (rest.length) {
+  const provider = rest.filter((f) => !isSharedCredential(f.env));
+  const shared = rest.filter((f) => isSharedCredential(f.env));
+
+  const addFold = (items, summary) => {
+    if (!items.length) return;
     const more = el("details", "creds-more");
-    more.append(el("summary", null,
-      "Everything else — " + rest.length + " field(s), all with defaults or "
-      + "belonging to GitOps and SOPS rather than the provider"));
+    more.append(el("summary", null, summary(items.length)));
     const inner = el("div", "creds-more-grid");
-    for (const field of rest) inner.append(drawField(field));
+    for (const field of items) inner.append(drawField(field));
     more.append(inner);
     grid.append(more);
-  }
+  };
+
+  addFold(provider, (n) => "More " + (environment() ? environment().name : "provider")
+    + " settings — " + n + " field(s), all with sensible defaults");
+  addFold(shared, (n) => "GitOps and secrets — " + n + " field(s). Not provider "
+    + "credentials: where a passing build is promoted, and how secrets are "
+    + "encrypted. The same wherever you run.");
 }
 
 function collectCredentials() {
