@@ -1793,7 +1793,7 @@ tr.colhead th.h-city{color:var(--c)}
           <label class="runmode-opt" data-mode="github">
             <input type="radio" name="runmode" value="github">
             <span class="runmode-ot">
-              <span class="runmode-on">GitHub Actions — full test</span>
+              <span class="runmode-on">Run By GitHub Actions</span>
               <span class="runmode-od">On GitHub's machines, on every commit to
                 the openCenter CLI repository. One action, two modes:
                 <code>mode: commands</code> for the tables and
@@ -1807,7 +1807,7 @@ tr.colhead th.h-city{color:var(--c)}
           <label class="runmode-opt on" data-mode="local">
             <input type="radio" name="runmode" value="local" checked>
             <span class="runmode-ot">
-              <span class="runmode-on">Local test — on this machine</span>
+              <span class="runmode-on">Run Local Direct Test</span>
               <span class="runmode-od">The binaries in <code>./bin</code> do the
                 work here, against the environment chosen below. Nothing leaves
                 this machine and no repository is touched.
@@ -1860,7 +1860,7 @@ tr.colhead th.h-city{color:var(--c)}
             <label class="runmode-opt on" data-scope="commands">
               <input type="radio" name="runscope" value="commands" checked>
               <span class="runmode-ot">
-                <span class="runmode-on">Full set CLI commands</span>
+                <span class="runmode-on">All CLI commands</span>
                 <span class="runmode-od">Every command the CLI advertises, on
                   every environment, checked against what the documentation
                   promises. Answers "does each command do what it says".</span>
@@ -1869,7 +1869,7 @@ tr.colhead th.h-city{color:var(--c)}
             <label class="runmode-opt" data-scope="lifecycle">
               <input type="radio" name="runscope" value="lifecycle">
               <span class="runmode-ot">
-                <span class="runmode-on">E2E lifecycle stages</span>
+                <span class="runmode-on">End 2 end lifecycle commands</span>
                 <span class="runmode-od">The twenty-one phases end to end.
                   Answers "can this build create, run and remove a
                   platform".</span>
@@ -1878,7 +1878,7 @@ tr.colhead th.h-city{color:var(--c)}
             <label class="runmode-opt" data-scope="custom">
               <input type="radio" name="runscope" value="custom">
               <span class="runmode-ot">
-                <span class="runmode-on">E2E lifecycle stages — chosen</span>
+                <span class="runmode-on">Custom Stage Commands</span>
                 <span class="runmode-od">The same run with stages left out. For
                   retesting one part of a lifecycle you already understand, not
                   for judging a build.</span>
