@@ -18,14 +18,30 @@ func TestBothWorkflowsCallOneAction(t *testing.T) {
 	commands := string(Workflow(Options{Kind: KindTestBench}))
 	lifecycle := string(Workflow(Options{Kind: KindE2E}))
 
-	const action = "Sherlock2019/fullopenclitestbench@"
+	// The same action, whatever it is called — not one particular name.
+	//
+	// This asserted the literal Sherlock2019/fullopenclitestbench@, which made it
+	// a test of where the bench is published rather than of the thing it is for.
+	// The bench is now carried inside the repository being tested, because a
+	// private repository's action cannot be fetched by another repo at all; the
+	// requirement — one action, two modes — is unchanged and is what this checks.
+	const action = DefaultAction
+	if action == "" {
+		t.Fatal("there is no default action to call")
+	}
 	for name, rendered := range map[string]string{
 		"command bench": commands,
 		"lifecycle":     lifecycle,
 	} {
-		if !strings.Contains(rendered, action) {
+		if !strings.Contains(rendered, "uses: "+action) {
 			t.Errorf("the %s workflow does not call %s:\n%s", name, action, rendered)
 		}
+	}
+
+	// And the two agree, which is the actual claim.
+	if DefaultAction != DefaultE2EAction {
+		t.Errorf("the two workflows call different actions: %q and %q",
+			DefaultAction, DefaultE2EAction)
 	}
 
 	// And neither still reaches for the other repository.

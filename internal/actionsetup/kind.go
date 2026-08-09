@@ -195,7 +195,8 @@ type E2EOptions struct {
 // A ref rather than a bare repository, so a caller can pin: `@v1` tests the
 // bench version it asked for, where `@main` lets a change here move a verdict
 // in somebody else's repository with no commit of theirs.
-const DefaultE2EAction = "Sherlock2019/fullopenclitestbench@main"
+// The same path the command bench uses — see DefaultAction.
+const DefaultE2EAction = "./.github/actions/opencenter-bench"
 
 // action is the published action to call.
 func (e E2EOptions) action() string {

@@ -54,7 +54,18 @@ const WorkflowPath = ".github/workflows/test-bench.yml"
 // Everything before the mode is shared — stage the bench, build it, resolve and
 // check out the CLI, build that with its own toolchain — which is why this was
 // written as one composite action in the first place.
-const DefaultAction = "Sherlock2019/fullopenclitestbench@main"
+// The bench carried in the repository, not fetched from another one.
+//
+// GitHub runs workflows on its own machines and fetches whatever uses:
+// names. A private repository cannot be fetched by another repo at all —
+// every run died at "Unable to resolve action" before it started — and
+// making it public is a decision about an account this bench does not own.
+//
+// A path costs nothing to resolve and works for a private repository, a
+// fork, and an air-gapped mirror. The install copies the bench in beside
+// the workflow; without that copy the path resolves to nothing, which is
+// the one failure this trades for.
+const DefaultAction = "./.github/actions/opencenter-bench"
 
 // Gate is the environment variable that permits writing to a remote repository.
 //
