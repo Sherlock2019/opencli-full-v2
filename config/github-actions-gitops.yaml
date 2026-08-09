@@ -314,6 +314,71 @@ stage:
           exec "${OPENCLI_BENCH_ROOT}/bin/bench" actions preview
         fi
         exec "${OPENCLI_BENCH_ROOT}/bin/bench" actions install --approve
+    # Merging without a token.
+    #
+    # A pull request is merged when its commits reach the base branch, however
+    # they get there. Pushing the setup branch onto the default branch does
+    # exactly that over SSH, and GitHub closes the request as merged by itself.
+    # The API route would need Contents: write; the key that pushed the branch
+    # already has everything this needs.
+    - id: actions-merge
+      task: github-actions-gitops
+      short: 2b · Merge the setup pull request
+      shell: true
+      plain: >-
+        Put the workflow on the default branch by pushing the setup branch onto
+        it. GitHub then closes the pull request as merged. Uses the same SSH key
+        that pushed the branch — no token, no workflow scope.
+      metaphor: Sign the work order that was left on the desk.
+      inputs:
+        - env: OPENCLI_ACTIONS_KIND
+          label: Which workflow
+        - env: OPENCLI_ACTIONS_MERGE_APPROVE
+          label: I approve merging it into the default branch
+          kind: select
+          default: "no"
+          options: ["no", "yes"]
+        - env: OPENCLI_ACTIONS_REPOSITORY
+          label: Your GitHub repository
+      run: |
+        set -eu
+        if [ "${OPENCLI_ACTIONS_MERGE_APPROVE:-no}" != yes ]; then
+          echo "REFUSED — tick \"I approve merging it into the default branch\"."
+          echo
+          echo "This one writes to the branch everybody else works from, which is"
+          echo "why it asks separately from the box that opens the request."
+          exit 4
+        fi
+        repo="${OPENCLI_ACTIONS_REPOSITORY:-}"
+        if [ -z "$repo" ]; then
+          echo "No repository set."; exit 4
+        fi
+        case "${OPENCLI_ACTIONS_KIND:-test-bench}" in
+          opencenter-e2e) branch=automation/opencenter-e2e-setup ;;
+          *)              branch=automation/test-bench-setup ;;
+        esac
+
+        work="$(mktemp -d)"
+        trap 'rm -rf "$work"' EXIT
+        git clone --quiet "$repo" "$work"
+        cd "$work"
+        base="$(git symbolic-ref --short HEAD)"
+
+        if ! git rev-parse --verify --quiet "origin/${branch}" >/dev/null; then
+          echo "No ${branch} on the remote — nothing to merge."
+          echo "Either it is already merged, or the install found the workflow"
+          echo "identical and opened no request. Both mean the file is there."
+          exit 0
+        fi
+
+        # Fast-forward only. A merge commit here would mean the branch had
+        # diverged from the base, and quietly resolving that is not this
+        # button's business.
+        echo "merging ${branch} into ${base}"
+        git push origin "origin/${branch}:refs/heads/${base}"
+        echo
+        echo "pushed. GitHub closes the pull request as merged once it sees the"
+        echo "commits on ${base}."
     - id: actions-trigger
       task: github-actions-gitops
       short: 3 · Run a GitHub Actions test

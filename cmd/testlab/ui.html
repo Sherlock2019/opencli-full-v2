@@ -3069,13 +3069,27 @@ function githubActionsPanel(commands, note) {
       // Checked first, not after printing. Refusing at the end of a sequence
       // means the reader watched two steps succeed before being told the third
       // was never going to run.
-      const approved = (inputsFor(install) || {}).OPENCLI_ACTIONS_APPROVE === "yes";
+      // All three, before the first step. The sequence opens a request, merges
+      // it, and starts a run; refusing at step four means watching three
+      // succeed before being told the fourth was never going to.
+      const missing = [];
+      const asks = [
+        [install, "OPENCLI_ACTIONS_APPROVE", "I approve opening a pull request"],
+        [byId["actions-merge"], "OPENCLI_ACTIONS_MERGE_APPROVE",
+         "I approve merging it into the default branch"],
+        [byId["actions-trigger"], "OPENCLI_ACTIONS_TRIGGER_APPROVE",
+         "I approve pushing an empty commit"],
+      ];
+      for (const [command, env, label] of asks) {
+        if (!command || (inputsFor(command) || {})[env] !== "yes") missing.push(label);
+      }
       out.classList.add("on");
-      if (!install || !approved) {
-        out.textContent = "Tick \"I approve opening a pull request on that "
-          + "repository\" below, then press this again.\n\nNothing was printed "
-          + "and nothing was sent: the sequence ends by writing to your "
-          + "repository, so it asks before it starts rather than after.";
+      if (missing.length) {
+        out.textContent = "Tick these below, then press this again:\n\n  "
+          + missing.join("\n  ")
+          + "\n\nNothing was printed and nothing was sent. The sequence writes to "
+          + "your repository and to its default branch, so it asks before it "
+          + "starts rather than three steps in.";
         return;
       }
       whole.disabled = true;
@@ -3086,10 +3100,15 @@ function githubActionsPanel(commands, note) {
         // exact diff without sending it, and a single button that skipped it
         // would install something nobody had seen.
         for (const [step, command, extraInputs] of [
-          ["1 of 3 — printing the workflow", generate, null],
-          ["2 of 3 — comparing against the repository, sending nothing", install,
+          ["1 of 5 — printing the workflow", generate, null],
+          ["2 of 5 — comparing against the repository, sending nothing", install,
            { OPENCLI_ACTIONS_APPROVE: "no" }],
-          ["3 of 3 — installing it", install, null],
+          ["3 of 5 — installing it", install, null],
+          // Over SSH, not the API: pushing the setup branch onto the default
+          // one is what merging a pull request means, and GitHub closes the
+          // request itself once the commits are there.
+          ["4 of 5 — merging it onto the default branch", byId["actions-merge"], null],
+          ["5 of 5 — starting the run", byId["actions-trigger"], null],
         ]) {
           if (!command) continue;
           whole.textContent = step;
