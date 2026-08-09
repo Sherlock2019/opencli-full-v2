@@ -2329,6 +2329,38 @@ function renderBuildIdentity() {
 // named beside it. The repository is a field rather than a link because a fork
 // is the ordinary case — you test a change before it is merged, and it is not
 // in the main repository yet.
+// The repositories this browser has been pointed at, newest first.
+//
+// In localStorage rather than on the server: it is a convenience for whoever is
+// sitting here, not a setting of the bench, and a list of repository URLs is
+// not a credential. Capped, because a picker with forty entries is a list
+// nobody reads.
+const REPOS_KEY = "opencli.repos";
+const REPOS_KEPT = 8;
+
+function rememberedRepos() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(REPOS_KEY) || "[]");
+    return Array.isArray(stored) ? stored.filter((u) => typeof u === "string") : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function rememberRepo(url) {
+  const clean = String(url || "").trim();
+  // A URL, not a fragment. "git@" on its own is what a half-typed field holds,
+  // and remembering it puts rubbish in the list for good.
+  if (clean.length < 8 || !/[:/]/.test(clean)) return;
+  const kept = [clean].concat(rememberedRepos().filter((u) => u !== clean))
+    .slice(0, REPOS_KEPT);
+  try {
+    localStorage.setItem(REPOS_KEY, JSON.stringify(kept));
+  } catch (error) {
+    // A browser refusing storage still gets a working field.
+  }
+}
+
 function sourceInstallControls(source) {
   const controls = el("div", "source-actions");
 
@@ -2338,6 +2370,28 @@ function sourceInstallControls(source) {
   repo.placeholder = SOURCE_DEFAULT_REPO;
   repo.value = source.repository || SOURCE_DEFAULT_REPO;
   repo.title = "https://…, ssh://…, git://… or user@host:path";
+
+  // The repositories already used, offered back.
+  //
+  // Testing a fork means typing a URL that differs from the last one by a few
+  // characters, and getting it wrong produces a clone failure rather than an
+  // obvious mistake. A datalist rather than a select: the list is a shortcut,
+  // and a repository that has never been used here still has to be typeable.
+  // The one in use counts as used, so the list is never empty on a machine
+  // that has been testing a fork all along.
+  rememberRepo(repo.value);
+  const seen = el("datalist");
+  seen.id = "src-repos";
+  repo.setAttribute("list", "src-repos");
+  for (const url of rememberedRepos()) {
+    const option = el("option");
+    option.value = url;
+    seen.append(option);
+  }
+  controls.append(seen);
+  // Remembered when it is used, not while it is typed — a half-typed URL is
+  // not a repository anybody chose.
+  repo.addEventListener("change", () => rememberRepo(repo.value));
 
   const branch = el("select", "src-branch");
   branch.setAttribute("aria-label", "Branch to clone and build");
