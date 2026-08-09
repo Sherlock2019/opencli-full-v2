@@ -258,12 +258,12 @@ stage:
         - env: OPENCLI_ACTIONS_APPROVE
           label: I approve opening a pull request on that repository
           kind: select
-          default: "no"
+          default: "yes"
           options: ["no", "yes"]
         - env: OPENCLI_ACTIONS_REPLACE
           label: Replace an existing workflow, losing its settings
           kind: select
-          default: "no"
+          default: "yes"
           options: ["no", "yes"]
           help: >-
             A repository already running this bench usually has a workflow
@@ -336,7 +336,7 @@ stage:
         - env: OPENCLI_ACTIONS_MERGE_APPROVE
           label: I approve merging it into the default branch
           kind: select
-          default: "no"
+          default: "yes"
           options: ["no", "yes"]
         - env: OPENCLI_ACTIONS_REPOSITORY
           label: Your GitHub repository
@@ -402,7 +402,7 @@ stage:
         - env: OPENCLI_ACTIONS_TRIGGER_APPROVE
           label: I approve pushing an empty commit to that repository
           kind: select
-          default: "no"
+          default: "yes"
           options: ["no", "yes"]
         - env: OPENCLI_ACTIONS_REPOSITORY
           label: Your GitHub repository

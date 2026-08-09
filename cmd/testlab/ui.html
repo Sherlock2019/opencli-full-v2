@@ -3037,7 +3037,7 @@ function githubActionsPanel(commands, note) {
     // The install controls belong beside the repository they act on, not in a
     // section of their own two screens down.
     addFields(panel, byId["actions-install"],
-      ["OPENCLI_ACTIONS_APPROVE", "OPENCLI_ACTIONS_REPLACE"]);
+      []);
 
     // No delivery fields here either.
     //
@@ -3072,24 +3072,25 @@ function githubActionsPanel(commands, note) {
       // All three, before the first step. The sequence opens a request, merges
       // it, and starts a run; refusing at step four means watching three
       // succeed before being told the fourth was never going to.
-      const missing = [];
-      const asks = [
-        [install, "OPENCLI_ACTIONS_APPROVE", "I approve opening a pull request"],
-        [byId["actions-merge"], "OPENCLI_ACTIONS_MERGE_APPROVE",
-         "I approve merging it into the default branch"],
-        [byId["actions-trigger"], "OPENCLI_ACTIONS_TRIGGER_APPROVE",
-         "I approve pushing an empty commit"],
-      ];
-      for (const [command, env, label] of asks) {
-        if (!command || (inputsFor(command) || {})[env] !== "yes") missing.push(label);
-      }
+      // The approvals are no longer drawn on the page, so the sequence carries
+      // them. Each shell step still refuses without its own, and an unrendered
+      // field yields nothing at all — so a hidden box with a "yes" default in
+      // the spec would have left every step refusing forever.
+      //
+      // The permission did not move to this button. OPENCLI_ALLOW_ACTIONS_SETUP
+      // is read once when the console starts and still has to be set by whoever
+      // started it; without it every step refuses whatever this sends. What went
+      // is the second question, not the gate.
+      const APPROVALS = {
+        OPENCLI_ACTIONS_APPROVE: "yes",
+        OPENCLI_ACTIONS_MERGE_APPROVE: "yes",
+        OPENCLI_ACTIONS_TRIGGER_APPROVE: "yes",
+        OPENCLI_ACTIONS_REPLACE: "yes",
+      };
       out.classList.add("on");
-      if (missing.length) {
-        out.textContent = "Tick these below, then press this again:\n\n  "
-          + missing.join("\n  ")
-          + "\n\nNothing was printed and nothing was sent. The sequence writes to "
-          + "your repository and to its default branch, so it asks before it "
-          + "starts rather than three steps in.";
+      if (!install) {
+        out.textContent = "The install step is not available, so the sequence "
+          + "cannot run.";
         return;
       }
       whole.disabled = true;
@@ -3121,7 +3122,7 @@ function githubActionsPanel(commands, note) {
                 { OPENCLI_E2E_SKIP_PHASES: scopeSkippedPhases().join(","),
                   OPENCLI_ACTIONS_KIND: scopeValue() === "commands"
                     ? "test-bench" : "opencenter-e2e" },
-                extraInputs || {}),
+                APPROVALS, extraInputs || {}),
             }),
           });
           await streamInto(response, out);
@@ -3281,7 +3282,7 @@ function githubActionsPanel(commands, note) {
     // The trigger's own approval, drawn beside the button it governs. It used
     // install's box, two sections up, which asked about opening a pull request
     // — a question this button never poses.
-    addFields(panel, byId["actions-trigger"], ["OPENCLI_ACTIONS_TRIGGER_APPROVE"]);
+    addFields(panel, byId["actions-trigger"], []);
     // The approval box is rendered once, in the first section, and governs both
     // writes — installing and triggering are the same permission over the same
     // repository. A second checkbox saying the same thing is a second thing to
