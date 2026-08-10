@@ -269,9 +269,30 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source="$(cd "${{ github.action_path }}" && pwd -P)"
         destination="${{ github.workspace }}/.opencenter-test-bench"
         mkdir -p "${destination}"
-        cp -a "${{ github.action_path }}/." "${destination}/"
+
+        # tar rather than cp, so the staging directory can be left out of what
+        # is being staged.
+        #
+        # When the action is `uses: ./` from the repository that publishes it —
+        # which is exactly how this repository tests its own action —
+        # github.action_path and github.workspace are the same directory. The
+        # destination is therefore inside the source, and
+        #
+        #     cp -a "${source}/." "${destination}/"
+        #
+        # fails with "cannot copy a directory into itself". Correctly: it would
+        # otherwise recurse.
+        #
+        # This broke every self-referential run of this action from the moment
+        # the repository's own workflow started calling `uses: ./`. It failed on
+        # the first step of the first job, every single time, and went unnoticed
+        # because nobody watched a run — the same class of mistake as the drift
+        # that made the workflow call the action in the first place.
+        tar -cf - -C "${source}" --exclude='./.opencenter-test-bench' . \
+          | tar -xf - -C "${destination}"
 
         # Fail here, naming the cause, rather than three steps later on a
         # missing go.mod.
