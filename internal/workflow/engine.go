@@ -32,6 +32,14 @@ type Options struct {
 	// the report so a result can be traced back to a commit.
 	Source string
 
+	// Environment is the far end Modules 1 to 28 run against: local, sim, flex
+	// or kind. Empty means DefaultEnvironment. Module 29 is unaffected — it
+	// builds its own world from LiveProviders.
+	//
+	// A mutating environment here needs the same approval Module 29 does, for
+	// the same reason: it creates things that outlive a command.
+	Environment string
+
 	// Live turns Module 29 on. It needs both the safety agreement and the
 	// mutation gate; neither alone is enough.
 	Live bool
@@ -80,7 +88,11 @@ type Run struct {
 	Finished time.Time `json:"finished,omitempty"`
 	Millis   int64     `json:"millis"`
 
-	Binary        string   `json:"binary"`
+	Binary string `json:"binary"`
+	// Environment is the far end Modules 1 to 28 actually ran against. Recorded
+	// because a report that does not say where a question was asked cannot be
+	// compared with another one.
+	Environment   string   `json:"environment"`
 	Version       string   `json:"version"`
 	Source        string   `json:"source,omitempty"`
 	SourceBranch  string   `json:"source_branch,omitempty"`
@@ -142,6 +154,9 @@ func New(loaded *spec.Spec, plan *Plan, options Options, emit func(Event)) *Engi
 	}
 	if options.DataDir == "" {
 		options.DataDir = filepath.Join(options.Root, "artifacts")
+	}
+	if options.Environment == "" {
+		options.Environment = DefaultEnvironment
 	}
 	return &Engine{
 		spec:      loaded,
@@ -250,6 +265,7 @@ func (e *Engine) prepare() error {
 		State:         RunNotStarted,
 		Started:       time.Now(),
 		Binary:        e.options.Binary,
+		Environment:   e.options.Environment,
 		Source:        e.options.Source,
 		Host:          hostDescription(),
 		Platform:      runtime.GOOS + "/" + runtime.GOARCH,
@@ -327,6 +343,28 @@ func (e *Engine) runPreflight(ctx context.Context) error {
 	// The binary itself is required no matter what.
 	required["opencenter"] = true
 
+	// Whatever the primary environment needs is required too. This was missing
+	// while the environment was hardcoded to the simulator and nothing could
+	// vary; now that a run can be pointed at Kind or FLEX, a missing kubectl
+	// has to stop it in Phase 0 rather than twenty-eight modules later.
+	primary, ok := e.spec.Environment(e.options.Environment)
+	if !ok {
+		return fmt.Errorf("unknown environment %q; config/environments.yaml defines no such id",
+			e.options.Environment)
+	}
+	for _, id := range primary.Requires {
+		required[id] = true
+	}
+
+	// A mutating primary environment is a real deployment, so it needs the same
+	// approval Module 29 does. Downgrading to the simulator instead would be
+	// the exact failure this wiring exists to remove: a run that answered every
+	// question somewhere the operator did not choose, and said nothing.
+	if primary.Mutating && !e.options.Live {
+		return fmt.Errorf("environment %q creates real resources, so it needs the live infrastructure agreement and %s=1",
+			primary.Name, runner.MutateGate)
+	}
+
 	var missing []string
 	for _, result := range report.Results {
 		if required[result.ID] && result.Status != preflight.StatusPresent {
@@ -374,15 +412,18 @@ func (e *Engine) checkLiveApproval() error {
 
 // openPrimaryLab builds the world Modules 1 to 28 run in.
 //
-// The simulated OpenStack is the far end throughout, which is what makes
+// The simulated OpenStack is the default far end, which is what makes
 // authentication, API communication and retries answerable in a run that costs
-// nothing. Module 29 gets its own world.
+// nothing. It is no longer the only one: a caller that asks for Kind or FLEX
+// gets it, having passed the approval runPreflight insists on. Module 29 still
+// gets its own world regardless.
 func (e *Engine) openPrimaryLab(ctx context.Context) error {
 	lab, err := runner.NewLab(e.spec, runner.LabOptions{
 		Root:        e.options.Root,
 		Binary:      e.options.Binary,
-		Environment: "sim",
+		Environment: e.options.Environment,
 		SandboxRoot: e.run.Root,
+		Mutate:      e.options.Live,
 		Credentials: e.options.Credentials,
 		Redactor:    e.redactor,
 		Registry:    e.resources,
@@ -505,7 +546,7 @@ func (e *Engine) selectChecks(module Module) []checks.Check {
 	for _, id := range module.CheckIDs {
 		wanted[id] = true
 	}
-	environment := "sim"
+	environment := e.options.Environment
 	if module.Live {
 		environment = e.liveEnvironment()
 	}
@@ -650,10 +691,56 @@ func (e *Engine) verifyGone(ctx context.Context, resource registry.Resource) (re
 	if err != nil {
 		return registry.StatusNotFound, "could not ask: " + firstLine(string(output))
 	}
-	if strings.Contains(string(output), resource.Name) {
+	if listsResource(string(output), resource.Name) {
 		return registry.StatusFailed, resource.Name + " is still listed by the provider"
 	}
 	return registry.StatusDeleted, "the provider no longer lists it"
+}
+
+// listsResource reports whether the provider's output names this resource, as
+// a whole name rather than as a substring of a longer one.
+//
+// strings.Contains was wrong in both directions and the run had no way to tell.
+// A cluster called "test" was reported as surviving cleanup whenever the output
+// happened to mention "test-cluster", "latest" or a path with "test" in it — a
+// failed teardown on a run that had torn down cleanly. The opposite case is the
+// one that matters more: this is the only place the bench claims proof rather
+// than an exit code, so a match that cannot be trusted makes the claim empty.
+//
+// A name character is a letter, a digit, '-' or '_'. A dot is deliberately not
+// one, so a server called "web" is still found in "web.example.com": between
+// missing a resource that survived and flagging one that did not, only the
+// first leaks infrastructure while reporting success.
+func listsResource(output, name string) bool {
+	if name == "" {
+		return false
+	}
+	for offset := 0; ; {
+		index := strings.Index(output[offset:], name)
+		if index < 0 {
+			return false
+		}
+		start := offset + index
+		end := start + len(name)
+		if !isNameByte(output, start-1) && !isNameByte(output, end) {
+			return true
+		}
+		offset = start + 1
+	}
+}
+
+// isNameByte reports whether the byte at index continues a resource name. An
+// index outside the string is a boundary, which is what an unmatched edge
+// should be.
+func isNameByte(s string, index int) bool {
+	if index < 0 || index >= len(s) {
+		return false
+	}
+	c := s[index]
+	return c == '-' || c == '_' ||
+		(c >= '0' && c <= '9') ||
+		(c >= 'a' && c <= 'z') ||
+		(c >= 'A' && c <= 'Z')
 }
 
 func (e *Engine) attachCleanupAssertion(result *ModuleResult, assertion checks.Assertion) {

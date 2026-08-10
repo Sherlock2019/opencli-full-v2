@@ -9,8 +9,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-BIN="${1:-${OPENCLI_BIN:-/home/dzoan/opencli-benchmark/openCenter-cli/bin/opencenter}}"
-[[ -x "$BIN" ]] || { echo "no binary at $BIN" >&2; exit 1; }
+# This measurement is also a Go test now — TestEveryCatalogueCommandIsInvoked in
+# internal/checks — which runs in CI and needs no binary, because it reads the
+# catalogue and the checks' own source. This script stays for the richer answer:
+# it walks the live binary rather than config/commands.json, so it also finds
+# commands the catalogue has not caught up with.
+. "$(dirname "$0")/lib/opencli-paths.sh"
+BIN="$(resolve_opencli_bin "${1:-}")" || exit 1
 
 WORK="$(mktemp -d /tmp/gap-XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT

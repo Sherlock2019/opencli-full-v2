@@ -22,6 +22,8 @@ func commandFull(ctx context.Context, root string, loaded *spec.Spec, args []str
 	flags := flag.NewFlagSet("run full", flag.ContinueOnError)
 	source := flags.String("source", "", "the openCenter CLI checkout the binary came from")
 	binary := flags.String("bin", "", "the opencenter binary to test")
+	environment := flags.String("environment", "",
+		"far end for Modules 1-28: emulated (default), local, kind or real. Falls back to "+workflow.EnvModeVar)
 	providers := flags.String("provider", "kind", "disposable environments for Module 29: kind, flex, or both")
 	approveLive := flags.Bool("approve-live", false, "allow Module 29 to create real infrastructure")
 	approveCleanup := flags.Bool("approve-cleanup", false, "allow automatic cleanup afterwards")
@@ -44,6 +46,18 @@ func commandFull(ctx context.Context, root string, loaded *spec.Spec, args []str
 		path = located
 	}
 
+	// The flag wins; an unset flag falls back to OPENCLI_ENV_MODE, which is how
+	// CI and the console pass it. Resolved before anything is built so an
+	// unrecognised value costs nothing and names itself, rather than quietly
+	// selecting the simulator and reporting a verdict about the wrong far end.
+	resolved, err := workflow.ResolveEnvironment(*environment)
+	if *environment == "" {
+		resolved, err = workflow.EnvironmentFromEnv()
+	}
+	if err != nil {
+		return err
+	}
+
 	plan, err := workflow.LoadPlan(loaded, root)
 	if err != nil {
 		return err
@@ -64,12 +78,25 @@ func commandFull(ctx context.Context, root string, loaded *spec.Spec, args []str
 			"note: --approve-live also needs --approve-cleanup and --confirm-disposable; Module 29 stays locked")
 	}
 
+	// Module 29's providers are resolved only when Module 29 is going to run.
+	// Rejecting `--provider openstack` on a run that never reaches a live
+	// module would fail a job over a value nothing was going to read — which is
+	// the same disrespect for the operator's time as ignoring one they meant.
+	liveProviders := split(*providers)
+	if live {
+		liveProviders, err = resolveLiveProviders(liveProviders)
+		if err != nil {
+			return err
+		}
+	}
+
 	options := workflow.Options{
 		Root:                  root,
 		Binary:                path,
 		Source:                *source,
+		Environment:           resolved,
 		Live:                  live,
-		LiveProviders:         split(*providers),
+		LiveProviders:         liveProviders,
 		Agreed:                agreed,
 		Credentials:           credentialsFromAllMethods(loaded),
 		StopOnBlockingFailure: !*carryOn,
@@ -116,6 +143,41 @@ func commandFull(ctx context.Context, root string, loaded *spec.Spec, args []str
 			run.Failed, run.Blocked+run.Skipped+run.NotRun)
 	}
 	return nil
+}
+
+// resolveLiveProviders turns what was asked for into environments Module 29 can
+// actually build.
+//
+// The two vocabularies had drifted apart without anyone noticing, because the
+// mismatch was absorbed silently: liveEnvironment() scanned for "kind" or
+// "flex", found neither in "openstack", and returned "kind". So a dispatch
+// asking for OpenStack got a Kind cluster and a report that said Kind — which
+// is at least honest, but nobody reading the form would expect it.
+//
+// vmware and baremetal have no disposable environment behind them at all. They
+// are refused by name rather than mapped to something convenient: a provider
+// the bench cannot stand up is a thing the operator has to know about.
+func resolveLiveProviders(requested []string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, provider := range requested {
+		id, err := workflow.ResolveEnvironment(provider)
+		if err != nil {
+			return nil, fmt.Errorf("--provider %q: no disposable environment can be built for it; use kind or real", provider)
+		}
+		if id != "kind" && id != "flex" {
+			return nil, fmt.Errorf("--provider %q resolves to the %q environment, which creates nothing for Module 29 to test; use kind or real",
+				provider, id)
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("live testing was approved but no usable --provider was given; use kind or real")
+	}
+	return out, nil
 }
 
 func printWorkflowEvent(event workflow.Event, total int) {
@@ -175,7 +237,11 @@ func printWorkflowSummary(run *workflow.Run, written []string) {
 	fmt.Printf("\n  %s\n", strings.ToUpper(string(run.State)))
 	fmt.Printf("  %d passed · %d failed · %d warning · %d blocked · %d skipped · %d not run\n",
 		run.Passed, run.Failed, run.Warning, run.Blocked, run.Skipped, run.NotRun)
-	fmt.Printf("  %.1fs · %s\n", float64(run.Millis)/1000, run.Version)
+	// The environment is on the summary line because it is the one fact that
+	// changes what every number above it means, and for a long time it was the
+	// one fact nothing printed.
+	fmt.Printf("  %.1fs · %s · environment %s\n",
+		float64(run.Millis)/1000, run.Version, run.Environment)
 
 	if len(run.Resources) > 0 {
 		outstanding := 0

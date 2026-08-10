@@ -6,7 +6,9 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 ENVIRONMENT="${1:-local}"
-export OPENCLI_BIN="${OPENCLI_BIN:-/home/dzoan/opencli-benchmark/openCenter-cli/bin/opencenter}"
+. "$(dirname "$0")/lib/opencli-paths.sh"
+OPENCLI_BIN="$(resolve_opencli_bin "${OPENCLI_BIN:-}")" || exit 1
+export OPENCLI_BIN
 
 for candidate in "$HOME/.local/share/mise/installs/go"/*/bin; do
   [[ -x "$candidate/go" ]] && export PATH="$candidate:$PATH" && break

@@ -132,31 +132,49 @@ func TestTheActionRunsABenchBinaryThatIsBuilt(t *testing.T) {
 	}
 }
 
-// And the copy committed in this repository, which is what CI actually runs.
+// And the copies committed in this repository, which is what CI actually runs.
 // The renderer being right did not stop the committed file being wrong.
-func TestTheCommittedWorkflowCallsABinaryThatIsBuilt(t *testing.T) {
+//
+// Every workflow, rather than one by name. This asserted against
+// .github/workflows/opencenter-e2e.yml, which is the path the generator writes
+// into somebody else's repository and has never existed in this one — so the
+// test skipped on every run and guarded nothing. Calling no binary at all is
+// now a legitimate answer, because a workflow that delegates to the composite
+// action calls the binaries through it.
+func TestTheCommittedWorkflowsCallBinariesThatAreBuilt(t *testing.T) {
 	root := repoRoot(t)
 	built := buildsIn(t, root)
 
-	path := filepath.Join(root, ".github", "workflows", "opencenter-e2e.yml")
-	raw, err := os.ReadFile(path)
+	dir := filepath.Join(root, ".github", "workflows")
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		t.Skipf("no committed workflow: %v", err)
+		t.Skipf("no committed workflows: %v", err)
 	}
 
-	seen := map[string]bool{}
-	for _, match := range binaryCall.FindAllStringSubmatch(string(raw), -1) {
-		seen[match[1]] = true
-	}
-	if len(seen) == 0 {
-		t.Fatal("the committed workflow calls no binary at all")
-	}
-	for name := range seen {
-		if !built[name] {
-			t.Errorf(".github/workflows/opencenter-e2e.yml calls ./bin/%s, which "+
-				"`mise run build` does not produce (it builds: %s)", name, names(built))
+	checked := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !isYAML(entry.Name()) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", entry.Name(), err)
+		}
+		checked++
+		for _, match := range binaryCall.FindAllStringSubmatch(string(raw), -1) {
+			if !built[match[1]] {
+				t.Errorf(".github/workflows/%s calls ./bin/%s, which `mise run build` "+
+					"does not produce (it builds: %s)", entry.Name(), match[1], names(built))
+			}
 		}
 	}
+	if checked == 0 {
+		t.Fatal("there are no committed workflows, so nothing runs in CI")
+	}
+}
+
+func isYAML(name string) bool {
+	return strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")
 }
 
 // A workflow that never runs tests nothing. It declared workflow_dispatch,

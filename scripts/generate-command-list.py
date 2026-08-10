@@ -11,8 +11,10 @@ import re
 import subprocess
 import sys
 
-BINARY = sys.argv[1] if len(sys.argv) > 1 else os.environ.get(
-    "OPENCLI_BIN", "/home/dzoan/opencli-benchmark/openCenter-cli/bin/opencenter")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from opencli_paths import resolve_binary  # noqa: E402
+
+BINARY = resolve_binary(sys.argv[1] if len(sys.argv) > 1 else None)
 
 # The four infrastructure types, with the fixture each one gets.
 ENVIRONMENTS = [

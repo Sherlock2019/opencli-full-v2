@@ -28,6 +28,10 @@ type fullRequest struct {
 	ContinueOnFailure bool              `json:"continue_on_failure"`
 	Credentials       map[string]string `json:"credentials"`
 	Source            string            `json:"source"`
+	// Environment is the far end Modules 1 to 28 run against. Empty falls back
+	// to OPENCLI_ENV_MODE and then to the simulator, so a console that does not
+	// send the field behaves exactly as it did.
+	Environment string `json:"environment"`
 }
 
 func (c *console) handleWorkflowPlan(w http.ResponseWriter, r *http.Request) {
@@ -106,10 +110,23 @@ func (c *console) handleWorkflowStart(w http.ResponseWriter, r *http.Request) {
 		credentials[key] = value
 	}
 
+	// Resolved before the run starts so an unusable value comes back as a 400
+	// naming the accepted words, rather than as a run that quietly used the
+	// simulator and reported a verdict about the wrong far end.
+	environment, err := workflow.ResolveEnvironment(request.Environment)
+	if request.Environment == "" {
+		environment, err = workflow.EnvironmentFromEnv()
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
 	options := workflow.Options{
 		Root:                  c.root,
 		Binary:                c.binary,
 		Source:                request.Source,
+		Environment:           environment,
 		Live:                  request.Live,
 		LiveProviders:         request.LiveProviders,
 		Agreed:                request.Agreed,

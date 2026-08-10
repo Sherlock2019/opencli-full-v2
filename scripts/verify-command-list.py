@@ -19,10 +19,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from opencli_paths import resolve_binary  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 SECTION = (sys.argv[1] if len(sys.argv) > 1 else "kind").lower()
-BINARY = os.environ.get("OPENCLI_BIN",
-                        "/home/dzoan/opencli-benchmark/openCenter-cli/bin/opencenter")
+BINARY = resolve_binary()
 
 ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|.*\|\s*`([^`]+)`\s*\|\s*$")
 

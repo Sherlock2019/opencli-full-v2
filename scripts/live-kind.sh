@@ -17,7 +17,8 @@ if [[ "${OPENCLI_ALLOW_MUTATE:-}" != "1" ]]; then
 fi
 
 export PATH="$HOME/.local/bin:$PATH"
-BIN="${OPENCLI_BIN:-/home/dzoan/opencli-benchmark/openCenter-cli/bin/opencenter}"
+. "$(dirname "$0")/lib/opencli-paths.sh"
+BIN="$(resolve_opencli_bin "${OPENCLI_BIN:-}")" || exit 1
 
 for tool in kind kubectl docker; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool is not installed" >&2; exit 1; }

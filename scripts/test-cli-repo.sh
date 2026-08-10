@@ -5,7 +5,8 @@
 #   bash scripts/test-cli-repo.sh [/path/to/openCenter-cli]
 set -uo pipefail
 
-CLI="${1:-/home/dzoan/opencli-benchmark/openCenter-cli}"
+. "$(dirname "$0")/lib/opencli-paths.sh"
+CLI="$(resolve_opencli_repo "${1:-}")" || exit 1
 
 for candidate in "$HOME/.local/share/mise/installs/go/1.26.4/bin" \
                  "$HOME/.local/share/mise/installs/go/latest/bin"; do

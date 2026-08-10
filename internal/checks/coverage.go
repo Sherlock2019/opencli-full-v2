@@ -85,6 +85,8 @@ func init() {
 			Category: "commands", Environments: everywhere, Fn: coverageFor(clusterServiceCommands)},
 		Check{ID: "coverage-cluster-misc", Name: "cluster configure and edit run",
 			Category: "commands", Environments: everywhere, Fn: coverageFor(clusterMiscCommands)},
+		Check{ID: "coverage-cluster-deploy", Name: "cluster deploy runs",
+			Category: "commands", Environments: everywhere, Fn: coverageFor(clusterDeployCommands)},
 		Check{ID: "coverage-secrets", Name: "Every secrets command runs",
 			Category: "commands", Environments: everywhere, Fn: coverageFor(secretsCommands)},
 		Check{ID: "coverage-secrets-keys", Name: "Every secrets keys command runs",
@@ -216,6 +218,28 @@ func clusterMiscCommands(reference string) []invocation {
 	}
 }
 
+// clusterDeployCommands covers the one command in the catalogue that can spend
+// money.
+//
+// It was the last uncovered command, and the reason is easy to see: every
+// obvious way to exercise `cluster deploy` either deploys something or proves
+// nothing. Both entries below are real answers to that. The first asks what
+// happens when it is handed a cluster it does not know — where the pass is a
+// clean refusal, and a success would be alarming. The second is the genuine
+// deploy, marked Mutating so it stays skipped, with its reason recorded, until
+// somebody has set the gate and picked a disposable environment.
+func clusterDeployCommands(reference string) []invocation {
+	task := "cluster"
+	return []invocation{
+		{Args: []string{"cluster", "deploy", "no-such-cluster"},
+			Intent: "deploying a cluster that was never configured", ExpectFailure: true,
+			Stage: StageDeploy, Task: task, Envs: allEnvs},
+		{Args: []string{"cluster", "deploy", reference}, Mutating: true,
+			Intent: "deploying the fixture cluster for real",
+			Stage:  StageDeploy, Task: task, Envs: []string{"kind", "flex"}},
+	}
+}
+
 func secretsCommands(reference string) []invocation {
 	task, envs := "secrets", allEnvs
 	return []invocation{
@@ -231,6 +255,16 @@ func secretsCommands(reference string) []invocation {
 		{Args: []string{"secrets", "sync"},
 			Intent: "syncing configuration secrets into manifests",
 			Stage:  StageGenerate, Task: task, Envs: envs, Needs: []string{"sops"}},
+		// Encrypt then decrypt, in that order and adjacent, so the pair is a
+		// round trip rather than two unrelated invocations. Both need SOPS and
+		// Age; without them each is skipped with the reason recorded, which is
+		// the honest answer and not a pass.
+		{Args: []string{"secrets", "encrypt"},
+			Intent: "encrypting the configuration's secrets with SOPS",
+			Stage:  StageGenerate, Task: task, Envs: envs, Needs: []string{"sops", "age"}},
+		{Args: []string{"secrets", "decrypt"},
+			Intent: "decrypting what was just encrypted",
+			Stage:  StageOperate, Task: task, Envs: envs, Needs: []string{"sops", "age"}},
 		{Args: []string{"secrets", "describe", "no-such-secret"}, ExpectFailure: true,
 			Intent: "describing a secret that does not exist",
 			Stage:  StageOperate, Task: task, Envs: envs},

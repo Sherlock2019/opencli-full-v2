@@ -66,7 +66,13 @@ inputs:
   approve_live:
     description: >-
       Required by the real-provider profiles, which create infrastructure that
-      costs money. Anything but "true" leaves them refused.
+      costs money, and by Module 29 in commands mode. Anything but "true"
+      leaves both refused.
+
+      In commands mode this is what unlocks the one module that stands a real
+      cluster up and takes it down again. Without it Module 29 is `locked` on
+      every run, which is a correct verdict and not a tested one — the module
+      that proves the CLI can actually deploy had never run in CI at all.
     required: false
     default: "false"
   destroy_after_test:
@@ -665,6 +671,39 @@ runs:
             --run-id "${latest}" --report-dir artifacts || true
         fi
 
+    # Kind and kubectl, for a commands-mode run that has been approved to reach
+    # Module 29. The lifecycle path gets these from the CLI's own .mise.toml a
+    # few steps up; commands mode never needed them, because Module 29 was
+    # locked on every run and the checks that want a cluster were filtered out
+    # before anything looked for a binary.
+    - name: Set up Kind for Module 29
+      if: inputs.mode != 'lifecycle' && inputs.approve_live == 'true'
+      uses: jdx/mise-action@v4
+      with:
+        install: true
+        cache: true
+
+    - name: Install the live-module prerequisites
+      if: inputs.mode != 'lifecycle' && inputs.approve_live == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mise use -g kind@latest kubectl@latest
+        kind version
+        kubectl version --client
+
+        # Preflight refuses to start when a module that is going to run needs a
+        # tool that is absent, so this failing here is better than Module 29
+        # reporting BLOCKED after twenty-eight modules have already run.
+        for runtime in docker podman; do
+          if command -v "$runtime" >/dev/null 2>&1 && "$runtime" info >/dev/null 2>&1; then
+            echo "CONTAINER_RUNTIME=${runtime}"            >> "$GITHUB_ENV"
+            echo "KIND_EXPERIMENTAL_PROVIDER=${runtime}"   >> "$GITHUB_ENV"
+            echo "container runtime: ${runtime}"
+            break
+          fi
+        done
+
     - name: Run the Test Bench
       id: bench
       if: inputs.mode != 'lifecycle'
@@ -672,9 +711,17 @@ runs:
       working-directory: .opencenter-test-bench
       env:
         OPENCLI_BIN: ${{ github.workspace }}/.opencenter-cli/bin/opencenter
+        # Read by `bench run full` when no --environment flag is passed. It was
+        # set here for a long time before anything read it, so a run asking for
+        # kind or real quietly got the simulator; internal/workflow now resolves
+        # it, and refuses a value it does not recognise.
         OPENCLI_ENV_MODE: ${{ inputs.environment_mode }}
         OPENCLI_EMULATED_PROVIDER: ${{ inputs.provider }}
         OPENCLI_GITOPS_ALLOW_WARNINGS: ${{ inputs.allow_warnings }}
+        # The mutation gate. The engine wants both this and the three
+        # confirmations below: one is intent, the other is consent, and neither
+        # alone unlocks anything.
+        OPENCLI_ALLOW_MUTATE: ${{ inputs.approve_live == 'true' && '1' || '0' }}
       run: |
         set -o pipefail
 
@@ -712,10 +759,19 @@ runs:
         # fails, still sets the exit code, and still appears in the results with
         # its cause; the run simply carries on and finds out what else is wrong.
         # Nothing is reported as passing that did not run.
+        # Module 29, when it was approved. All three confirmations or none:
+        # passing two of the three is not consent to the third, and the engine
+        # leaves the module locked if any is missing.
+        live=()
+        if [[ "${{ inputs.approve_live }}" == "true" ]]; then
+          live=(--approve-live --approve-cleanup --confirm-disposable)
+          echo "::notice::Module 29 is unlocked: this run will create and destroy real resources."
+        fi
+
         set +e
         bin/bench run full --source "${{ github.workspace }}/.opencenter-cli" \
           --provider "${{ inputs.provider }}" \
-          --continue-on-blocking-failure 2>&1 | tee bench-output.log
+          --continue-on-blocking-failure "${live[@]}" 2>&1 | tee bench-output.log
         code=${PIPESTATUS[0]}
         set -e
 

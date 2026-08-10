@@ -8,7 +8,8 @@
 # `bench run full` against the rebuilt binary.
 set -uo pipefail
 
-CLI="${1:-/home/dzoan/opencli-benchmark/openCenter-cli}"
+. "$(dirname "$0")/lib/opencli-paths.sh"
+CLI="$(resolve_opencli_repo "${1:-}")" || exit 1
 for candidate in "$HOME/.local/share/mise/installs/go/1.26.4/bin" \
                  "$HOME/.local/share/mise/installs/go/latest/bin"; do
   [[ -x "$candidate/go" ]] && export PATH="$candidate:$PATH" && break
@@ -101,7 +102,11 @@ fi
 # --- 5. sync must not write a config the loader rejects ---------------------
 # Needs a far end, so it runs against the bench's simulator when one can be
 # started, and is skipped rather than faked when it cannot.
-BENCH=/home/dzoan/openclitestsimple/bin/bench
+# The bench's own binary, from this checkout. It pointed at a sibling clone on
+# one machine, so everywhere else this section skipped silently and the check it
+# performs — that `sync` cannot write a configuration the loader then rejects —
+# was never run.
+BENCH="$(cd "$(dirname "$0")/.." && pwd)/bin/bench"
 if [[ -x "$BENCH" ]]; then
   "$BENCH" sim --addr 127.0.0.1:5099 --write-clouds "$R/clouds.yaml" --quiet \
     >"$R/sim.log" 2>&1 &

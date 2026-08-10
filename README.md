@@ -91,24 +91,74 @@ their results. Only the command run sees that.
 
 ## Where it runs
 
-| | On this machine | On GitHub Actions |
-|---|---|---|
-| **Runs** | the binaries in `./bin` | one composite action, on a clean runner |
-| **Docker** | yours — only the Kind profile needs it | GitHub's |
-| **Triggered by** | a button, or the CLI | every commit, every pull request, or a button |
-| **Good for** | working on one thing | judging a build nobody has hand-held |
-
 Both run the **same** engine. CI is not a second implementation — it invokes the
 same binaries with the same flags, which is why a local result and a CI result
 are comparable.
 
-Installing it into a repository writes **one file**:
-`.github/workflows/test-bench.yml` or `.github/workflows/opencenter-e2e.yml`.
+### GitHub Actions — CI
+
+| # | Where | Trigger | What runs | Live infra? | Guarded by |
+|---|---|---|---|---|---|
+| 1 | `.github/workflows/opencenter-test-bench.yml` → job `self-test` | push/PR to `main`, dispatch | `gofmt -l`, `go vet ./...`, `go test ./...` — the harness testing itself | No | — |
+| 2 | same file → job `commands` | push/PR, or dispatch with `mode: commands\|both` | `uses: ./` with `mode: commands` → 30 modules, image build, stage 11 | Only on dispatch with `approve_live` | `repoworkflow_test.go` |
+| 3 | same file → job `lifecycle` | push/PR, or dispatch with `mode: lifecycle\|both` | `uses: ./` with `mode: lifecycle` → 21-phase cluster lifecycle, `configuration-only` by default | Only on dispatch with `approve_live` | same |
+| 4 | `action.yml` | called by 1–3 and by any external repo | The actual pipeline: stage bench → build CLI → run → image → GitOps PR | per `approve_live` | `binaryname_test.go`, `kind_test.go` |
+| 5 | `test-bench.yml` (generated) | written into *other* repos by `bench actions install` | thin caller of the published action, `mode: commands` | No | `actionsetup_test.go` |
+| 6 | `opencenter-e2e.yml` (generated) | same, `mode: lifecycle` | lifecycle caller, optional nightly cron | per profile | `kind_test.go` |
+
+5 and 6 are rendered by `internal/actionsetup/` and never exist in this
+repository — they are the install product. Installing writes **one file**.
+
+The workflow calls the action rather than reimplementing it, and
+`repoworkflow_test.go` asserts that it keeps doing so: every `with:` key must be
+an input `action.yml` declares, and every dispatch input must be read somewhere.
+Both rules exist because the workflow had already drifted from the action once —
+it lost `--continue-on-blocking-failure`, never gained the lifecycle mode, and
+carried a required `gitops_preview` input that nothing read.
 
 > **Token note.** GitHub refuses writes under `.github/workflows/**` unless the
 > token carries the `workflow` scope, and reports it as a **404, not a 403** — a
 > plain `contents:write` token looks like a missing repository. An SSH deploy key
 > has no scopes and can push what the token cannot.
+
+### Local — the same code, no runner
+
+| Entry point | Command | Equivalent CI job |
+|---|---|---|
+| Build everything | `mise run build` | `action.yml` "Build the Test Bench" |
+| Unit tests | `mise run test` / `go test ./...` | job `self-test` |
+| Format + vet + console render | `mise run check` → `scripts/check.sh` | job `self-test` |
+| Console (the 30 modules, one button) | `mise run console` → `./bin/testlab` | — |
+| **Command bench, headless** | `./bin/bench run full [--environment …] [--provider …]` | job `commands` |
+| Lifecycle, safe | `mise run e2e-safe` (`configuration-only`) | job `lifecycle` on push |
+| Lifecycle, real cluster | `mise run e2e-kind` | job `lifecycle` on dispatch + `approve_live` |
+| Lifecycle, emulated | `mise run e2e-emulated PROVIDER=…` | dispatch with `profile: *-emulated` |
+| Dry plan | `mise run e2e-plan PROFILE=…` | — |
+| Rerun one phase | `mise run e2e-phase RUN_ID=… PHASE=…` | — |
+| Resume / diagnose / cleanup | `mise run e2e-resume\|e2e-diagnose\|e2e-cleanup RUN_ID=…` | `action.yml`'s always-on cleanup step |
+| Catalogues | `mise run profiles` / `mise run phases` | — |
+| GitOps preview/update | `./bin/bench gitops preview\|update <run-id>` | `action.yml` "Propose the GitOps update" |
+| Connect a repo to the bench | `./bin/bench actions workflow\|preview\|install\|trigger\|runs` | — (this is what writes rows 5–6) |
+
+Plus around forty ad-hoc scripts in `scripts/` — `command-gap.sh`,
+`live-kind.sh`, `run-coverage.sh`, `verify-cli-fixes.sh` and so on. These are
+developer tools, not CI: none is invoked by any workflow. All resolve the CLI
+through `scripts/lib/opencli-paths.sh`, which searches for a binary and says
+what it looked for when it finds none.
+
+### What differs between local and CI
+
+| Aspect | Local | CI |
+|---|---|---|
+| Blocking-module failure | stops the run (correct at a desk) | `--continue-on-blocking-failure` — a build report wants full coverage |
+| CLI under test | your checkout, via `--source` | checked out fresh; blank input = the calling repo |
+| Module 29 | `OPENCLI_ALLOW_MUTATE=1` + three confirmations | dispatch + `approve_live` only — never on a push |
+| Environment | `--environment` flag | `OPENCLI_ENV_MODE`, same resolver |
+| Evidence | `artifacts/runs/<id>/` | same, uploaded as an artifact, 30-day retention |
+
+Neither column is a shortcut for the other. The rows that differ are the ones
+where a desk and a build report genuinely want different behaviour; everything
+else is the same code path, which is what makes the two results comparable.
 
 ---
 
@@ -133,6 +183,10 @@ environment; press one button, or press Run on individual commands.
 # Every command, judged
 bin/bench run full --source /path/to/openCenter-cli --provider kind
 
+# Against a different far end. emulated (the default) costs nothing;
+# kind and real create resources and need the live approval below.
+bin/bench run full --source /path/to/openCenter-cli --environment emulated
+
 # The whole lifecycle
 bin/opencenter-e2e e2e run --profile kind
 
@@ -142,6 +196,12 @@ bin/opencenter-e2e e2e phase --run-id <id> --only-phase kubernetes-health
 
 That last line is printed on **every finding**, filled in — so reproducing a
 failure is a paste, not a reconstruction.
+
+`--environment` takes `emulated` (the simulator), `local`, `kind` or `real`, and
+falls back to `OPENCLI_ENV_MODE` when the flag is absent — the variable CI sets.
+A value it does not recognise is refused by name rather than quietly resolving
+to the simulator, because a run that answered every question against a far end
+nobody chose is indistinguishable from one that did what it was asked.
 
 ---
 
