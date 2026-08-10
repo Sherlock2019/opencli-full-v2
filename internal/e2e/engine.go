@@ -395,13 +395,21 @@ func (g *Engine) Execute(ctx context.Context, selected []ID) error {
 		// twenty-one chances to forget, and the one that forgets is the one
 		// somebody needed.
 		for index := range outcome.Findings {
+			id := outcome.Findings[index].Phase
+			if id == "" {
+				id = phase.ID
+			}
 			if outcome.Findings[index].Reproduce == "" {
-				id := outcome.Findings[index].Phase
-				if id == "" {
-					id = phase.ID
-				}
 				outcome.Findings[index].Reproduce =
 					ReproduceCommand(g.Run.ID, g.Run.Profile, id)
+			}
+			// Same argument as Reproduce: derived here so a phase body cannot
+			// omit it, and left alone when a body has already said which layer
+			// it means. A deploy that fails on a manifest the CLI generated
+			// wrongly is a CLI failure found at the provider layer, and only
+			// the body knows that.
+			if outcome.Findings[index].Layer == "" {
+				outcome.Findings[index].Layer = LayerOf(id)
 			}
 		}
 		result.Findings = append(result.Findings, outcome.Findings...)

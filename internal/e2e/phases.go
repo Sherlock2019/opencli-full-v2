@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/opencenter-cloud/opencli-testbench/internal/platform"
 )
 
 // The phase bodies.
@@ -690,118 +692,17 @@ func phaseValidateArtifacts(ctx context.Context, ex *Exec) Outcome {
 
 // --- phase 13: Kubernetes health ---------------------------------------------
 
+// The assertions live in internal/platform now, so that `platform-e2e` can run
+// exactly these against a cluster somebody already has — including one this
+// bench did not build. What stays here is the phase's own business: refusing
+// early when the tool is absent, and translating checks into findings.
 func phaseKubernetes(ctx context.Context, ex *Exec) Outcome {
 	if _, err := exec.LookPath("kubectl"); err != nil {
 		return Block("kubectl is not installed, so cluster health cannot be read")
 	}
-	// Polled against a deadline rather than slept through: a fixed sleep is
-	// either too short for a slow runner or wasted time on a fast one.
-	deadline := time.Now().Add(3 * time.Minute)
-	var last Command
-	for time.Now().Before(deadline) {
-		last = ex.Command(ctx, ex.Run.Root, "kubectl", "cluster-info")
-		if last.ExitCode == 0 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return Outcome{State: StateCancelled, Message: "cancelled while waiting for the API"}
-		case <-time.After(5 * time.Second):
-		}
-	}
-	if last.ExitCode != 0 {
-		return Fail("the Kubernetes API never became reachable", Finding{
-			Phase: PhaseKubernetes, Command: last.String(), Environment: ex.Profile.Name,
-			Expected: "cluster-info answers within 3 minutes",
-			Actual:   firstLine(last.Stderr), Cause: "no reachable Kubernetes API",
-			Category: CategoryEnvironment,
-		})
-	}
-	for _, argv := range [][]string{
-		{"kubectl", "get", "nodes", "-o", "wide"},
-		{"kubectl", "get", "pods", "-A"},
-		{"kubectl", "get", "deployments", "-A"},
-		{"kubectl", "get", "pvc", "-A"},
-		{"kubectl", "get", "events", "-A"},
-	} {
-		out := ex.Command(ctx, ex.Run.Root, argv...)
-		_ = ex.Write("diagnostics/kubernetes/"+argv[2]+".txt", []byte(out.Stdout+out.Stderr))
-	}
-
-	var findings []Finding
-
-	// Nodes Ready. "The API answered" is not health: an API server answers
-	// perfectly well while every node it knows about is NotReady.
-	nodesReady := waitFor(ctx, 4*time.Minute, func() bool {
-		got := ex.Command(ctx, ex.Run.Root, "kubectl", "get", "nodes",
-			"-o", "jsonpath={.items[*].status.conditions[?(@.type==\"Ready\")].status}")
-		statuses := strings.Fields(got.Stdout)
-		if len(statuses) == 0 {
-			return false
-		}
-		for _, status := range statuses {
-			if status != "True" {
-				return false
-			}
-		}
-		return true
-	})
-	if !nodesReady {
-		state := ex.Command(ctx, ex.Run.Root, "kubectl", "get", "nodes")
-		findings = append(findings, Finding{
-			Phase: PhaseKubernetes, Command: state.String(), Environment: ex.Profile.Name,
-			Expected: "every node Ready within 4 minutes",
-			Actual:   firstLine(state.Stdout), Cause: "nodes did not become Ready",
-			Category: CategoryProductDefect, Evidence: "diagnostics/kubernetes/nodes.txt",
-		})
-	}
-
-	// Pods that cannot start. CrashLoopBackOff and ImagePullBackOff are the two
-	// that mean something is actually wrong rather than merely slow.
-	stuck := ex.Command(ctx, ex.Run.Root, "kubectl", "get", "pods", "-A",
-		"--field-selector=status.phase!=Running,status.phase!=Succeeded", "--no-headers")
-	for _, line := range strings.Split(strings.TrimSpace(stuck.Stdout), "\n") {
-		if strings.Contains(line, "CrashLoopBackOff") || strings.Contains(line, "ImagePullBackOff") {
-			findings = append(findings, Finding{
-				Phase: PhaseKubernetes, Command: stuck.String(), Environment: ex.Profile.Name,
-				Expected: "no pod stuck in a back-off state",
-				Actual:   strings.TrimSpace(line), Cause: "a pod cannot start",
-				Category: CategoryProductDefect, Evidence: "diagnostics/kubernetes/pods.txt",
-			})
-		}
-	}
-
-	// PVCs that never bind hang everything that mounts them, and the pod-level
-	// symptom is a pending pod with no obvious reason.
-	pvcs := ex.Command(ctx, ex.Run.Root, "kubectl", "get", "pvc", "-A", "--no-headers")
-	for _, line := range strings.Split(strings.TrimSpace(pvcs.Stdout), "\n") {
-		if strings.Contains(line, "Pending") {
-			findings = append(findings, Finding{
-				Phase: PhaseKubernetes, Command: pvcs.String(), Environment: ex.Profile.Name,
-				Expected: "every PersistentVolumeClaim Bound",
-				Actual:   strings.TrimSpace(line), Cause: "a claim never bound",
-				Category: CategoryProductDefect,
-			})
-		}
-	}
-
-	// DNS, checked directly. Everything above can be green while name
-	// resolution is broken, and then every service-to-service call fails with a
-	// message about a host nobody recognises.
-	dns := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", "kube-system",
-		"get", "deployment", "coredns", "-o", "jsonpath={.status.readyReplicas}")
-	if strings.TrimSpace(dns.Stdout) == "" || strings.TrimSpace(dns.Stdout) == "0" {
-		findings = append(findings, Finding{
-			Phase: PhaseKubernetes, Command: dns.String(), Environment: ex.Profile.Name,
-			Expected: "CoreDNS has ready replicas", Actual: "none",
-			Cause: "cluster DNS is not running", Category: CategoryProductDefect,
-		})
-	}
-
-	if len(findings) > 0 {
-		return Fail(fmt.Sprintf("%d Kubernetes health problem(s)", len(findings)), findings...)
-	}
-	return Pass("API reachable, nodes Ready, no stuck pods, claims bound, DNS up")
+	checks := platform.Kubernetes(ctx, platformRunner{ex}, platformOptions(ex, nil))
+	return outcomeFrom(ex, PhaseKubernetes, checks,
+		"API reachable, nodes Ready, no stuck pods, claims bound, DNS up")
 }
 
 // --- phase 17: diagnostics ---------------------------------------------------

@@ -41,6 +41,60 @@ description = "Build and open the test bench console — the lifecycle lives in 
 depends = ["build"]
 run = "./bin/testlab"
 
+# --- the platform suite ----------------------------------------------------
+#
+# The Kubernetes and platform checks, against a cluster that already exists.
+# The lifecycle runs exactly these as phases 13-15; this is the same code with
+# a kubeconfig instead of a lifecycle, which is what makes it usable on a
+# cluster you are debugging rather than one you are about to rebuild.
+
+[tasks.platform-e2e]
+description = "Check a running cluster: nodes, DNS, storage, Flux, a real app (ENVIRONMENT=…)"
+depends = ["build"]
+run = """
+./bin/opencenter-e2e platform-e2e \
+  --environment ${ENVIRONMENT:-kind} \
+  ${KUBECONFIG:+--kubeconfig $KUBECONFIG} \
+  --report-dir ${OPENCLI_E2E_REPORT_DIR}
+"""
+
+[tasks.platform-e2e-readonly]
+description = "The same, deploying nothing — safe against a cluster you do not own"
+depends = ["build"]
+run = """
+./bin/opencenter-e2e platform-e2e \
+  --environment ${ENVIRONMENT:-kind} \
+  ${KUBECONFIG:+--kubeconfig $KUBECONFIG} \
+  --skip-smoke \
+  --report-dir ${OPENCLI_E2E_REPORT_DIR}
+"""
+
+# --- when the nightly runs -------------------------------------------------
+#
+# GitHub will not read a cron from anywhere but the workflow file, so the time
+# is committed in two places and kept in step by a test rather than by hope.
+# config/ci-schedule.yaml is the one to edit; these tasks do the rest.
+
+[tasks.nightly]
+description = "Show when the nightly lifecycle runs"
+depends = ["build"]
+run = "./bin/bench ci schedule"
+
+[tasks.nightly-set]
+description = 'Change the nightly time, UTC: mise run nightly-set -- "0 4 * * *"'
+depends = ["build"]
+run = './bin/bench ci schedule --set "$@"'
+
+[tasks.nightly-off]
+description = "Stop the nightly running on a schedule (dispatch still works)"
+depends = ["build"]
+run = "./bin/bench ci schedule --disable"
+
+[tasks.nightly-on]
+description = "Start it again"
+depends = ["build"]
+run = "./bin/bench ci schedule --enable"
+
 # --- the cluster lifecycle -------------------------------------------------
 #
 # Every task here is one invocation of one binary. The GitHub Actions workflow

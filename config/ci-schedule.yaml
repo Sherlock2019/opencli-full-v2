@@ -1,0 +1,52 @@
+# When the nightly lifecycle runs.
+#
+# This file is the source of truth. GitHub Actions will not accept a variable in
+# `on: schedule`, so the cron expression has to appear literally in the workflow
+# — which is exactly the kind of duplication that drifts. It is kept honest two
+# ways: `bench ci schedule --apply` writes this value into the workflow, and a
+# Go test fails the build if the two ever disagree. Editing the workflow by hand
+# is therefore safe: the test will tell you to edit this instead.
+#
+# To change the time:
+#
+#     mise run nightly-set -- "0 4 * * *"     # 04:00 UTC
+#     git add config/ci-schedule.yaml .github/workflows/opencenter-test-bench.yml
+#
+# Two things worth knowing before you pick a time:
+#
+#   * GitHub cron is always UTC. There is no timezone field, and no daylight
+#     saving. Convert once, and write the local time you meant in the comment
+#     below so the next person does not have to.
+#   * Scheduled runs on shared runners are queued, not guaranteed. A job asked
+#     for on the hour commonly starts several minutes late, and under load it
+#     can be much later. Do not choose a time that has to be exact, and do not
+#     choose :00 of a popular hour if you would rather not queue behind
+#     everybody else — :17 costs nothing and waits less.
+
+nightly:
+  # Turn the schedule off without deleting the settings. Applied to the
+  # workflow, this removes the `schedule:` trigger entirely; workflow_dispatch
+  # still works, so a nightly can always be run on demand.
+  enabled: true
+
+  # Standard five-field cron, UTC.
+  #   ┌─ minute (0-59)
+  #   │ ┌─ hour (0-23)
+  #   │ │ ┌─ day of month (1-31)
+  #   │ │ │ ┌─ month (1-12)
+  #   │ │ │ │ ┌─ day of week (0-6, Sunday is 0)
+  #   17 3 * * *
+  cron: "17 3 * * *"
+
+  # What the comment above means in human terms. Free text, never parsed —
+  # it exists so a reader does not have to convert UTC in their head.
+  local_time: "03:17 UTC — 10:17 Indochina Time"
+
+  # Which profile the nightly runs. The full lifecycle, not the cheap subset a
+  # pull request gets: kind builds a real cluster, proves it healthy, and takes
+  # it down again.
+  profile: kind
+
+  # Long enough for a cluster to come up, be tested and be destroyed, and short
+  # enough that a wedged run does not hold a runner all morning.
+  timeout_minutes: 90

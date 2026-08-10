@@ -38,7 +38,15 @@ const usage = `openCenter E2E cluster lifecycle test bench
   opencenter-e2e e2e profiles
   opencenter-e2e e2e phases
 
+  opencenter-e2e platform-e2e --kubeconfig ~/.kube/config --environment kind
+
   The console is ./bin/testlab — the lifecycle appears there, not here.
+
+  platform-e2e runs phases 13-15 — Kubernetes health, platform services and a
+  real smoke application — against a cluster that already exists, whatever
+  built it. Use it to check a cluster without rebuilding it, and to hold
+  OpenStack, VMware, bare metal and Kind to one standard.
+  See: opencenter-e2e platform-e2e --help
 
 Flags:
   --profile             which combination to run (see: e2e profiles)
@@ -93,8 +101,16 @@ func run() error {
 		fmt.Print(usage)
 		return nil
 	}
+	// A top-level command, not an e2e action. `e2e` means "the lifecycle", and
+	// the whole point of this one is that it needs no lifecycle: it is handed a
+	// cluster rather than building one. Nesting it under e2e would say the
+	// opposite of what it does.
+	if os.Args[1] == "platform-e2e" {
+		return platformCommand(os.Args[2:])
+	}
 	if os.Args[1] != "e2e" {
-		return fmt.Errorf("unknown command %q. Try: opencenter-e2e e2e run --profile kind", os.Args[1])
+		return fmt.Errorf("unknown command %q. Try: opencenter-e2e e2e run --profile kind, "+
+			"or opencenter-e2e platform-e2e --environment kind", os.Args[1])
 	}
 	if len(os.Args) < 3 {
 		fmt.Print(usage)

@@ -5,13 +5,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-
 	"os/exec"
 	"path/filepath"
-
-	"slices"
 	"strings"
 	"time"
+
+	"github.com/opencenter-cloud/opencli-testbench/internal/platform"
 )
 
 // The phases that need a cluster to exist.
@@ -663,81 +662,18 @@ func phasePlatform(ctx context.Context, ex *Exec) Outcome {
 	// Which services this cluster actually enables, read from its own
 	// configuration rather than from a list in here. A disabled service marked
 	// failed is a false alarm that teaches people to ignore the phase.
+	//
+	// This is the one thing the standalone suite cannot do for itself: it has a
+	// kubeconfig, not the CLI that wrote the configuration. Passing the list in
+	// is what makes the lifecycle's answer the stronger of the two.
 	enabled := enabledServices(ctx, ex)
 	if len(enabled) == 0 {
 		return Skip("the configuration enables no platform services")
 	}
-	ex.Log("    services enabled: %s", strings.Join(enabled, ", "))
 
-	var findings []Finding
-	var healthy, notReady []string
-
-	if slices.Contains(enabled, "fluxcd") || slices.Contains(enabled, "flux") {
-		if _, err := exec.LookPath("flux"); err == nil {
-			sources := ex.Command(ctx, ex.Run.Root, "flux", "get", "sources", "all", "-A")
-			kustomizations := ex.Command(ctx, ex.Run.Root, "flux", "get", "kustomizations", "-A")
-			_ = ex.Write("diagnostics/flux/sources.txt", []byte(sources.Stdout+sources.Stderr))
-			_ = ex.Write("diagnostics/flux/kustomizations.txt",
-				[]byte(kustomizations.Stdout+kustomizations.Stderr))
-
-			if kustomizations.ExitCode != 0 || strings.Contains(kustomizations.Stdout, "False") {
-				notReady = append(notReady, "flux")
-				findings = append(findings, Finding{
-					Phase: PhasePlatform, Command: kustomizations.String(),
-					Environment: ex.Profile.Name,
-					Expected:    "every Flux kustomization Ready",
-					Actual:      firstLine(kustomizations.Stdout + kustomizations.Stderr),
-					Cause:       "Flux has not reconciled", Category: CategoryProductDefect,
-				})
-			} else {
-				healthy = append(healthy, "flux")
-			}
-		}
-	}
-
-	// Operators, where OLM is in play.
-	if slices.Contains(enabled, "olm") {
-		csv := ex.Command(ctx, ex.Run.Root, "kubectl", "get", "csv", "-A")
-		_ = ex.Write("diagnostics/services/csv.txt", []byte(csv.Stdout+csv.Stderr))
-		if csv.ExitCode == 0 && strings.Contains(csv.Stdout, "Succeeded") {
-			healthy = append(healthy, "olm")
-		} else if csv.ExitCode == 0 {
-			notReady = append(notReady, "olm")
-		}
-	}
-
-	// The generic check: a deployment per enabled service, if one exists under
-	// that name. Anything with no matching workload is "not applicable" rather
-	// than a failure — the service may be a CRD, a webhook or a daemonset.
-	for _, service := range enabled {
-		got := ex.Command(ctx, ex.Run.Root, "kubectl", "get", "deployment", "-A",
-			"-l", "app.kubernetes.io/name="+service, "--no-headers")
-		if got.ExitCode != 0 || strings.TrimSpace(got.Stdout) == "" {
-			continue
-		}
-		if strings.Contains(got.Stdout, "0/") {
-			notReady = append(notReady, service)
-			findings = append(findings, Finding{
-				Phase: PhasePlatform, Command: got.String(), Environment: ex.Profile.Name,
-				Expected: service + " has ready replicas",
-				Actual:   firstLine(got.Stdout),
-				Cause:    service + " is deployed but not ready",
-				Category: CategoryProductDefect,
-			})
-		} else {
-			healthy = append(healthy, service)
-		}
-	}
-
-	summary := fmt.Sprintf("%d healthy, %d not ready, of %d enabled",
-		len(healthy), len(notReady), len(enabled))
-	if len(findings) > 0 {
-		return Fail(summary, findings...)
-	}
-	if len(healthy) == 0 {
-		return Warn(summary + " — nothing could be checked directly")
-	}
-	return Pass(summary)
+	checks := platform.Services(ctx, platformRunner{ex}, platformOptions(ex, enabled))
+	return outcomeFrom(ex, PhasePlatform, checks,
+		fmt.Sprintf("every one of the %d enabled services is healthy", len(enabled)))
 }
 
 // enabledServices reads the services the cluster configuration turns on.
@@ -775,124 +711,26 @@ func phaseSmoke(ctx context.Context, ex *Exec) Outcome {
 
 	// Registered before creation, and first in cleanup order: smoke workloads go
 	// before the cluster they run on.
+	//
+	// The registry is the lifecycle's, not the suite's. internal/platform removes
+	// its own namespace whatever happened, but only a run that owns a resource
+	// registry can answer phase 19's question — "is anything still out there" —
+	// so the bookkeeping stays on this side of the boundary.
 	ex.Run.Register(Resource{
 		Kind: "namespace", Name: namespace, Namespace: namespace,
 		Order:       OrderSmokeResource,
 		Remediation: "kubectl delete namespace " + namespace + " --ignore-not-found",
 	})
 
-	if out := ex.Command(ctx, ex.Run.Root, "kubectl", "create", "namespace", namespace); out.ExitCode != 0 &&
-		!strings.Contains(out.Stderr, "already exists") {
-		return Fail("could not create the smoke-test namespace", Finding{
-			Phase: PhaseSmoke, Command: out.String(), Environment: ex.Profile.Name,
-			Expected: "a namespace", Actual: firstLine(out.Stderr),
-			Cause: "the cluster rejected a namespace", Category: CategoryProductDefect,
-		})
-	}
+	checks := platform.Smoke(ctx, platformRunner{ex}, platformOptions(ex, nil))
 
-	// A real application, not a pod that sleeps: the point is to exercise
-	// scheduling, image pull, service discovery, DNS and in-cluster networking,
-	// and a sleeping pod proves only the first two.
-	defer smokeCleanup(ctx, ex, namespace)
-
-	create := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
-		"create", "deployment", "smoke", "--image=registry.k8s.io/e2e-test-images/agnhost:2.47",
-		"--", "/agnhost", "netexec", "--http-port=8080")
-	if create.ExitCode != 0 {
-		return Fail("could not create the smoke deployment", Finding{
-			Phase: PhaseSmoke, Command: create.String(), Environment: ex.Profile.Name,
-			Expected: "a running deployment", Actual: firstLine(create.Stderr),
-			Cause: "the cluster rejected a deployment", Category: CategoryProductDefect,
-		})
-	}
-
-	ready := waitFor(ctx, 4*time.Minute, func() bool {
-		got := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
-			"get", "deployment", "smoke", "-o", "jsonpath={.status.readyReplicas}")
-		return strings.TrimSpace(got.Stdout) == "1"
-	})
-	if !ready {
-		describe := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace, "describe", "pods")
-		_ = ex.Write("diagnostics/smoke/pods.txt", []byte(describe.Stdout+describe.Stderr))
-		return Fail("the smoke application never became ready", Finding{
-			Phase: PhaseSmoke, Environment: ex.Profile.Name,
-			Expected: "1 ready replica within 4 minutes", Actual: "0",
-			Cause:    "the workload could not be scheduled, pulled or started",
-			Category: CategoryProductDefect,
-			Evidence: "diagnostics/smoke/pods.txt",
-		})
-	}
-
-	if out := ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
-		"expose", "deployment", "smoke", "--port=8080"); out.ExitCode != 0 {
-		return Fail("could not expose the smoke deployment", Finding{
-			Phase: PhaseSmoke, Command: out.String(), Environment: ex.Profile.Name,
-			Expected: "a service", Actual: firstLine(out.Stderr),
-			Cause: "service creation failed", Category: CategoryProductDefect,
-		})
-	}
-
-	// Called from inside the cluster, through the service name. This is the
-	// assertion that covers DNS and service networking at once — the two things
-	// a deployment being Ready does not prove.
-	var probe Command
-	reachable := waitFor(ctx, 2*time.Minute, func() bool {
-		probe = ex.Command(ctx, ex.Run.Root, "kubectl", "-n", namespace,
-			"run", "smoke-probe-"+fmt.Sprint(time.Now().UnixNano()%100000),
-			"--rm", "-i", "--restart=Never",
-			// busybox rather than agnhost, because agnhost is a server and this
-			// end of the conversation needs a client. Its subcommand list has
-			// netexec, nettest and connect — connect opens a TCP socket and
-			// stops there, and there is no HTTP client anywhere in the image.
-			//
-			// The probe asked it for `client` for two minutes and was told
-			//
-			//     Error: unknown command "client" for "app"
-			//
-			// on every attempt, after which the bench reported that in-cluster
-			// DNS and service networking were broken and filed it as a product
-			// defect against openCenter. The cluster was fine each time. Before
-			// that the argument was `/agnhost client`, which `kubectl run`
-			// appends to the entrypoint rather than replacing it — so the probe
-			// was asking a server to be a client, twice over.
-			//
-			// Same registry as agnhost, so this adds no new dependency, and
-			// wget makes the assertion a real HTTP round trip rather than a
-			// bare TCP connect: DNS for the service name, routing through the
-			// ClusterIP, and the application answering on the other side.
-			"--image=registry.k8s.io/e2e-test-images/busybox:1.36.1-1",
-			"--command", "--", "wget", "-q", "-T", "5", "-O", "-",
-			"http://smoke:8080/echo?msg=opencenter")
-		return strings.Contains(probe.Stdout, "opencenter")
-	})
-	_ = ex.Write("diagnostics/smoke/probe.txt", []byte(probe.Stdout+probe.Stderr))
-
-	if !reachable {
-		return Fail("the application was not reachable through its service", Finding{
-			Phase: PhaseSmoke, Command: probe.String(), Environment: ex.Profile.Name,
-			Expected: "http://smoke:8080/echo returns the message sent",
-			Actual:   firstLine(probe.Stdout + probe.Stderr),
-			Cause:    "in-cluster DNS or service networking is not working",
-			Category: CategoryProductDefect,
-			Evidence: "diagnostics/smoke/probe.txt",
-		})
-	}
-	return Pass("deployed, resolved by name, called, and answered correctly")
-}
-
-// smokeCleanup removes the smoke namespace whatever happened.
-//
-// Deferred rather than placed at the end: a smoke test that returns early on a
-// failure is the case where the namespace is most likely to be left behind, and
-// phase 19 would then correctly fail the whole run for it.
-func smokeCleanup(ctx context.Context, ex *Exec, namespace string) {
-	// A fresh context: the run's may already be cancelled, and cleanup that
-	// gives up because the user pressed Ctrl-C is cleanup that never happens.
-	cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	ex.Command(cleanup, ex.Run.Root, "kubectl", "delete", "namespace", namespace,
-		"--ignore-not-found", "--wait=false")
+	// The suite's deferred cleanup has already run by the time Smoke returns, on
+	// a context of its own so a cancelled run still tidies up. Recording it here
+	// keeps the registry honest.
 	ex.Run.MarkRemoved("namespace", namespace)
+
+	return outcomeFrom(ex, PhaseSmoke, checks,
+		"deployed, resolved by name, called, and answered correctly")
 }
 
 // --- phase 16: failure, retry and recovery -----------------------------------

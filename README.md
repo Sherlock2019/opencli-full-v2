@@ -97,17 +97,94 @@ are comparable.
 
 ### GitHub Actions — CI
 
-| # | Where | Trigger | What runs | Live infra? | Guarded by |
-|---|---|---|---|---|---|
-| 1 | `.github/workflows/opencenter-test-bench.yml` → job `self-test` | push/PR to `main`, dispatch | `gofmt -l`, `go vet ./...`, `go test ./...` — the harness testing itself | No | — |
-| 2 | same file → job `commands` | push/PR, or dispatch with `mode: commands\|both` | `uses: ./` with `mode: commands` → 30 modules, image build, stage 11 | Only on dispatch with `approve_live` | `repoworkflow_test.go` |
-| 3 | same file → job `lifecycle` | push/PR, or dispatch with `mode: lifecycle\|both` | `uses: ./` with `mode: lifecycle` → 21-phase cluster lifecycle, `configuration-only` by default | Only on dispatch with `approve_live` | same |
-| 4 | `action.yml` | called by 1–3 and by any external repo | The actual pipeline: stage bench → build CLI → run → image → GitOps PR | per `approve_live` | `binaryname_test.go`, `kind_test.go` |
-| 5 | `test-bench.yml` (generated) | written into *other* repos by `bench actions install` | thin caller of the published action, `mode: commands` | No | `actionsetup_test.go` |
-| 6 | `opencenter-e2e.yml` (generated) | same, `mode: lifecycle` | lifecycle caller, optional nightly cron | per profile | `kind_test.go` |
+A testing pyramid: cheap and broad at the bottom, expensive and narrow at the
+top, each rung gating the next. One workflow file, six jobs — not six files,
+because the last time this pipeline lived in two places they drifted and nobody
+noticed for weeks.
 
-5 and 6 are rendered by `internal/actionsetup/` and never exist in this
-repository — they are the install product. Installing writes **one file**.
+| # | Job | Trigger | What runs | Target | Live infra? |
+|---|---|---|---|---|---|
+| 1 | `fast` | every push and PR | `gofmt -l`, `go vet`, `go test ./...`, CLI smoke, schedule drift check | ~3 min | No |
+| 2 | `integration` | every push and PR | `uses: ./` with `mode: commands` — 30 modules **× OpenStack, VMware and bare metal in parallel** | ~10 min | Only on dispatch with `approve_live` |
+| 3 | `platform` | merge to `main`, nightly, dispatch | a real Kind cluster, then the shared platform suite against its kubeconfig | ~8 min | A local Kind cluster |
+| 4 | `nightly` | schedule + dispatch | `uses: ./` with `mode: lifecycle` — the full 21-phase lifecycle, destroy, verify cleanup | ~90 min | Yes, on a schedule |
+| 5 | `real` | dispatch only, `*-real` profile | real OpenStack, VMware or bare metal, behind a GitHub Environment with reviewers | long | **Yes** |
+| 6 | `gate` | always | one board: every stage, its layer, and `NOT RUN` where nothing ran | seconds | No |
+
+Underneath them:
+
+| Where | Called by | What it is |
+|---|---|---|
+| `action.yml` | jobs 2, 4, 5 and any external repo | The actual pipeline: stage bench → build CLI → run → image → GitOps PR |
+| `test-bench.yml` (generated) | written into *other* repos by `bench actions install` | thin caller of the published action, `mode: commands` |
+| `opencenter-e2e.yml` (generated) | same, `mode: lifecycle` | lifecycle caller, optional nightly cron |
+
+The two generated files are rendered by `internal/actionsetup/` and never exist
+in this repository — they are the install product. Installing writes **one file**.
+
+#### Provider and platform are scored separately
+
+The change that matters most for reading a failure. A run used to produce one
+blended verdict, so "the VMware run failed" left you to work out whether VMware
+had failed to build the machines or whether Kubernetes had come up broken on
+top of them — two different teams, two different fixes.
+
+Every finding now carries a **layer**, derived from its phase by
+`internal/layer` and filled in by the engine so no phase body can forget it:
+
+| Layer | What it means | Phases |
+|---|---|---|
+| `CLI` | the binary as a program — builds, parses, generates | build, verify-binary, configure, validate, generate |
+| `Provider` | infrastructure exists — machines, networks, the provider API | doctor, deploy, infrastructure, destroy, verify-cleanup |
+| `Kubernetes` | the cluster works — API, nodes, pods, claims, DNS | kubernetes-health |
+| `Platform` | what openCenter installs above it — Flux, operators, services, a real app | platform-health, smoke, failure-tests |
+| `Test Bench` | the harness. Never a verdict on the product | plan, workspace, prerequisites, diagnostics, report |
+
+So `Provider PASS` beside `Kubernetes FAIL` is now a thing the report can say,
+and it sends one person to one place.
+
+#### The platform suite runs anywhere
+
+`internal/platform` holds the Kubernetes and platform assertions, and takes a
+**kubeconfig** rather than a lifecycle. The lifecycle calls it as phases 13–15;
+so does the standalone command:
+
+```bash
+mise run platform-e2e ENVIRONMENT=vmware              # a cluster you already have
+./bin/opencenter-e2e platform-e2e --environment kind  # the same thing, directly
+mise run platform-e2e-readonly ENVIRONMENT=openstack  # deploy nothing at all
+```
+
+One implementation, two callers — deliberately, because two copies of a test
+suite disagree exactly when a cluster is broken in an interesting way. It means
+a cluster can be checked **without rebuilding it**, and that OpenStack, VMware,
+bare metal and Kind are held to one standard rather than three suites asserting
+three different things and all reporting PASS.
+
+#### `NOT RUN` is a state
+
+The `gate` job renders a stage nobody ran as `NOT RUN`, in its own row, in the
+same table as the ones that did. Leaving the row blank reads as "that part was
+fine" — which is how a release goes out with VMware untested and a green tick
+beside it. Same rule the lifecycle already applies to `SIMULATED`.
+
+#### The nightly time is configurable
+
+GitHub will not accept a variable in `on: schedule` — the cron has to be a
+literal in the workflow. So `config/ci-schedule.yaml` is the source of truth,
+one command writes it into the workflow, and a test fails the build if the two
+ever disagree:
+
+```bash
+mise run nightly                          # when does it run?
+mise run nightly-set -- "0 4 * * *"       # 04:00 UTC — rewrites both files
+mise run nightly-off                      # keep the settings, stop the schedule
+```
+
+Times are UTC; GitHub has no timezone field and does not observe daylight
+saving. Scheduled runs are queued rather than guaranteed, so expect a few
+minutes' delay — and pick a minute other than `:00` if you would rather not
+wait behind everybody else.
 
 The workflow calls the action rather than reimplementing it, and
 `repoworkflow_test.go` asserts that it keeps doing so: every `with:` key must be
@@ -126,12 +203,15 @@ carried a required `gitops_preview` input that nothing read.
 | Entry point | Command | Equivalent CI job |
 |---|---|---|
 | Build everything | `mise run build` | `action.yml` "Build the Test Bench" |
-| Unit tests | `mise run test` / `go test ./...` | job `self-test` |
-| Format + vet + console render | `mise run check` → `scripts/check.sh` | job `self-test` |
+| Unit tests | `mise run test` / `go test ./...` | job `fast` |
+| Format + vet + console render | `mise run check` → `scripts/check.sh` | job `fast` |
 | Console (the 30 modules, one button) | `mise run console` → `./bin/testlab` | — |
-| **Command bench, headless** | `./bin/bench run full [--environment …] [--provider …]` | job `commands` |
-| Lifecycle, safe | `mise run e2e-safe` (`configuration-only`) | job `lifecycle` on push |
-| Lifecycle, real cluster | `mise run e2e-kind` | job `lifecycle` on dispatch + `approve_live` |
+| **Command bench, headless** | `./bin/bench run full [--environment …] [--provider …]` | job `integration` |
+| **Check a running cluster** | `mise run platform-e2e ENVIRONMENT=…` | job `platform` |
+| Check one you do not own | `mise run platform-e2e-readonly ENVIRONMENT=…` | — |
+| Nightly schedule | `mise run nightly` / `nightly-set` / `nightly-off` | job `nightly`'s trigger |
+| Lifecycle, safe | `mise run e2e-safe` (`configuration-only`) | job `nightly` on push |
+| Lifecycle, real cluster | `mise run e2e-kind` | job `nightly` on a schedule |
 | Lifecycle, emulated | `mise run e2e-emulated PROVIDER=…` | dispatch with `profile: *-emulated` |
 | Dry plan | `mise run e2e-plan PROFILE=…` | — |
 | Rerun one phase | `mise run e2e-phase RUN_ID=… PHASE=…` | — |

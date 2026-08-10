@@ -114,6 +114,8 @@ func run() error {
 		return commandTrace(root, args)
 	case "actions":
 		return commandActions(ctx, args)
+	case "ci":
+		return commandCI(args)
 	case "report":
 		return commandReport(root, args)
 	case "runs":

@@ -1,44 +1,43 @@
-# Run the Test Bench in CI, then propose a GitOps update.
+# The openCenter CLI Test Bench, as a testing pyramid.
 #
-# This file used to be a second implementation of action.yml: staging, two Go
-# toolchains, resolving the CLI repository, building it, running the bench,
-# emitting annotations, building the image, stage 11, the summary, the ledger.
-# About five hundred lines, every one of them also present in the action beside
-# it.
+# This file used to be a second implementation of action.yml. It is not one any
+# more — every job below calls the action rather than repeating it, and
+# repoworkflow_test.go fails the build if that ever stops being true. What
+# changed here is the shape above that rule.
 #
-# They had already drifted, which is the only argument that matters:
+# There were three jobs: self-test, commands, lifecycle. Two problems with them,
+# and both were about what a developer sees rather than what gets tested:
 #
-#   * the action passed --continue-on-blocking-failure and this file did not, so
-#     two defects in `cluster backup` reduced the repository's own CI to
-#     "1 passed, 1 failed, 28 skipped" while every consumer of the action got
-#     full coverage
-#   * the action grew a lifecycle mode, mise, OpenTofu, flux and container
-#     runtime detection — every one of them a fix for a real CI failure — and
-#     none of it was ever exercised here
-#   * the action defaults the CLI repository to whoever called it, on the
-#     grounds that a concrete default silently tests somebody else's code; this
-#     file hardcoded that concrete default
+#   * `commands` had a 120-minute timeout and ran on every pull request. A
+#     verdict nobody waits for is a verdict nobody reads, and the honest
+#     response to a two-hour check is to merge without it.
+#   * `provider` was a single dispatch input defaulting to openstack. VMware and
+#     bare-metal emulation existed, were maintained, and never ran. Three
+#     providers were being paid for and one was being tested.
 #
-# The action is covered by tests in internal/actionsetup. This file was covered
-# by nothing, and it is the one that drifted. So it now calls the action rather
-# than reimplementing it, and .github/workflows/workflow_test.go asserts that it
-# keeps doing so.
+# So the jobs are now a pyramid: cheap and broad at the bottom, expensive and
+# narrow at the top, each gating the next.
 #
-# The division of responsibility is unchanged:
+#   fast          every push and PR        ~3 min    build, vet, unit, CLI smoke
+#   integration   every push and PR        ~10 min   30 modules × 3 providers
+#   platform      merge, nightly, dispatch ~8 min    a real cluster, the shared suite
+#   nightly       schedule and dispatch    ~90 min   the full 21-phase lifecycle
+#   real          dispatch only            long      real OpenStack/VMware/bare metal
+#   gate          always                   seconds   one board, NOT RUN included
 #
-#   this workflow   decides what to run and with what permission
-#   the action      builds, tests, and produces evidence
-#   stage 11        opens a branch and a pull request against a GitOps repo
-#   a reviewer      approves or rejects
-#   Flux            deploys, only after the merge
+# Two rules the shape encodes, both learned the expensive way:
 #
-# Nothing here merges or deploys. The two properties that make that true rather
-# than merely intended:
+#   * A push can never reach real infrastructure or spend money. approve_live
+#     and publish are forced false unless the event is a workflow_dispatch, so a
+#     fork opening a pull request cannot deploy anything whatever the form said.
+#   * Nothing is reported as passing that did not run. The gate job renders
+#     NOT RUN as its own state — see the comment above it — because a board that
+#     leaves a row blank reads as "that part was fine".
 #
-#   * write credentials are only present for workflow_dispatch. A pull_request
-#     event from a fork can read this file but cannot make the job hold a token.
-#   * publish is only true when a human chose publish_gitops on a manual run.
-#     Push and pull_request events get false and the stage runs in preview.
+# The nightly schedule below is generated. config/ci-schedule.yaml is the source
+# of truth and `bench ci schedule --set "0 4 * * *"` writes it here; GitHub will
+# not accept a variable in `on: schedule`, so the literal has to be committed,
+# and schedule_test.go fails the build if the two disagree.
 
 name: openCenter CLI Test Bench and GitOps Update
 
@@ -47,6 +46,11 @@ on:
     branches: [main]
   push:
     branches: [main]
+
+  schedule:
+    # opencli:nightly-cron — generated from config/ci-schedule.yaml, do not edit by hand
+    # 03:17 UTC — 10:17 Indochina Time
+    - cron: "17 3 * * *"
 
   workflow_dispatch:
     inputs:
@@ -66,7 +70,7 @@ on:
         required: true
         default: commands
         type: choice
-        options: [commands, lifecycle, both]
+        options: [commands, lifecycle, platform, both, all]
       environment_mode:
         description: >-
           Far end for Modules 1-28. kind and real create resources and need
@@ -76,15 +80,17 @@ on:
         type: choice
         options: [emulated, local, kind, real]
       provider:
-        description: Provider to test
+        description: >-
+          Provider to test. On a push or pull request all three emulated
+          providers run in parallel; a dispatch narrows to this one.
         required: true
         default: openstack
         type: choice
         options: [openstack, vmware, baremetal, kind]
       approve_live:
         description: >-
-          Unlock Module 29 and the real-provider lifecycle profiles. Creates and
-          destroys real resources.
+          Unlock Module 29, the platform job's real targets, and the
+          real-provider lifecycle profiles. Creates and destroys real resources.
         required: true
         default: false
         type: boolean
@@ -99,6 +105,14 @@ on:
           - vmware-emulated
           - baremetal-emulated
           - kind
+          # The three below deploy real infrastructure and cost money. They are
+          # refused unless approve_live is also set, by action.yml rather than
+          # by this list — a dropdown is not a gate. They appear here because a
+          # profile that cannot be selected cannot be run at all, which is the
+          # state these three were in: gated so thoroughly they were unreachable.
+          - openstack-real
+          - vmware-real
+          - baremetal-real
       gitops_repository:
         description: GitOps repository to update
         required: true
@@ -165,21 +179,30 @@ permissions:
 # Grouping everything by ref meant a push to main could cancel an in-flight
 # manual run — including between the image push and the pull request, which
 # leaves a pushed image with nothing proposing it. Pushes and pull requests
-# still supersede themselves, which is what the setting is for.
+# still supersede themselves, which is what the setting is for. A scheduled run
+# is grouped with dispatches for the same reason: a nightly killed halfway is a
+# nightly that leaked a cluster.
 concurrency:
   group: >-
     opencenter-test-bench-${{ github.ref }}-${{
-      github.event_name == 'workflow_dispatch' && github.run_id || 'shared' }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      && github.run_id || 'shared' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The bench's own health, before it is trusted to judge anything else. This is
-  # the one thing that genuinely belongs here rather than in the action: the
-  # action tests a CLI, and this tests the harness.
-  self-test:
-    name: Test the Test Bench itself
+  # ── 1 ─────────────────────────────────────────────────────────────────────
+  # The bench's own health, and the CLI's, in the time it takes to read the
+  # diff. This is the one job that genuinely belongs here rather than in the
+  # action: the action tests a CLI, and this tests the harness.
+  #
+  # Everything expensive gates on it. A tree that does not compile has nothing
+  # to say about VMware.
+  fast:
+    name: Fast checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    outputs:
+      verdict: ${{ steps.result.outputs.verdict }}
     steps:
       - uses: actions/checkout@v7
 
@@ -197,6 +220,7 @@ jobs:
           # unformatted tree makes every later diff noisy.
           unformatted="$(gofmt -l .)"
           if [[ -n "${unformatted}" ]]; then
+            echo "::error title=Unformatted Go files::${unformatted//$'\n'/, }"
             echo "Unformatted Go files:"
             echo "${unformatted}"
             exit 1
@@ -205,22 +229,67 @@ jobs:
           go vet ./...
           go test ./...
 
-  # The command bench, through the action this repository publishes. Running the
-  # real artifact is the point: a bug in the action is now a red build here
-  # rather than something a consumer finds first.
-  commands:
-    name: Command bench
-    needs: self-test
+      # The commands can answer for themselves. Cheap, and it catches the class
+      # of break where the package compiles but the command does not start — a
+      # nil map in an init, a flag registered twice, a raw string literal closed
+      # early by a backtick in the help text.
+      #
+      # `go run`, deliberately, not `go build -o bin/…`. Producing the bench's
+      # build output here would be the first step of reimplementing the
+      # pipeline that action.yml owns, and repoworkflow_test.go fails the build
+      # for exactly that — correctly. This asks whether the entry points start,
+      # which is a different question from building the product.
+      - name: CLI smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run ./cmd/opencenter-e2e --help > /dev/null
+          go run ./cmd/opencenter-e2e e2e profiles > /dev/null
+          go run ./cmd/opencenter-e2e e2e phases  > /dev/null
+          go run ./cmd/opencenter-e2e platform-e2e --help > /dev/null
+
+          # The nightly schedule in this file still matches config/ci-schedule.yaml.
+          # Also asserted by schedule_test.go in the unit tests above; repeated
+          # here because this is the message a developer sees first, and it
+          # names the command that fixes it.
+          go run ./cmd/bench ci schedule --check
+
+      - name: Result
+        id: result
+        if: always()
+        shell: bash
+        run: echo "verdict=${{ job.status == 'success' && 'PASS' || 'FAIL' }}" >> "$GITHUB_OUTPUT"
+
+  # ── 2 ─────────────────────────────────────────────────────────────────────
+  # The command bench, through the action this repository publishes, against
+  # every emulated provider at once.
+  #
+  # The matrix is the change. One provider was being tested and three were being
+  # maintained; running all three in parallel costs wall-clock nothing and turns
+  # "VMware emulation still works" from an assumption into a result. A dispatch
+  # narrows to the one provider the operator chose, because a manual run is
+  # usually somebody chasing one thing.
+  integration:
+    name: Integration (${{ matrix.provider }})
+    needs: fast
     if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.mode == 'commands' || inputs.mode == 'both'
+      github.event_name != 'schedule' &&
+      (github.event_name != 'workflow_dispatch' ||
+       inputs.mode == 'commands' || inputs.mode == 'both' || inputs.mode == 'all')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     permissions:
       contents: read
       # Only to push the image to ghcr.io, and only when publishing. Nothing
       # else in the job needs a write scope.
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+              && format('["{0}"]', inputs.provider)
+              || '["openstack","vmware","baremetal"]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -236,7 +305,7 @@ jobs:
           opencenter_cli_token: ${{ secrets.OPENCLI_CLI_TOKEN }}
 
           environment_mode: ${{ inputs.environment_mode || 'emulated' }}
-          provider: ${{ inputs.provider || 'openstack' }}
+          provider: ${{ matrix.provider }}
           allow_warnings: ${{ inputs.allow_warnings || false }}
 
           # Module 29 only ever runs on a deliberate manual request. A push
@@ -255,14 +324,20 @@ jobs:
 
           # Both halves of the gate, in one place. publish is what action.yml
           # reads; there is no second boolean that can disagree with it.
+          #
+          # And only from one leg of the matrix. Three providers proposing three
+          # GitOps updates for one commit is three pull requests against the
+          # same manifest, two of which will conflict — the matrix multiplied a
+          # step that was only ever meant to happen once.
           publish: >-
             ${{ github.event_name == 'workflow_dispatch'
-                && inputs.publish_gitops || false }}
+                && inputs.publish_gitops
+                && matrix.provider == 'openstack' || false }}
           gitops_token: ${{ github.event_name == 'workflow_dispatch' && secrets.GITOPS_TOKEN || '' }}
           gitops_ssh_key: ${{ github.event_name == 'workflow_dispatch' && secrets.GITOPS_SSH_KEY || '' }}
 
       - name: Report where the update went
-        if: always()
+        if: always() && matrix.provider == 'openstack'
         shell: bash
         run: |
           {
@@ -280,21 +355,115 @@ jobs:
             echo "Flux reconciles only after it is merged."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The cluster lifecycle, which this repository had never once run against
-  # itself. cmd/opencenter-e2e, internal/e2e and the whole mise / OpenTofu /
-  # flux / container-runtime block in action.yml were only ever exercised when
-  # somebody else called the action — and every one of those is a fix for a
-  # failure that happened in CI.
+  # ── 3 ─────────────────────────────────────────────────────────────────────
+  # A real Kubernetes cluster, judged by the shared platform suite.
   #
-  # configuration-only on a push, because it needs no cluster and no credential
-  # and still walks the phase machinery end to end. A dispatch can ask for more.
-  lifecycle:
-    name: Cluster lifecycle
-    needs: self-test
+  # This is the job the split exists for. internal/platform holds the Kubernetes
+  # and platform assertions — nodes Ready, no back-off pods, claims bound, DNS
+  # up, Flux reconciling, and a real application deployed, resolved by name and
+  # called over HTTP — and it takes a kubeconfig rather than a lifecycle. So the
+  # same suite that runs as phases 13-15 of a full run also runs here, in eight
+  # minutes, against a cluster made by three lines of kind.
+  #
+  # It does not run on pull requests. It builds a real cluster, which is more
+  # than a fork should be able to ask for, and the pyramid says the expensive
+  # rungs come after the cheap ones have passed.
+  platform:
+    name: Platform E2E (kind)
+    needs: [fast, integration]
     if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.mode == 'lifecycle' || inputs.mode == 'both'
+      always() && needs.fast.result == 'success' &&
+      (github.event_name == 'push' || github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.mode == 'platform' || inputs.mode == 'all')))
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      verdict: ${{ steps.suite.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: jdx/mise-action@v4
+        with:
+          install: true
+          cache: true
+
+      - name: Install kind and kubectl
+        shell: bash
+        run: |
+          set -euo pipefail
+          mise use -g kind@latest kubectl@latest
+          kind version
+          kubectl version --client
+
+      - name: Create a cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          kind create cluster --name platform-e2e --wait 300s
+          kubectl cluster-info
+
+      - name: Run the platform suite
+        id: suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Built rather than `go run`, unlike the smoke checks above: this
+          # process must receive SIGTERM cleanly so the suite's deferred cleanup
+          # removes its namespace, and `go run` sits between the runner and the
+          # signal. Not a second copy of the action's pipeline — the platform
+          # suite has no CLI under test, no image and no GitOps stage.
+          go build -o bin/opencenter-e2e ./cmd/opencenter-e2e
+          # --environment names what built the cluster. It is recorded on every
+          # check and never used to decide what to assert: that is the property
+          # that makes a kind result and a VMware result comparable.
+          ./bin/opencenter-e2e platform-e2e \
+            --environment kind \
+            --report-dir artifacts
+
+      # always(), because the evidence from a failed run is the evidence that
+      # matters.
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-e2e-kind
+          path: artifacts/
+          retention-days: 30
+
+      - name: Delete the cluster
+        if: always()
+        shell: bash
+        run: kind delete cluster --name platform-e2e || true
+
+  # ── 4 ─────────────────────────────────────────────────────────────────────
+  # The full lifecycle: all twenty-one phases, a real cluster, destroy, and
+  # proof of cleanup.
+  #
+  # Nightly rather than per-commit, because it takes tens of minutes and the
+  # pyramid puts it above the rungs that answer faster. On a push it runs
+  # configuration-only — which creates nothing, needs no credentials, and still
+  # walks the whole phase machinery end to end.
+  #
+  # The profile and the timeout below are generated from config/ci-schedule.yaml
+  # by `bench ci schedule --apply`, and schedule_test.go fails the build if they
+  # drift. That is the only way "configurable" can mean anything here: GitHub
+  # will not read a schedule from a repository variable, so the literal must be
+  # committed and something has to keep it honest.
+  nightly:
+    name: Full lifecycle
+    needs: fast
+    if: >-
+      always() && needs.fast.result == 'success' &&
+      (github.event_name != 'workflow_dispatch' ||
+       inputs.mode == 'lifecycle' || inputs.mode == 'both' || inputs.mode == 'all')
+    runs-on: ubuntu-latest
+    # opencli:nightly-timeout — generated from config/ci-schedule.yaml
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -303,7 +472,13 @@ jobs:
         uses: ./
         with:
           mode: lifecycle
-          profile: ${{ inputs.profile || 'configuration-only' }}
+          # On a schedule, the profile the config names. On a push, the one that
+          # creates nothing. On a dispatch, whatever was asked for.
+          #
+          # opencli:nightly-profile — generated from config/ci-schedule.yaml
+          profile: >-
+            ${{ github.event_name == 'schedule' && 'kind'
+                || inputs.profile || 'configuration-only' }}
           opencenter_cli_repository: ${{ inputs.opencenter_cli_repository }}
           opencenter_cli_ref: ${{ inputs.opencenter_cli_ref || 'main' }}
           opencenter_cli_token: ${{ secrets.OPENCLI_CLI_TOKEN }}
@@ -311,3 +486,118 @@ jobs:
             ${{ github.event_name == 'workflow_dispatch'
                 && inputs.approve_live || false }}
           destroy_after_test: true
+
+  # ── 5 ─────────────────────────────────────────────────────────────────────
+  # Real OpenStack, VMware and bare metal.
+  #
+  # Behind a GitHub Environment, not just an input. A boolean on a form is a
+  # checkbox somebody ticks without reading; an environment with required
+  # reviewers is a second person agreeing to spend money. The three real
+  # profiles were previously unreachable — gated by approve_live but absent from
+  # the profile dropdown — which is a gate in the sense that a wall is a door.
+  real:
+    name: Real provider (${{ inputs.profile }})
+    needs: [fast, integration, platform]
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      inputs.approve_live &&
+      endsWith(inputs.profile, '-real') &&
+      needs.fast.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: real-provider
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run the lifecycle against real infrastructure
+        uses: ./
+        with:
+          mode: lifecycle
+          profile: ${{ inputs.profile }}
+          opencenter_cli_repository: ${{ inputs.opencenter_cli_repository }}
+          opencenter_cli_ref: ${{ inputs.opencenter_cli_ref || 'main' }}
+          opencenter_cli_token: ${{ secrets.OPENCLI_CLI_TOKEN }}
+          approve_live: true
+          # Never optional here. A real run that skips destroy leaves machines
+          # running and billing, and "I will clean it up afterwards" is how that
+          # becomes a monthly cost nobody can attribute.
+          destroy_after_test: true
+
+  # ── 6 ─────────────────────────────────────────────────────────────────────
+  # One board, at the top of the run page.
+  #
+  # The rule this job exists to enforce: a stage that did not run is shown as
+  # NOT RUN, in its own row, in the same table as the ones that did. Omitting
+  # the row reads as "that part was fine" — which is how a release goes out with
+  # VMware untested and a green tick beside it. Same reasoning as SIMULATED
+  # never being allowed to render as a PASS with a footnote.
+  #
+  # always(), and it never fails the run: the gate reports, the jobs above it
+  # decide. A summary job that can itself go red adds a failure mode to the
+  # thing whose job is to explain failures.
+  gate:
+    name: Release gate
+    needs: [fast, integration, platform, nightly, real]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Render the board
+        shell: bash
+        env:
+          FAST: ${{ needs.fast.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+          PLATFORM: ${{ needs.platform.result }}
+          NIGHTLY: ${{ needs.nightly.result }}
+          REAL: ${{ needs.real.result }}
+        run: |
+          set -euo pipefail
+
+          # GitHub reports a job nobody ran as "skipped". That is the state this
+          # board must not render as a blank or a tick — it is NOT RUN, and the
+          # difference between "we checked and it was fine" and "we did not
+          # check" is the entire point of having a release gate.
+          verdict() {
+            case "$1" in
+              success)   echo "✅ PASS" ;;
+              failure)   echo "❌ FAIL" ;;
+              cancelled) echo "❔ INCONCLUSIVE" ;;
+              skipped|"") echo "⚪ NOT RUN" ;;
+              *)         echo "❔ $1" ;;
+            esac
+          }
+
+          {
+            echo "## openCenter CI"
+            echo
+            echo "Commit \`${GITHUB_SHA:0:7}\` on \`${GITHUB_REF_NAME}\` — ${GITHUB_EVENT_NAME}"
+            echo
+            echo "| Stage | Layer | Result |"
+            echo "|---|---|---|"
+            echo "| Fast checks | CLI | $(verdict "$FAST") |"
+            echo "| Integration — 3 emulated providers | CLI, Provider | $(verdict "$INTEGRATION") |"
+            echo "| Platform E2E — kind | Kubernetes, Platform | $(verdict "$PLATFORM") |"
+            echo "| Full lifecycle | all | $(verdict "$NIGHTLY") |"
+            echo "| Real providers | Provider | $(verdict "$REAL") |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # A mandatory stage that failed is the headline. Everything else is
+          # detail, and a board that buries the headline under detail is a board
+          # people stop opening.
+          blocking=0
+          for stage in "$FAST" "$INTEGRATION" "$PLATFORM" "$NIGHTLY"; do
+            [[ "$stage" == "failure" ]] && blocking=$((blocking + 1))
+          done
+
+          if [[ "$blocking" -gt 0 ]]; then
+            echo "**Release status: BLOCKED** — ${blocking} mandatory stage(s) failed." \
+              >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$REAL" == "skipped" || "$REAL" == "" ]]; then
+            echo "**Release status: WARNING** — every stage that ran passed, but the real" \
+              "providers were not exercised. That is a gap in the evidence, not a pass." \
+              >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "**Release status: PASS** — every stage passed, real providers included." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi

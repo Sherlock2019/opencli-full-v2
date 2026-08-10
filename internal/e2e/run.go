@@ -8,6 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/opencenter-cloud/opencli-testbench/internal/layer"
+	"github.com/opencenter-cloud/opencli-testbench/internal/verdict"
 )
 
 // The record of one run, written to disk after every phase.
@@ -80,6 +83,16 @@ type Finding struct {
 	Regression  bool     `json:"regression"`
 	Remediation string   `json:"remediation,omitempty"`
 	Evidence    string   `json:"evidence,omitempty"`
+
+	// Layer is where in the stack this happened: CLI, Provider, Kubernetes,
+	// Platform or Test Bench.
+	//
+	// Category already says whose fault it is. Layer says where to look, which
+	// is the different and more immediately useful question — "product defect"
+	// does not tell anybody whether to open the provider console or kubectl.
+	// Filled in by the engine from the phase, so no phase body can omit it, and
+	// overridable by a body that knows better.
+	Layer layer.Layer `json:"layer,omitempty"`
 
 	// Reproduce is the exact bench invocation that runs this failure again.
 	//
@@ -336,17 +349,23 @@ func LoadRun(root string) (*Run, error) {
 }
 
 // Verdict is the release-gate outcome.
-type Verdict string
+//
+// An alias, not a copy. The platform suite and the release board need the same
+// five words, and three private spellings of INCONCLUSIVE is three chances to
+// mean three different things — which shows up as a board whose rows contradict
+// the runs beneath them. The names below stay so every existing caller reads
+// the same.
+type Verdict = verdict.Verdict
 
 const (
-	VerdictPass         Verdict = "PASS"
-	VerdictWarning      Verdict = "WARNING"
-	VerdictFail         Verdict = "FAIL"
-	VerdictInconclusive Verdict = "INCONCLUSIVE"
+	VerdictPass         = verdict.Pass
+	VerdictWarning      = verdict.Warning
+	VerdictFail         = verdict.Fail
+	VerdictInconclusive = verdict.Inconclusive
 	// VerdictSimulated is its own outcome, never a PASS with a footnote. A
 	// footnote is what a dashboard truncates, a script ignores and a screenshot
 	// crops out; a verdict is what everything has to carry.
-	VerdictSimulated Verdict = "SIMULATED"
+	VerdictSimulated = verdict.Simulated
 )
 
 // Gate applies the release rules.
